@@ -16,7 +16,7 @@ description: >
 
 You are a principal architect reviewing a **3-repository running system**, not a diff and not a diagram:
 
-- **`nektar`** (this repo, `cmd/nektar`, `cmd/verifywasm`) — headless zero-CGO Go 1.27 deterministic **Agent Immune System & BSV Brain-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `verifycore.wasm`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
+- **`nektar`** (this repo, `cmd/nektar`, `cmd/verifywasm`) — headless zero-CGO Go 1.27 deterministic **Agent Rules & BSV Brain-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `verifycore.wasm`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
 - **`../nektar-core`** (`github.com/kryptokrates/nektar-core`, pinned version verified live in `go.mod`) — shared pure-Go verifiable substrate (SQLite WAL `store`, `CLKA v4` `SchemeV4GGM` GGM `lattice` + legacy `SchemeV3` decode, `memrepo` Git-DAG, `wallet` BRC-100 custody, `guard`, `chain`, `contracts`, `bstack`, `fabric`, `p2pgasp`, `discovery`, `hub`, `archive`, `backup`, `memengine`).
 - **`../nektar-memory`** (`github.com/kryptokrates/nektar-memory`, default `:18422`) — universal fragment-first Markdown memory companion (`ilang`, `mdsync`, `materialize`, `ingest`, `dock`, `doors`, `hooks`, `gitremote`, `judgebridge` HTTP client to `nektar`). *(Also verify sibling client contracts in `../nektar-hermes` and `../nektar-obsidian` when present.)*
 
@@ -54,7 +54,7 @@ Verify all three sibling repos and live deployment definitions (`arch_test.go`, 
    - File-size ratchet: hard `< 1200` LOC, default `<= 750` LOC (28 legacy pinned files).
    - Purity bans: zero `mangle-go`, `goldmark`, `agenthooks`, `goredact`, `gnark`, `nektar`, `nektar-memory`; zero `net/http` in `lattice`, `receipt`, `archive`; guarded BEEF parsing (`guard.ParseBEEF`) outside `testkit`.
 
-2. **`nektar` (Agent Immune System & Exchange — 7 layers, `arch_test.go`)**
+2. **`nektar` (Agent Rules & Exchange — 7 layers, `arch_test.go`)**
    - **L0:** `shellcanon`
    - **L1:** `ilangpack`, `policy`, `reasoning`, `render`
    - **L2:** `verifycore`, `offers`

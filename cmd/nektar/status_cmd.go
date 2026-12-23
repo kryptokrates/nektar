@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 )
@@ -78,8 +79,34 @@ func cmdStatus(args []string) error {
 	netName := fs.String("network", "", "Network override (testnet|main|memory)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	verbose := fs.Bool("verbose", false, "Include optional wallet and SpendGuard details even when unfunded")
+	asLine := fs.Bool("line", false, "Single-line status snippet for Claude Code /statusline or shell prompts")
+	interactive := fs.Bool("i", false, "Open the interactive Nektar terminal workspace (`nektar`)")
+	uiFlag := fs.Bool("ui", false, "Alias for -i: open the interactive Nektar terminal workspace")
+	noAnim := fs.Bool("no-anim", false, "Skip intro animation when launching with -i/--ui")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *asLine {
+		if *asJSON || *interactive || *uiFlag {
+			return fmt.Errorf("cannot combine --line with --json or -i/--ui")
+		}
+		return printStatusLine(*dataDir, *netName)
+	}
+	if *interactive || *uiFlag {
+		if *asJSON {
+			return fmt.Errorf("cannot combine -i/--ui with --json")
+		}
+		var uiArgs []string
+		if strings.TrimSpace(*dataDir) != "" {
+			uiArgs = append(uiArgs, "--data-dir", strings.TrimSpace(*dataDir))
+		}
+		if strings.TrimSpace(*netName) != "" {
+			uiArgs = append(uiArgs, "--network", strings.TrimSpace(*netName))
+		}
+		if *noAnim {
+			uiArgs = append(uiArgs, "--no-anim")
+		}
+		return runInteractiveHome(uiArgs)
 	}
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
@@ -147,30 +174,47 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, verbose bool) {
 		_ = printJSON(raw)
 		return
 	}
-	var b strings.Builder
-	if daemon != nil {
-		fmt.Fprintf(&b, "nektar status: UP at %s (%s · pid %d)\n", daemon.URL, m["network"], daemon.PID)
-	} else {
-		fmt.Fprintf(&b, "nektar status: STOPPED (offline snapshot · %s)\n", m["network"])
-	}
-	fmt.Fprintf(&b, "  identity     : %v\n", m["identityPub"])
-	fmt.Fprintf(&b, "  law books    : %v\n", m["shards"])
-	fmt.Fprintf(&b, "  policy       : %v\n", m["policyHash"])
-	if netStr := fmt.Sprintf("%v", m["network"]); netStr != "" && netStr != "memory" {
-		ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	netStr := fmt.Sprintf("%v", m["network"])
+	brainDetail := ""
+	if netStr != "" && netStr != "memory" {
+		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 		if hRow, _, okH := fetchCompanionHygieneCheck(ctx, netStr); okH {
-			fmt.Fprintf(&b, "  memory       : %v\n", hRow["detail"])
+			brainDetail = fmt.Sprintf("%v", hRow["detail"])
+		} else if probeCompanionHealth(context.Background(), "http://"+companionAddrForNetwork(netStr)) {
+			brainDetail = "running"
 		}
 		cancel()
 	}
+	disc := loadLocalDisciplineConfig("")
+	mode := "Guardrail"
+	switch {
+	case len(disc.FreezePaths) > 0:
+		mode = "Freeze"
+	case disc.RequireVerify || disc.TDD:
+		mode = "Strict"
+	}
+	sum := cli.StatusSummary{
+		Running:      daemon != nil,
+		Network:      netStr,
+		Mode:         mode,
+		BrainDetail:  brainDetail,
+		ArmedClients: detectArmedGateClients(""),
+		IdentityPub:  fmt.Sprintf("%v", m["identityPub"]),
+		LawBooks:     fmt.Sprintf("%v", m["shards"]),
+		PolicyHash:   fmt.Sprintf("%v", m["policyHash"]),
+	}
+	if daemon != nil {
+		sum.RulesURL = daemon.URL
+		sum.PID = daemon.PID
+	}
 	if verbose || isPositiveSatBalance(m["balanceSats"]) {
-		fmt.Fprintf(&b, "  wallet       : %v (%v sats · %v UTXO(s))\n", m["fundAddress"], m["balanceSats"], m["utxos"])
-		if sg, ok := m["spendGuard"].(map[string]any); ok {
-			fmt.Fprintf(&b, "  spend guard  : %v/%v sats today (maxFee=%v, txCount=%v)\n",
+		sum.WalletAddr = fmt.Sprintf("%v", m["fundAddress"])
+		sum.BalanceSats = fmt.Sprintf("%v", m["balanceSats"])
+		sum.UTXOs = fmt.Sprintf("%v", m["utxos"])
+		if sg, okSG := m["spendGuard"].(map[string]any); okSG {
+			sum.SpendGuard = fmt.Sprintf("%v/%v sats today (maxFee=%v, txCount=%v)",
 				sg["spentToday"], sg["maxPerDay"], sg["maxFee"], sg["txCount"])
 		}
-	} else {
-		fmt.Fprintf(&b, "  timestamping : free automatic mode (0-sat sponsored; run 'nektar wallet' for optional self-funding)\n")
 	}
-	fmt.Print(formatConsoleText(b.String()))
+	fmt.Print(formatConsoleText(cli.FormatStatusSummary(sum, verbose)))
 }

@@ -9,9 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -566,18 +564,4 @@ func cmdOpen(args []string) error {
 		return fmt.Errorf("no running Nektar daemon detected (%s) — start your node first with `nektar up`", effNet)
 	}
 	return cmdProof(args)
-}
-
-func openBrowserURL(u string) error {
-	ctx := context.Background()
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.CommandContext(ctx, "cmd", "/c", "start", "", u)
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "open", u)
-	default:
-		cmd = exec.CommandContext(ctx, "xdg-open", u)
-	}
-	return cmd.Start()
 }

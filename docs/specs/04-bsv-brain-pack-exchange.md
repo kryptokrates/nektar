@@ -8,7 +8,7 @@ updated: 2026-12-22
 
 # Pillar 4 (Expansion, For Creators): BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
 
-*Optional expansion — not part of the headline wedge ([00-product-thesis.md](00-product-thesis.md) §3). Nektar's Shared Brain and Immune System work fully without a wallet.*
+*Optional expansion — not part of the headline wedge ([00-product-thesis.md](00-product-thesis.md) §3). Nektar's Brain and Rules work fully without a wallet.*
 
 ## User Story (Why You'd Care)
 

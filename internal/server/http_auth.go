@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -68,7 +67,7 @@ func (a *App) tokenMatches(got string, requireOperator bool) bool {
 	if !requireOperator && a.cfg.APIToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.APIToken)) == 1 {
 		return true
 	}
-	return a.matchOAuthToken(got, requireOperator)
+	return false
 }
 
 func (a *App) matchDockToken(got string) (clientID string, hmacBound, ok bool) {
@@ -122,7 +121,7 @@ func (a *App) withAuth(next http.Handler) http.Handler {
 		tok := a.extractToken(r)
 		if !a.tokenMatches(tok, false) {
 			if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
-				w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, a.oauthBaseURL(r)))
+				w.Header().Set("WWW-Authenticate", `Bearer realm="nektar"`)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "unauthorized",
@@ -196,21 +195,6 @@ func (a *App) withOperatorAuth(next http.Handler) http.Handler {
 			return
 		}
 		tok := a.extractToken(r)
-		// MCP OAuth tokens (nkt_at_*) are strictly scoped to mcp:tools and NEVER grant operator privileges.
-		if strings.HasPrefix(tok, "nkt_at_") {
-			if a.matchOAuthToken(tok, false) {
-				writeJSON(w, http.StatusForbidden, map[string]string{
-					"error": "operator token required",
-					"hint":  "This action requires the operator BRC-104 identity or operator token (OAuth mcp:tools tokens cannot perform operator actions). See ~/.nektar/operator-token.",
-				})
-				return
-			}
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "operator token required",
-				"hint":  "Authenticate via BRC-104 operator identity or pass Authorization: Bearer <operator-token> (see ~/.nektar/operator-token).",
-			})
-			return
-		}
 		if !a.isOperatorToken(tok) {
 			code := http.StatusUnauthorized
 			hint := "Authenticate via BRC-104 operator identity or pass Authorization: Bearer <operator-token> (see ~/.nektar/operator-token)."

@@ -22,6 +22,7 @@ import (
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -41,11 +42,10 @@ func syncBuildVersion() {
 	Version = buildinfo.CleanVersion()
 }
 
-// defaultCLICommands defines the unified everyday Nektar commands shown in `nektar --help`.
+// defaultCLICommands defines the minimal Steve-Jobs core commands shown in `nektar --help`.
+// All other commands remain 100% functional in `canonicalCLICommands` (`nektar help --all`) and via `/` inside `nektar`.
 var defaultCLICommands = []string{
-	"setup", "protect", "rules", "demo",
-	"pr", "proof", "handoff", "ask", "remember", "share", "adopt", "undo", "verify",
-	"up", "down", "status",
+	"setup", "up", "down", "ask", "remember", "verify", "status",
 }
 
 // canonicalCLICommands registers all user-callable top-level CLI commands (everyday + formal engine/operator).
@@ -106,134 +106,90 @@ func resolveCLICommand(name string) (func([]string) error, bool) {
 	return nil, false
 }
 
-func runHelpCommand(cmd string, args []string) int {
-	if cmd == "--help-all" {
-		printUsageAll()
-		return 0
+func buildCLIHandlers() cli.Handlers {
+	return cli.Handlers{
+		IsTTY:           isStdoutTTY,
+		InteractiveHome: runInteractiveHomeOpts,
+		PrintMode:       runPrintModeOpts,
+		StreamJSON:      runStreamJSONOpts,
+		AgentsList:      cmdAgentsList,
+		Setup:           cmdSetup,
+		Up:              cmdUp,
+		Down:            cmdStop,
+		Status:          cmdStatus,
+		Ask:             cmdAsk,
+		Remember:        cmdRemember,
+		Verify:          cmdVerify,
+		Protect:         cmdProtect,
+		Rules:           cmdRules,
+		Demo:            cmdDemo,
+		PR:              cmdPR,
+		Proof:           cmdProof,
+		Handoff:         cmdHandoff,
+		Share:           cmdShare,
+		Adopt:           cmdAdopt,
+		Undo:            cmdUndo,
+		Serve:           cmdServe,
+		Assert:          cmdAssert,
+		Rule:            cmdRule,
+		Policy:          cmdPolicy,
+		Clearance:       cmdClearance,
+		Adjudicate:      cmdAdjudicate,
+		Gate:            cmdGate,
+		Ledger:          cmdLedger,
+		Eval:            cmdEval,
+		Retract:         cmdRetract,
+		Wallet:          cmdWallet,
+		Sync:            cmdSync,
+		Ingest:          cmdIngest,
+		Materialize:     cmdMaterialize,
+		Store:           cmdStore,
+		Trace:           cmdTrace,
+		Doctor:          cmdDoctor,
+		Hub:             cmdHub,
+		Handle:          cmdHandle,
+		Ops:             cmdOps,
+		MCP:             cmdMCP,
+		Service:         cmdService,
+		Version:         cmdVersion,
 	}
-	if len(args) > 0 && (args[0] == "-a" || args[0] == "--all" || args[0] == "all") {
-		printUsageAll()
-		return 0
-	}
-	if len(args) > 0 {
-		if subFn, subOK := resolveCLICommand(args[0]); subOK {
-			helpArgs := append([]string(nil), args[1:]...)
-			helpArgs = append(helpArgs, "--help")
-			if err := subFn(helpArgs); err != nil && !errors.Is(err, flag.ErrHelp) {
-				fmt.Fprintf(os.Stderr, "nektar %s: %v\n", args[0], err)
-				return 1
-			}
-			return 0
-		}
-	}
-	printUsage()
-	return 0
 }
 
 func main() {
 	syncBuildVersion()
 	secpverify.Install()
-	if len(os.Args) < 2 {
-		if isStdoutTTY() {
-			if err := cmdPulse(); err != nil {
-				fmt.Fprintf(os.Stderr, "nektar: %v\n", err)
-				os.Exit(1)
-			}
-			os.Exit(0)
+	root := cli.NewRootCmd(buildinfo.CleanVersion(), buildCLIHandlers())
+	if err := root.Execute(); err != nil {
+		os.Exit(handleCLIExitError(err))
+	}
+}
+
+func handleCLIExitError(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if exitErr, ok := errors.AsType[cli.ExitError](err); ok {
+		if !exitErr.Silent && exitErr.Msg != "" {
+			fmt.Fprintf(os.Stderr, "nektar: %s\n", exitErr.Msg)
 		}
-		printUsage()
-		os.Exit(0)
+		return exitErr.Code
 	}
-	cmd := os.Args[1]
-	args := os.Args[2:]
-	if cmd == "-h" || cmd == "--help" || cmd == "--help-all" || cmd == "help" {
-		os.Exit(runHelpCommand(cmd, args))
-	}
-	if cmd == "-v" || cmd == "--version" {
-		if err := cmdVersion(args); err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			os.Exit(1)
+	if exitErr, ok := errors.AsType[cliExitError](err); ok {
+		if !exitErr.Silent && exitErr.Msg != "" {
+			fmt.Fprintf(os.Stderr, "nektar: %s\n", exitErr.Msg)
 		}
-		return
+		return exitErr.Code
 	}
-	fn, ok := resolveCLICommand(cmd)
-	if !ok {
-		printUsage()
-		os.Exit(2)
-	}
-	if err := fn(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			os.Exit(0)
-		}
-		if exitErr, ok := errors.AsType[cliExitError](err); ok {
-			if !exitErr.Silent && exitErr.Msg != "" {
-				fmt.Fprintf(os.Stderr, "nektar %s: %s\n", cmd, exitErr.Msg)
-			}
-			os.Exit(exitErr.Code)
-		}
-		fmt.Fprintf(os.Stderr, "nektar %s: %v\n", cmd, err)
-		os.Exit(1)
-	}
+	fmt.Fprintf(os.Stderr, "nektar: %v\n", err)
+	return 1
 }
 
 func printUsage() {
-	fmt.Printf("nektar v%s — One shared memory for all your AI agents (can't be poisoned, never leaks secrets)\n", buildinfo.CleanVersion())
-	fmt.Println(`
-Usage:
-  nektar                    Show live Shared Brain + Immune System pulse (connected agents, rules & saved work)
-  nektar <command> [flags]
-
-Get Started & Immune System (Zero Datalog Required):
-  setup       Connect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw + arm Immune System
-  protect     Arm Immune-System rules (soul protection, rm -rf/force-push/secret blocks & caps)
-  rules       Inspect active Immune-System rules in plain English (--packs to browse, --raw for Mangle)
-  demo        Run the 60-second live Brain + Immune System demo (-open to view .proof.html card)
-
-Everyday Memory, GitHub PR Proofs & Offline Proof Cards:
-  pr          Attach or verify a secret-safe Agent Work Proof on a GitHub Pull Request (init-ci)
-  proof       Open your latest self-verifying .proof.html Proof Card in 1 click (-copy for PR/Slack)
-  handoff     Generate a compact, secret-safe context packet to switch agents mid-task (-copy)
-  ask         Search verified agent fixes & notes (~10 ms)
-  remember    Save a private note manually into encrypted local memory
-  share       Preview Shared vs. Private secrets & save a self-verifying .proof.html Proof Card
-  adopt       Verify a .proof.html or .zip offline & adopt the solution for your own agents
-  undo        Cancel a recent auto-saved memory inside the 5-minute pre-anchor window
-  verify      Verify any .proof.html card, .receipt.json, signed .zip, or nektarr1.* token offline
-
-Background Engine:
-  up          Start background Nektar engine (Judge :18420 + Memory :18422; free 0-sat timestamping)
-  down        Stop running background Nektar engine (--uninstall-service)
-  status      Show local engine health, active Law Books, and timestamping status
-
-Run 'nektar <command> --help' for options, or 'nektar help --all' for Law Book, Handoff Key, Sync & Hub commands.`)
+	cli.PrintUsage(os.Stdout, buildinfo.CleanVersion())
 }
 
 func printUsageAll() {
-	printUsage()
-	fmt.Println(`
-Deterministic Immune System & PreToolUse Gate (assert -> rule -> adjudicate -> verify):
-  serve       Run headless Nektar MCP & HTTP server in foreground (127.0.0.1:18420; --testnet :18430)
-  assert      Save typed ground facts into an encrypted Law Book (rejects ambiguous prose/floats)
-  rule        Add deterministic allow/deny Mangle Datalog rules into a tiered Law Book
-  policy      Commit a base Public-zone safety blocklist with conflict detection
-  clearance   Mint a scoped, expiring Handoff Key (Space, Domain, Access Zone, date window)
-  adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
-  gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
-  ledger      Inspect Law Book history, decision logs, timestamps, or export signed .zip snapshots
-  eval        Run reproducible offline memory-poisoning & exfiltration eval suite (` + "`nektar eval poison`" + `)
-  retract     Inspect or retract a single anchored artifact via its witness UTXO (REFUSED-RETRACTED)
-
-Sync, Expansion & Infrastructure:
-  wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
-  sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
-  ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
-  materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments (-at commit, -unseal)
-  store       [expansion] Live BRC-105 Oracles & 3-Payer Anti-Poisoning Pool: config | list | submit | endorse | evaluate
-  trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
-  doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
-  hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
-  handle      Human identity (<name>@nektar.run): claim | show | resolve | rotate
-  ops         Maintenance: backup | service | seed | version | upgrade | compact-traces`)
+	cli.PrintUsageAll(os.Stdout, buildinfo.CleanVersion())
 }
 
 func resolveDefaultToolProfile() string {

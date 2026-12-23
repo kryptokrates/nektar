@@ -31,14 +31,14 @@ const (
 
 var (
 	// ErrDoorUnlockDenied signals a hard L0 / scope / next-item / unattended policy refusal (`policy-blocked`).
-	ErrDoorUnlockDenied = errors.New("ERR_DOOR_UNLOCK_DENIED: door unlock blocked by Immune System (:18420)")
+	ErrDoorUnlockDenied = errors.New("ERR_DOOR_UNLOCK_DENIED: door unlock blocked by Rules (:18420)")
 	// ErrDoorUnlockEscalated signals that the door unlock is held pending attended operator approval.
 	ErrDoorUnlockEscalated = errors.New("ERR_DOOR_ESCALATED: door unlock held for attended operator approval")
 	// ErrDoorOwnerKeyMismatch signals an attempt to pass a conflicting OwnerPubHex against a pinned space.
 	ErrDoorOwnerKeyMismatch = errors.New("ERR_DOOR_OWNER_MISMATCH: ownerPubHex does not match Judge-pinned owner key")
 )
 
-// DoorAdjudicateInput carries raw evidence (zero trusted booleans!) from nektar-memory to the Immune System.
+// DoorAdjudicateInput carries raw evidence (zero trusted booleans!) from nektar-memory to the Rules.
 type DoorAdjudicateInput struct {
 	Shard                     string   `json:"shard,omitempty"`
 	Space                     string   `json:"space"`
@@ -60,7 +60,7 @@ type DoorAdjudicateInput struct {
 	AuthenticatedCallerPubHex string   `json:"-"`
 }
 
-// DoorAdjudicateResult reports the Immune System's formal Secret Door authorization outcome.
+// DoorAdjudicateResult reports the Rules' formal Secret Door authorization outcome.
 type DoorAdjudicateResult struct {
 	Verdict        string                    `json:"verdict"` // PROVEN | DENIED | ESCALATED_PENDING_APPROVAL
 	Status         string                    `json:"status,omitempty"`
@@ -160,7 +160,7 @@ func (s *Service) ResolveOrPinDoorOwnerPub(ctx context.Context, space, candidate
 			return selfPub, nil
 		}
 	}
-	return "", errors.New("memory: no pinned owner provenance key available on Immune System (:18420)")
+	return "", errors.New("memory: no pinned owner provenance key available on Rules (:18420)")
 }
 
 // GetDoorHandoffMinSeq returns the Judge's monotonic anti-replay floor for signed ::PROGRESS blocks in space.
@@ -588,7 +588,7 @@ func (s *Service) proveAndEmitDoorVerdict(
 		return nil, err
 	}
 	if adjRes.Verdict != core.VerdictProven {
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rulebook", fmt.Sprintf("Immune System (:18420) verdict: %s", adjRes.Verdict))
+		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rulebook", fmt.Sprintf("Rules (:18420) verdict: %s", adjRes.Verdict))
 		return &DoorAdjudicateResult{
 			Verdict:      string(adjRes.Verdict),
 			Code:         "ERR_DOOR_NOT_PROVEN",

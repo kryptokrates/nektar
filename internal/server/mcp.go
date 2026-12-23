@@ -10,12 +10,12 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// BuildDynamicMCPInstructions returns concise unified Shared Brain & Immune System instructions for MCP InitializeResult.Instructions.
+// BuildDynamicMCPInstructions returns concise unified Brain & Rules instructions for MCP InitializeResult.Instructions.
 func BuildDynamicMCPInstructions(tb *Toolbox, _ string) string {
 	if tb != nil && (tb.Profile() == "judge" || tb.Profile() == "" || tb.Profile() == "strict-readonly") {
-		return "Nektar (Shared Brain & Immune System): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Two orthogonal axes: `space` (where — project namespace holding both Shared Brain notes and Immune System Law Book rules, e.g. `space=\"finance\"`) and `zone` (Access Zone — who may read: `public` = safe to share & base bans, `working_memory` = private across connected local agents, `locked_vault` or `> [!LOCK]` = hidden secrets). Shared Brain (6 tools): `remember` saves fixes/decisions/notes; `recall` searches across Spaces; `groundedAnswer` verifies cited claims with a receipt; `spaces` manages Git-versioned Spaces/branches/diffs/tags; `hygiene` checks workspace health (`summary`, `verify_workspace`), `undo`, `confirm`/`refute`, `doors` (`bsecret://` Secret Door handles), `clients`, `audit`, and paired `sync`; `handoff` creates `pr_proof`, `boot_packet`, `share`/`adopt` Brain-Packs, `promote_to_judge`, and scoped `.zip` exports. Immune System (3 tools): `rules` inspects Law Books by `space` (`list`, `schema`, `state`, `transitions`, `export_zip`) and authors user facts/rules (`add_facts`, `add_rules` with `entries[]`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in `zone=\"public\"`); `adjudicate` evaluates 1..32 `queries[]` for a `space` (pass temporary `input_*` `queryFacts` and `prohibitionQueryAtom`; `maxZone=\"working_memory\"` hides Locked Vault); `verify` checks `nektarr1.*`/`nektarp1.*` tokens, PR `markdown`, `.receipt.json` bundles, or `.zip` snapshots offline. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)\"; never omit `TruthNote`). Cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Proofs show recorded + unaltered + derivable, never external truth."
+		return "Nektar (Brain & Rules): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Two orthogonal axes: `space` (where — project namespace holding both Brain notes and Law Book rules, e.g. `space=\"finance\"`) and `zone` (Access Zone — who may read: `public` = safe to share & base bans, `working_memory` = private across connected local agents, `locked_vault` or `> [!LOCK]` = hidden secrets). Brain (6 tools): `remember` saves fixes/decisions/notes; `recall` searches across Spaces; `groundedAnswer` verifies cited claims with a receipt; `spaces` manages Git-versioned Spaces/branches/diffs/tags; `hygiene` checks workspace health (`summary`, `verify_workspace`), `undo`, `confirm`/`refute`, `doors` (`bsecret://` Secret Door handles), `clients`, `audit`, and paired `sync`; `handoff` creates `pr_proof`, `boot_packet`, `share`/`adopt` Brain-Packs, `promote_to_judge`, and scoped `.zip` exports. Rules (3 tools): `rules` inspects Law Books by `space` (`list`, `schema`, `state`, `transitions`, `export_zip`) and authors user facts/rules (`add_facts`, `add_rules` with `entries[]`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in `zone=\"public\"`); `adjudicate` evaluates 1..32 `queries[]` for a `space` (pass temporary `input_*` `queryFacts` and `prohibitionQueryAtom`; `maxZone=\"working_memory\"` hides Locked Vault); `verify` checks `nektarr1.*`/`nektarp1.*` tokens, PR `markdown`, `.receipt.json` bundles, or `.zip` snapshots offline. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)\"; never omit `TruthNote`). Cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Proofs show recorded + unaltered + derivable, never external truth."
 	}
-	return "Nektar Shared Brain, Immune System & Operator Tools: Speak in plain everyday language using Access Zones (`public`, `working_memory`, `locked_vault`). Use Brain tools (`remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`) and Immune System tools (`rules`, `adjudicate`, `verify`), plus operator tools (`network`, `node`, `security`, `store`)."
+	return "Nektar Brain, Rules & Operator Tools: Speak in plain everyday language using Access Zones (`public`, `working_memory`, `locked_vault`). Use Brain tools (`remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`) and Rules tools (`rules`, `adjudicate`, `verify`), plus operator tools (`network`, `node`, `security`, `store`)."
 }
 
 // NewMCPServerWithToolbox constructs the default MCP server backed by tb.
@@ -64,7 +64,7 @@ func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPRulesInput) (any, error) { return tb.ExecRules(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Run deterministic Immune System adjudication for 1..32 formal ground queries in a Space. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
+		"Run deterministic Rules adjudication for 1..32 formal ground queries in a Space. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
@@ -73,17 +73,17 @@ func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 }
 
 func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
-	// --- 3 Brain-First Immune System Tools (`judge` default profile) ---
+	// --- 3 Brain-First Rules Tools (`judge` default profile) ---
 	addMCPTool(srv, tb, "rules",
-		"List and inspect Immune System Law Books by `space` (`list`, `schema`, `state`, `transitions`), author deterministic facts and Mangle rules (`add_facts`, `add_rules` across `zone=\"public\"` or `\"working_memory\"`), or export scoped `.zip` snapshots (`export_zip`).",
+		"List and inspect Law Books by `space` (`list`, `schema`, `state`, `transitions`), author deterministic facts and Mangle rules (`add_facts`, `add_rules` across `zone=\"public\"` or `\"working_memory\"`), or export scoped `.zip` snapshots (`export_zip`).",
 		func(ctx context.Context, in MCPRulesInput) (any, error) { return tb.ExecRules(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Check 1..32 questions against a Space's Immune System Law Book returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, and `maxZone` caps.",
+		"Check 1..32 questions against a Space's Law Book returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, and `maxZone` caps.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify single or batched (`tokens[]`) `nektarr1.*` / `nektarp1.*` receipt tokens (across both Shared Brain Spaces and Immune System Law Books), PR proof `markdown`, standalone `.receipt.json` files, or signed `.zip` snapshots offline.",
+		"Verify single or batched (`tokens[]`) `nektarr1.*` / `nektarp1.*` receipt tokens (across both Brain Spaces and Law Books), PR proof `markdown`, standalone `.receipt.json` files, or signed `.zip` snapshots offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 }
 
@@ -122,7 +122,7 @@ func attachMCPClientLabel(ctx context.Context, req *mcp.CallToolRequest) context
 func mcpToolTitle(name string) string {
 	switch name {
 	case "rules":
-		return "Immune System Law Books"
+		return "Law Books"
 	case "adjudicate":
 		return "Check Rule Verdict"
 	case "verify":

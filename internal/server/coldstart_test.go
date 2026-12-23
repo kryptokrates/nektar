@@ -95,7 +95,7 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	}
 	stResp.Body.Close()
 
-	// 4. Immune System flow: POST /v1/tools/rules + /v1/tools/adjudicate + GET /v1/verify?r=<token>!
+	// 4. Rules flow: POST /v1/tools/rules + /v1/tools/adjudicate + GET /v1/verify?r=<token>!
 	reqAssert, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/rules", strings.NewReader(`{"action":"add_facts","shard":"welcome-judge","atoms":["ready(\"ok\")"]}`))
 	reqAssert.Header.Set("Authorization", "Bearer op-secret-2")
 	reqAssert.Header.Set("Content-Type", "application/json")

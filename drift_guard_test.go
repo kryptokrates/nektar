@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestNoLegacyTerminologyDrift enforces Shared Agent Brain & Immune System positioning and documentation hygiene:
+// TestNoLegacyTerminologyDrift enforces Brain & Rules positioning and documentation hygiene:
 // retired dependencies, deleted consumer/neural/ZK/proxy subsystems, and obsolete UI labels must
 // never reappear across user-facing docs, site pages, or UI source files.
 func TestNoLegacyTerminologyDrift(t *testing.T) {
@@ -195,6 +195,10 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"/v1/companion/",
 		"4-Tab Svelte",
 		"Unified Console",
+		"Shared Brain",
+		"Shared Agent Brain",
+		"Immune System",
+		"Immune-System",
 		`can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max)`,
 		`can_spend(A, C, Amt) :- authorized_scope(`,
 	}

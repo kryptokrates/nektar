@@ -12,8 +12,9 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/server"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/server"
 )
 
 // resolveNetworkWithWallet determines the effective BSV network following:
@@ -190,15 +191,7 @@ func readTailText(path string, maxBytes int) string {
 	if len(b) > maxBytes {
 		b = b[len(b)-maxBytes:]
 	}
-	s := strings.TrimSpace(string(b))
-	if idx := strings.Index(s, "/pair?code="); idx >= 0 {
-		end := idx + len("/pair?code=")
-		for end < len(s) && s[end] != ' ' && s[end] != '\n' && s[end] != '\r' && s[end] != '\t' {
-			end++
-		}
-		s = s[:idx] + "/pair?code=[REDACTED]" + s[end:]
-	}
-	return s
+	return strings.TrimSpace(string(b))
 }
 
 type upFlags struct {
@@ -211,6 +204,7 @@ type upFlags struct {
 	foreground bool
 	installSvc bool
 	asJSON     bool
+	verbose    bool
 }
 
 func stripBoolFlag(args []string, names ...string) ([]string, bool) {
@@ -243,13 +237,14 @@ func parseUpFlags(args []string) (upFlags, error) {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	withHub := fs.Bool("hub", false, "Also start bare-origin LightBSV Overlay Hub on :18421")
 	handleFlag := fs.String("handle", "", "Optional LightBSV handle to claim (e.g. alice -> alice@nektar.run)")
-	noOpen := fs.Bool("no-open", false, "Do not auto-open the Dashboard in your browser")
+	noOpen := fs.Bool("no-open", false, "No-op compatibility flag (headless daemon never opens a browser)")
 	noMemory := fs.Bool("no-memory", false, "Do not auto-start the co-located nektar-memory companion")
-	openOnly := fs.Bool("open", false, "Open the Dashboard for an already-running daemon (starts one if stopped)")
+	openOnly := fs.Bool("open", false, "Launch the interactive terminal workspace (`nektar`) after starting")
 	offline := fs.Bool("offline", false, "Start daemon in strict offline mode (zero outbound network, anchoring, or Hub/P2P sync)")
 	foreground := fs.Bool("foreground", false, "Run the Nektar daemon in the foreground instead of detaching")
 	installSvc := fs.Bool("install-service", false, "Install supervised OS service (launchd / systemd --user / Windows Service)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
+	verbose := fs.Bool("verbose", false, "Show endpoints, PID, logs, and optional wallet diagnostics")
 	if err := fs.Parse(args); err != nil {
 		return upFlags{}, err
 	}
@@ -277,6 +272,7 @@ func parseUpFlags(args []string) (upFlags, error) {
 		foreground: *foreground,
 		installSvc: *installSvc,
 		asJSON:     *asJSON,
+		verbose:    *verbose,
 	}, nil
 }
 
@@ -346,7 +342,7 @@ func cmdUp(args []string) error {
 	resolvedNet, desktopProbe, probedDesktop := resolveNetworkWithWallet(ctx, cfg.opts.Network, cfg.opts.DataDir, cfg.opts.WalletWireURL)
 	if cfg.opts.Network == "" {
 		cfg.opts.Network = resolvedNet
-		if probedDesktop && desktopProbe.Available && !cfg.asJSON {
+		if probedDesktop && desktopProbe.Available && !cfg.asJSON && cfg.verbose {
 			fmt.Fprintf(os.Stderr, "• BSV Wallet detected on %s (%s) — matching wallet network\n", resolvedNet, desktopProbe.WireURL)
 		}
 	}
@@ -388,11 +384,6 @@ func cmdUp(args []string) error {
 		dCancel()
 	}
 	cleanDashURL := strings.TrimRight(info.URL, "/")
-	browserDashURL, authReq := resolveOpenDashURL(info)
-	cardDashURL := cleanDashURL
-	if authReq && cfg.noOpen {
-		cardDashURL = browserDashURL
-	}
 
 	elapsedMs := time.Since(t0).Milliseconds()
 	if cfg.asJSON {
@@ -415,7 +406,7 @@ func cmdUp(args []string) error {
 	printUpSummaryCard(upSummaryView{
 		info:             info,
 		elapsedMs:        elapsedMs,
-		dashURL:          cardDashURL,
+		dashURL:          cleanDashURL,
 		runtimeDesc:      runtimeDesc,
 		fundAddr:         fundAddr,
 		activeWalletMode: activeWalletMode,
@@ -424,9 +415,11 @@ func cmdUp(args []string) error {
 		companion:        compStatus,
 		svcPath:          svcPath,
 		svcErr:           svcErr,
+		offline:          cfg.offline,
+		verbose:          cfg.verbose,
 	})
-	if cfg.openOnly && os.Getenv("CI") == "" && os.Getenv("NO_BROWSER") == "" && os.Getenv("SSH_CONNECTION") == "" {
-		_ = openBrowserURL(browserDashURL)
+	if cfg.openOnly && isStdoutTTY() && os.Getenv("CI") == "" {
+		return runInteractiveHome(nil)
 	}
 	return nil
 }
@@ -443,6 +436,8 @@ type upSummaryView struct {
 	companion        *companionDaemonStatus
 	svcPath          string
 	svcErr           string
+	offline          bool
+	verbose          bool
 }
 
 func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonOpts) (*server.DaemonInfo, string, string) {
@@ -496,70 +491,34 @@ func fetchLiveWalletSummary(info *server.DaemonInfo) (fundAddr, walletMode strin
 	return fundAddr, walletMode, balanceSats
 }
 
-func resolveOpenDashURL(info *server.DaemonInfo) (string, bool) {
-	dashURL := strings.TrimRight(info.URL, "/")
-	out, pErr := callLiveAPI(info, http.MethodPost, "/v1/auth/pair-code", map[string]any{})
-	if pErr != nil {
-		return dashURL, false
-	}
-	if m, ok := out.(map[string]any); ok {
-		if authReq, hasKey := m["authRequired"].(bool); hasKey && !authReq {
-			return dashURL, false
-		}
-		if code, _ := m["code"].(string); code != "" {
-			return dashURL + "/pair?code=" + code, true
-		}
-	}
-	return dashURL, false
-}
-
-func desktopNetworkMatches(nodeNet, desktopNet string) bool {
-	if strings.TrimSpace(desktopNet) == "" {
-		return true
-	}
-	n1 := core.NormalizeNetwork(nodeNet)
-	n2 := core.NormalizeNetwork(desktopNet)
-	return n1 == n2
-}
-
 func printUpSummaryCard(v upSummaryView) {
-	var card strings.Builder
-	fmt.Fprintf(&card, "\n╭─ nektar v%s UP (%s · pid %d · ready in %dms)\n", Version, v.info.Network, v.info.PID, v.elapsedMs)
-	fmt.Fprintf(&card, "│ Endpoint  : %s  (headless REST + 5-tool MCP at %s/mcp)\n", v.dashURL, strings.TrimRight(v.info.URL, "/"))
-	fmt.Fprintf(&card, "│ Daemon    : %s  (background · logs: %s)\n", v.info.URL, filepath.Join(v.info.DataDir, "daemon.log"))
-	if v.companion != nil && v.companion.Running {
-		fmt.Fprintf(&card, "│ Memory    : %s  (Fragment/Markdown/Git engine ready)\n", v.companion.URL)
+	brainURL := ""
+	brainUp := v.companion != nil && v.companion.Running
+	if brainUp {
+		brainURL = v.companion.URL
 	}
-	fmt.Fprintf(&card, "│ Runtime   : %s\n", v.runtimeDesc)
-	if v.fundAddr != "" && v.balanceSats > 0 {
-		custodyTag := "embedded BRC-100"
-		if v.activeWalletMode == "client" {
-			custodyTag = "BSV Desktop BRC-100 (zero local spending keys)"
-		}
-		fmt.Fprintf(&card, "│ Wallet    : %s (%d sats · %s)\n", v.fundAddr, v.balanceSats, custodyTag)
-	}
-	if v.activeWalletMode != "client" && v.desktopProbe.Available && v.balanceSats > 0 {
-		if desktopNetworkMatches(v.info.Network, v.desktopProbe.Network) {
-			fmt.Fprintf(&card, "│ Desktop   : BSV Desktop detected on %s (%s) — top up: `nektar wallet fund --from-desktop --sats 10000`\n", v.desktopProbe.WireURL, v.desktopProbe.Network)
-		} else {
-			fmt.Fprintf(&card, "│ Desktop   : BSV Desktop detected on %s (%s · different network from %s)\n", v.desktopProbe.WireURL, v.desktopProbe.Network, v.info.Network)
-		}
-	}
-	if v.svcPath != "" {
-		fmt.Fprintf(&card, "│ Autostart : installed -> %s  (remove with `nektar down --uninstall-service`)\n", v.svcPath)
-	} else if v.svcErr != "" {
-		fmt.Fprintf(&card, "│ Autostart : warning (%s)\n", v.svcErr)
-	}
-	card.WriteString("╰─\n")
-	fmt.Print(formatConsoleText(card.String()))
-
-	if (v.info.Network == "main" || v.info.Network == "testnet") && v.activeWalletMode != "client" && v.balanceSats == 0 && v.fundAddr != "" {
-		fmt.Printf("\nNo wallet needed — Shared Brain, Immune System & timestamping work free. (Optional creator funding: `nektar wallet address`)\n")
-	}
-
-	fmt.Println("\nNext:")
-	fmt.Println(`  1. Immune-System rule loop: ` + "`nektar assert -ledger finance 'tx_limit(\"eur\", 5000)'`" + ` -> ` + "`nektar rule -ledger finance '...'`" + ` -> ` + "`nektar adjudicate -ledger finance -o verdict.receipt.json '...'`" + ` -> ` + "`nektar verify verdict.receipt.json`")
-	fmt.Println(formatConsoleText("  2. Status: `nektar status` · Doctor: `nektar doctor` · Stop: `nektar down`"))
+	out := cli.FormatUpSummary(cli.UpSummary{
+		Version:          Version,
+		Network:          v.info.Network,
+		PID:              v.info.PID,
+		ElapsedMs:        v.elapsedMs,
+		RulesURL:         v.dashURL,
+		BrainURL:         brainURL,
+		BrainRunning:     brainUp,
+		DataDir:          v.info.DataDir,
+		LogPath:          filepath.Join(v.info.DataDir, "daemon.log"),
+		Offline:          v.offline,
+		ArmedClients:     detectArmedGateClients(""),
+		ServicePath:      v.svcPath,
+		ServiceErr:       v.svcErr,
+		WalletAddr:       v.fundAddr,
+		WalletMode:       v.activeWalletMode,
+		BalanceSats:      v.balanceSats,
+		DesktopAvailable: v.desktopProbe.Available,
+		DesktopWireURL:   v.desktopProbe.WireURL,
+		DesktopNetwork:   v.desktopProbe.Network,
+	}, v.verbose)
+	fmt.Print(formatConsoleText(out))
 }
 
 // cmdStop gracefully terminates the running background Nektar daemon and optionally removes login autostart.
@@ -568,6 +527,7 @@ func cmdStop(args []string) error {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	uninstallSvc := fs.Bool("uninstall-service", false, "Also stop and uninstall the supervised OS service")
+	verbose := fs.Bool("verbose", false, "Show stopped PIDs and endpoints")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -590,7 +550,7 @@ func cmdStop(args []string) error {
 	info, ok := detectDaemon(*dataDir, *netName)
 	if !ok || info == nil {
 		if !*uninstallSvc {
-			fmt.Println("nektar down: no running daemon found")
+			fmt.Println(formatConsoleText("○ nektar is already stopped"))
 		}
 		return nil
 	}
@@ -616,9 +576,14 @@ func cmdStop(args []string) error {
 			_ = os.Remove(p)
 		}
 	}
-	if compPID := stopMemoryCompanionDaemon(info.DataDir); compPID > 0 {
-		fmt.Printf("Stopped nektar-memory companion (pid=%d)\n", compPID)
+	compPID := stopMemoryCompanionDaemon(info.DataDir)
+	if *verbose {
+		if compPID > 0 {
+			fmt.Printf("Stopped Brain companion (pid=%d)\n", compPID)
+		}
+		fmt.Printf("Stopped Rules daemon (pid=%d, network=%s, url=%s)\n", info.PID, info.Network, info.URL)
+		return nil
 	}
-	fmt.Printf("Stopped nektar daemon (pid=%d, network=%s, url=%s)\n", info.PID, info.Network, info.URL)
+	fmt.Println(formatConsoleText("○ nektar stopped"))
 	return nil
 }

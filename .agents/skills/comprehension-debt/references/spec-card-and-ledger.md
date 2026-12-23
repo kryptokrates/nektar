@@ -114,7 +114,7 @@ updated: <YYYY-MM-DD>
 ```
 
 ### Anti-Patterns When Writing Spec Cards (Osmani Ch. 5)
-- **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Shared Brain`, `Immune System`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Law Book`, `Proof Card`, `Brain-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
+- **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Brain`, `Rules`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Law Book`, `Proof Card`, `Brain-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
 - **Never write an encyclopedia:** Over 600 words dilutes model and human attention. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`).
 - **Never hide assumptions behind "standard/appropriate":** Replace *"handles errors appropriately"* with *"aborts `RunRepoTx` and leaves `ABoxIndexRoot` unchanged."*
 - **Never squeeze Spec Cards into `AGENTS.md`:** `AGENTS.md` is the `<60`-line cross-cutting pilot checklist loaded every turn; `docs/specs/*.md` is loaded on demand only when touching that subsystem.

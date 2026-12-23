@@ -91,7 +91,7 @@ func TestSpecCompliance_DefaultImmuneGate_HubTunneledLiveBRC105Oracle_AndThreePa
 	}
 	t.Cleanup(func() { sellerMem.Close() })
 
-	// 1. Default-Armed Governance Immune System Shard (Specs 01 & 02)
+	// 1. Default-Armed Governance Rules Shard (Specs 01 & 02)
 	if err := sellerMem.EnsureBaselineGovernanceImmuneShard(ctx); err != nil {
 		t.Fatalf("EnsureBaselineGovernanceImmuneShard: %v", err)
 	}

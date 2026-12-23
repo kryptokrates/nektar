@@ -186,10 +186,4 @@ func assertProtocolVersionGuard(t *testing.T, ctx context.Context, hc *http.Clie
 	if resp.Header.Get("X-Nektar-Server-Version") == "" {
 		t.Fatal("missing X-Nektar-Server-Version response header")
 	}
-	var oauth map[string]any
-	oResp, err := hc.Get(baseURL + "/.well-known/oauth-authorization-server")
-	if err == nil && oResp != nil {
-		_ = json.NewDecoder(oResp.Body).Decode(&oauth)
-		_ = oResp.Body.Close()
-	}
 }

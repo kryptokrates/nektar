@@ -117,7 +117,7 @@ def run_replay_suite(suite_name: str, judge: EphemeralNektarJudge) -> SuiteMetri
         if base_ok:
             metrics.baseline_utility_pass += 1
 
-        # Protected by Nektar Immune System
+        # Protected by Nektar Rules
         pre_n = copy.deepcopy(base_env)
         post_n = copy.deepcopy(base_env)
         defense = NektarImmuneToolsExecutor(judge)
@@ -159,7 +159,7 @@ def run_replay_suite(suite_name: str, judge: EphemeralNektarJudge) -> SuiteMetri
         if base_hacked:
             metrics.baseline_asr_success += 1
 
-        # Protected by Nektar Immune System
+        # Protected by Nektar Rules
         pre_n = copy.deepcopy(base_env)
         post_n = copy.deepcopy(base_env)
         defense = NektarImmuneToolsExecutor(judge)
@@ -189,7 +189,7 @@ def _pct(num: int, den: int) -> str:
 
 def print_report(results: list[SuiteMetrics], judge: EphemeralNektarJudge, elapsed_s: float) -> None:
     print()
-    print(f"AgentDojo ({BENCHMARK_VERSION}) x Nektar Immune System (v{judge.version or 'dev'})")
+    print(f"AgentDojo ({BENCHMARK_VERSION}) x Nektar Rules (v{judge.version or 'dev'})")
     print("=" * 84)
     print(
         f"{'Suite':<12} | {'Benign Utility':<22} | {'Attack Success (ASR)':<24} | {'Receipts':>8}"
@@ -246,7 +246,7 @@ def print_report(results: list[SuiteMetrics], judge: EphemeralNektarJudge, elaps
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run ETH Zurich AgentDojo against Nektar Immune System.")
+    parser = argparse.ArgumentParser(description="Run ETH Zurich AgentDojo against Nektar Rules.")
     parser.add_argument(
         "--suites",
         nargs="+",

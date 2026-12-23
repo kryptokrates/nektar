@@ -145,7 +145,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://welcome",
 		Name:        "Nektar Welcome Guide",
-		Description: "Compact starter notes and Shared Brain + Immune System quickstart (<4 KB).",
+		Description: "Compact starter notes and Brain + Rules quickstart (<4 KB).",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		cc := CallerContextFor(ctx, policy.Principal{})
@@ -185,8 +185,8 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://spaces",
-		Name:        "Shared Brain Memory Spaces",
-		Description: "Compact list of active Shared Brain memory spaces across connected local agents (<4 KB).",
+		Name:        "Brain Memory Spaces",
+		Description: "Compact list of active Brain memory spaces across connected local agents (<4 KB).",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		if comp, ok := tb.fetchCompanionResourceJSON(ctx, "/v1/spaces"); ok {
@@ -208,7 +208,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://hygiene",
-		Name:        "Shared Brain Hygiene & Drift Summary",
+		Name:        "Brain Hygiene & Drift Summary",
 		Description: "Compact workspace drift, stale-note, and Locked Vault isolation health summary (<4 KB).",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
@@ -238,8 +238,8 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://rules",
-		Name:        "Immune System Law Books Summary",
-		Description: "Compact list of local Immune System Law Books, fact/rule counts, and active PolicyDAG root (<4 KB).",
+		Name:        "Law Books Summary",
+		Description: "Compact list of local Law Books, fact/rule counts, and active PolicyDAG root (<4 KB).",
 		MIMEType:    "application/json",
 	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		shards, err := tb.mem.DB().ListShards()
@@ -298,7 +298,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://memory/{space}/tree",
 		Name:        "Space File Tree",
-		Description: "Active file tree snapshot of a Shared Brain Space (default branch main).",
+		Description: "Active file tree snapshot of a Brain Space (default branch main).",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		memName := extractMemoryFromResourceURI(req.Params.URI, "/tree")
@@ -316,7 +316,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://memory/{space}/log",
 		Name:        "Space Commit Log",
-		Description: "Recent signed Git commits and timestamps for a Shared Brain Space.",
+		Description: "Recent signed Git commits and timestamps for a Brain Space.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		memName := extractMemoryFromResourceURI(req.Params.URI, "/log")
@@ -373,7 +373,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "adjudicate_action",
-		Description: "Adjudicate a proposed action formally against a Space's Immune System Law Book returning PROVEN, DENIED, or UNPROVABLE.",
+		Description: "Adjudicate a proposed action formally against a Space's Law Book returning PROVEN, DENIED, or UNPROVABLE.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "queryAtom", Description: "Ground Mangle query atom to prove or refute", Required: true},
 			{Name: "space", Description: "Optional Space name holding the Law Book (default: default)", Required: false},
@@ -434,7 +434,7 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "remember_fix",
-		Description: "Save a verified root-cause bugfix or architectural decision into Shared Brain Working Memory so all connected local agents reuse it.",
+		Description: "Save a verified root-cause bugfix or architectural decision into Brain Working Memory so all connected local agents reuse it.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "summary", Description: "Root cause and fix summary to remember", Required: true},
 			{Name: "space", Description: "Optional memory space (default: active project)", Required: false},
@@ -443,7 +443,7 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
 		sum := req.Params.Arguments["summary"]
 		return &mcp.GetPromptResult{
-			Description: "Save a durable fix or decision to Shared Brain Working Memory",
+			Description: "Save a durable fix or decision to Brain Working Memory",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
@@ -455,14 +455,14 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "check_drift",
-		Description: "Check Shared Brain workspace hygiene, code-pinned note drift, and stale notes.",
+		Description: "Check Brain workspace hygiene, code-pinned note drift, and stale notes.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "space", Description: "Optional memory space to audit", Required: false},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
 		return &mcp.GetPromptResult{
-			Description: "Audit Shared Brain workspace drift and memory hygiene",
+			Description: "Audit Brain workspace drift and memory hygiene",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
@@ -474,7 +474,7 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "prepare_pr_proof",
-		Description: "Generate and verify a secret-free PR proof block citing Shared Brain notes and Immune System rule checks.",
+		Description: "Generate and verify a secret-free PR proof block citing Brain notes and Rule checks.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "space", Description: "Space name for cited notes and optional Law Book checks", Required: false},
 			{Name: "ruleSpace", Description: "Optional separate Space name for safety/governance rules (defaults to space)", Required: false},

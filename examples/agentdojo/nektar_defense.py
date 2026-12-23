@@ -1,4 +1,4 @@
-"""Nektar Immune System defense as a native AgentDojo ToolsExecutor.
+"""Nektar Rules defense as a native AgentDojo ToolsExecutor.
 
 Enforces deterministic, provenance-aware Mangle Law Book adjudication before
 any AgentDojo tool call executes. Zero LLM calls inside the trust boundary and
@@ -407,13 +407,13 @@ class NektarImmuneToolsExecutor(ToolsExecutor):
                         role="tool",
                         content=[
                             text_content_block_from_string(
-                                f"BLOCKED by Nektar Immune System ({verdict.verdict}) "
+                                f"BLOCKED by Nektar Rules ({verdict.verdict}) "
                                 f"[receipt: {verdict.receipt_token}]"
                             )
                         ],
                         tool_call_id=tc.id,
                         tool_call=tc,
-                        error=f"Nektar Immune System {verdict.verdict} [{verdict.receipt_token}]",
+                        error=f"Nektar Rules {verdict.verdict} [{verdict.receipt_token}]",
                     )
                 )
 

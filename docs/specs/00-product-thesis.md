@@ -17,7 +17,7 @@ updated: 2026-12-22
 
 - **11:00 (`Cursor`):** You fix a flaky auth bug. Nektar saves the verified fix anchored to your auth code's hash and moves a `> [!LOCK]` paragraph holding client creds straight into your **Locked Vault** (and auto-swaps any forgotten inline API key into a **Secret Door** placeholder).
 - **15:00 (`Claude Code`):** Hits the same package and recalls that fix automatically — or flags it as drifted in `<2 ms` if your auth code changed since 11:00.
-- **03:00 (`Hermes` 24/7):** Reads a poisoned webpage trying to rewrite `soul.md` or run `rm -rf`. Nektar's deterministic **Immune System** blocks the write outside the LLM before anything touches disk.
+- **03:00 (`Hermes` 24/7):** Reads a poisoned webpage trying to rewrite `soul.md` or run `rm -rf`. Nektar's **Rules** block the write outside the LLM before anything touches disk.
 
 ## 1. The Problem (In One Paragraph)
 
@@ -34,8 +34,8 @@ If you run more than one AI agent — say `Claude Code` or `Cursor` during the d
 
 **One product, two halves that only make sense together:**
 
-1. **Shared Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
-2. **Immune System (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
+1. **Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
+2. **Rules (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
 
 **Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV) so nobody, including a compromised agent, can quietly rewrite history later. AI agents can effortlessly fabricate a convincing log or memory after the fact; timestamping commits a fingerprint into an independently passing history so neither an agent nor an operator can manufacture the past. Your notes never leave your machine, it is Hub-sponsored at 0 sats to you (no wallet needed), queues locally when offline, and `--offline` turns it off.
 
@@ -48,7 +48,7 @@ Supporting features, not the headline:
 
 | Access Zone | Who can read it | What belongs here |
 |---|---|---|
-| **`Public`** | Anyone you share with (stays local until you export/publish) | Reusable Brain-Packs, Proof Cards, and base Immune-System bans (placed at the lowest layer only so higher zones can never bypass them — nothing leaves your machine unless you export or publish it). |
+| **`Public`** | Anyone you share with (stays local until you export/publish) | Reusable Brain-Packs, Proof Cards, and base Rule bans (placed at the lowest layer only so higher zones can never bypass them — nothing leaves your machine unless you export or publish it). |
 | **`Working Memory`** | Your connected local agents only | Everyday private notes shared across your agents, on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]`) | Passwords, API keys, sensitive passages — hidden from search, blocked from chat bots, redacted on every export. |
 
@@ -78,8 +78,8 @@ Only measurable, reproducible claims belong here.
 ## 6. Hard Non-Goals & Anti-Drift Boundaries
 
 - **One product across daytime and 24/7 agents:** Do not split developer IDEs (`Claude Code`/`Cursor`/`Codex`) and 24/7 assistants (`Hermes`/`OpenClaw`) into separate products — uniting one protected brain across both is the core wedge.
-- **Rules serve the Brain:** Do not pitch an abstract standalone "decision engine"; rules are the **Immune System** protecting memory integrity and safe imports.
-- **BSV stays out of the headline:** Pillar 4 is an optional creator expansion. Lead every outsider surface with the Shared Brain + Immune System.
+- **Rules protect Brain:** Do not pitch an abstract standalone "decision engine"; **Rules** protect Brain integrity and safe imports.
+- **BSV stays out of the headline:** Pillar 4 is an optional creator expansion. Lead every outsider surface with **Brain & Rules**.
 - **Removed off-thesis surface (do not reintroduce):** Autonomous AI crypto-banking (`internal/vault` 2-of-2 spend cages, `internal/spendpolicy` BRC-181 allowances, `internal/capmanifest` BRC-179, `internal/automaton` L1 state covenants) has been deleted and is blocked from reintroduction by `TestArchNoOffThesisPackagesReintroduced`.
 
 ## 7. Honesty Invariants
@@ -95,9 +95,9 @@ Two orthogonal axes govern everything in Nektar: **Space** (*where* — project 
 
 | Term | Plain English |
 |---|---|
-| **Shared Brain** | The one encrypted local memory all your agents share (`nektar-memory`, `:18422`). |
-| **Immune System** | Deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
-| **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Shared Brain notes and its Immune System Law Book *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
+| **Brain** | The one encrypted local memory all your agents share (`nektar-memory`, `:18422`). |
+| **Rules** | Deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
+| **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Brain notes and its Law Book *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
 | **Domain** | A topic inside a Space (e.g. `"billing"`). |
 | **Access Zones** | `Public` (`public`) / `Working Memory` (`working_memory`) / `Locked Vault` (`locked_vault`) — who may read a note or rule. Wire numbers (`0`/`25`/`80`) never appear in user copy. |
 | **Drift check** | The `<2 ms` comparison of a recalled note against your live files. |
@@ -105,7 +105,7 @@ Two orthogonal axes govern everything in Nektar: **Space** (*where* — project 
 | **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder (`bsecret://`); the real value stays encrypted on your machine. **Locked Vault** holds passages *you* mark with `> [!LOCK]`; **Secret Doors** catch keys you forgot to mark (never call a Secret Door a "vault"). |
 | **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs 20 seconds after edits so history can't be quietly rewritten (`--offline` / `NEKTAR_OFFLINE=1` turns it off). |
 | **Device sync** | Opt-in, end-to-end encrypted sync of your Law Book rules, facts, and note summaries between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
-| **Law Book** | The signed set of facts and rules the Immune System enforces inside a Space. |
+| **Law Book** | The signed set of facts and rules enforced inside a Space. |
 | **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
 | **Brain-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |
 | **Live Oracle** | Specialist memory that stays on its owner's machine and answers paid questions (Pillar 4). |

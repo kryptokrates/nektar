@@ -11,7 +11,7 @@ updated: 2026-12-22
 
 - **Who:** Your coding agents (`Claude Code`, `Cursor`, `Codex`, `Gemini`) and 24/7 assistants (`Hermes`, `OpenClaw`) execute shell commands and write files autonomously.
 - **Pain:** Obfuscated commands (`git push +main`, `env rm -fr /`, symlinked writes, `python -c`, `curl | sh`) bypass string regexes, and forgotten inline API keys leak into commits or tool calls.
-- **Outcome:** Deterministic **Immune System** hooks canonicalize shell ASTs and symlinks fail-closed before execution, while **Secret Doors** replace raw keys with `{{NAME}}` placeholders unlocked only in RAM under active device + **Law Book** governance.
+- **Outcome:** Deterministic **Rules** hooks canonicalize shell ASTs and symlinks fail-closed before execution, while **Secret Doors** replace raw keys with `{{NAME}}` placeholders unlocked only in RAM under active device + **Law Book** governance.
 
 ## Goal (Plain-English Why)
 
@@ -27,7 +27,7 @@ Intercept destructive tool actions and secret leaks **outside** the LLM before d
 
 ## Silent Trade-Offs ("Why Not X?")
 
-- **Fail-Open Prefetch (`<140 ms`) vs. Fail-Closed Enforcement (`nektar gate`):** Memory context prefetch (`hooks/runner.go:29`) fails open on timeout so typing never freezes, whereas destructive tool gating (`cmd/nektar/gate_cmd.go:536`) and governed **Secret Door** unlocks (`doors.go:40`) **always** fail closed if the **Immune System** (`:18420`) is unreachable.
+- **Fail-Open Prefetch (`<140 ms`) vs. Fail-Closed Enforcement (`nektar gate`):** Memory context prefetch (`hooks/runner.go:29`) fails open on timeout so typing never freezes, whereas destructive tool gating (`cmd/nektar/gate_cmd.go:536`) and governed **Secret Door** unlocks (`doors.go:40`) **always** fail closed if **Rules** (`:18420`) is unreachable.
 - **Safe `.env.example` Template Carve-Out (`gate_cmd.go:283`):** `.env.example`/`.sample`/`.template` rewrite to `dotenv.*` during target classification so agents can document templates without weakening the hard `.env` secret ban.
 
 ## Execution Spine

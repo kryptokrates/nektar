@@ -25,7 +25,7 @@ type MCPRulesEntry struct {
 	Annotation string   `json:"annotation,omitempty"`
 }
 
-// MCPRulesInput is the unified Brain-first Immune System Law Book tool input (`rules`).
+// MCPRulesInput is the unified Brain-first Law Book tool input (`rules`).
 // It consolidates Law Book inspection (`list|schema|state|transitions|export_zip`) and authoring
 // (`add_facts|add_rules`) under plain-English `zone` ("public" | "working_memory" | "locked_vault").
 type MCPRulesInput struct {
@@ -70,7 +70,7 @@ func isDockedWorkingMemoryCaller(auth CallerAuth) bool {
 	return auth.IsDockedApp && !auth.IsOperator && !auth.IsCapabilityBearer
 }
 
-// isProtectedBootShieldShard identifies Immune-System guardrail Law Books that docked agents may read/adjudicate
+// isProtectedBootShieldShard identifies Rules guardrail Law Books that docked agents may read/adjudicate
 // but never overwrite via MCP (preventing prompt-injected agents from weakening their own guardrails).
 func isProtectedBootShieldShard(rawShard string) bool {
 	s := strings.ToLower(strings.TrimSpace(rawShard))
@@ -133,14 +133,14 @@ func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier 
 		return fmt.Errorf("ERR_OPERATOR_REQUIRED: %s requires operator or docked local agent authentication (hint: connect via `nektar setup` or pass OperatorToken)", toolLabel)
 	}
 	if strings.EqualFold(strings.TrimSpace(kind), "policy") {
-		return errors.New("ERR_BOOT_SHIELD_LOCKED: global Immune System PolicyDAG changes require human CLI (`nektar protect` / `nektar rules`) or operator authentication")
+		return errors.New("ERR_BOOT_SHIELD_LOCKED: global Rules PolicyDAG changes require human CLI (`nektar protect` / `nektar rules`) or operator authentication")
 	}
 	effShard := strings.TrimSpace(shard)
 	if effShard == "" {
 		effShard = "default"
 	}
 	if isProtectedBootShieldShard(effShard) {
-		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Space %q is a protected Immune System boot-shield Law Book (hint: author project/budget rules in a user Space such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
+		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Space %q is a protected Rules boot-shield Law Book (hint: author project/budget rules in a user Space such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
 	}
 	if tier >= 80 || tier < 0 {
 		return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents may write Public or Working Memory rules/facts (zone=\"public\" or \"working_memory\"), never Locked Vault")

@@ -47,7 +47,7 @@ func ComputeTemplateHash(id, predicate, pattern string) string {
 	)))
 }
 
-// DefaultRegistry returns the canonical built-in Immune System template registry.
+// DefaultRegistry returns the canonical built-in Rules template registry.
 func DefaultRegistry() *Registry {
 	specs := []TemplateSpec{
 		{

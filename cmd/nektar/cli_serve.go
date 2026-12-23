@@ -404,7 +404,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 
 	if strings.TrimSpace(os.Getenv("NEKTAR_NO_BASELINE_SHIELD")) != "1" {
 		if err := st.rt.mem.EnsureBaselineGovernanceImmuneShard(ctx); err != nil {
-			return fmt.Errorf("serve: arm baseline governance Immune System: %w", err)
+			return fmt.Errorf("serve: arm baseline governance Rules: %w", err)
 		}
 	}
 	defer attachLocalAnchorFlusher(ctx, st.rt)()

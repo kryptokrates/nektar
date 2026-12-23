@@ -1,7 +1,7 @@
 package server
 
 // compactJudgeInputSchema returns a slim, plain-English JSON Schema for the 3 default "judge"
-// Immune System MCP tools (`rules`, `adjudicate`, `verify`) while keeping all extended/operator
+// Rules MCP tools (`rules`, `adjudicate`, `verify`) while keeping all extended/operator
 // fields accepted on the wire via the full Go input structs.
 func compactJudgeInputSchema(toolName string) map[string]any {
 	zoneProp := map[string]any{

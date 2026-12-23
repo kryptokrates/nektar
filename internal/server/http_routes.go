@@ -39,7 +39,7 @@ func (a *App) buildMux() http.Handler {
 	a.registerDiscoveryAndToolRoutes(mux)
 	a.registerNetworkRoutes(mux)
 
-	// 3. Immune System Law Book, Adjudicate, Render, VerdictStore & Memory REST API.
+	// 3. Law Book, Adjudicate, Render, VerdictStore & Memory REST API.
 	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
 	a.registerArchiveRenewRoutes(mux)
@@ -54,8 +54,7 @@ func (a *App) buildMux() http.Handler {
 	a.registerHubPolicyAndAutonomyRoutes(mux)
 	a.registerSyncRoutes(mux)
 
-	// 5. MCP OAuth 2.1, Prometheus Metrics, and Headless Root Info Card.
-	a.registerOAuthRoutes(mux)
+	// 5. Prometheus Metrics and Headless Root Info Card.
 	a.registerMetricsRoutes(mux)
 	a.registerHeadlessRootRoute(mux)
 

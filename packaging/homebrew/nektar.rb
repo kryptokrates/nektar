@@ -1,5 +1,5 @@
 class Nektar < Formula
-  desc "Shared Agent Brain & deterministic Immune System for AI agents (pure Go)"
+  desc "Brain & deterministic Rules for AI agents (pure Go)"
   homepage "https://nektar.run"
   version "0.8.0"
   license "MIT"
@@ -37,7 +37,7 @@ class Nektar < Formula
       Quickstart (zero Docker, starts in <50ms on http://127.0.0.1:18420):
         nektar setup                                # connect AI agents, start :18420/:18422, enable Safety Shield
         nektar gate -client auto -mode strict       # fail-closed PreToolUse agent safety guardrail
-        nektar rules                                # inspect active Immune-System rules
+        nektar rules                                # inspect active Rules
         nektar hub up --domain overlay.example.com  # optional bare-origin LightBSV Overlay Hub
     EOS
   end

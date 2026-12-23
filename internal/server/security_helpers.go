@@ -60,7 +60,7 @@ type CallerContext struct {
 // When called over HTTP/MCP/A2A (CallerAuth present), FromHTTP is true and untrusted JSON
 // principal/level/callerPub fields are ignored so low-privilege tokens cannot escalate clearance
 // or spoof Borg members. Unauthenticated bare-metal loopback preserves IsOperator=true (owner Level 100),
-// while agent APIToken and OAuth nkt_at_* tokens receive IsOperator=false (agent Level 0, DisallowBorg=true).
+// while agent APIToken receives IsOperator=false (agent Level 0, DisallowBorg=true).
 func CallerContextFor(ctx context.Context, fallback policy.Principal) CallerContext {
 	auth, ok := CallerAuthFromContext(ctx)
 	if !ok {
@@ -263,10 +263,6 @@ func allowRateLimitedIP(mu *sync.Mutex, buckets map[string][]int64, lastPrune *i
 	return true
 }
 
-func (a *App) allowOAuthRegisterIP(r *http.Request) bool {
-	return allowRateLimitedIP(&a.oauthRegMu, a.oauthRegIPs, &a.oauthRegLastPrune, extractClientIP(r), ipRateLimit{limit: 20, windowSec: 3600, maxKeys: maxRateLimitKeys})
-}
-
 func (a *App) isAllowedOrigin(origin string, r *http.Request) bool {
 	u, err := url.Parse(strings.TrimSpace(origin))
 	if err != nil || u.Host == "" {
@@ -314,7 +310,7 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 		r.Header.Get("X-Nektar-Token") == "" &&
 		r.Header.Get("X-BSV-Payment") == "" &&
 		r.Header.Get(brc104.HeaderRequestID) == "" &&
-		p != "/pair" && p != "/mcp" && !strings.HasPrefix(p, "/oauth/") {
+		p != "/mcp" {
 		if strings.TrimSpace(r.Header.Get("X-Nektar-CSRF")) != "1" {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing X-Nektar-CSRF: 1 header on browser mutation"})
 			return false

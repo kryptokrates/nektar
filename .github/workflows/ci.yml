@@ -115,7 +115,7 @@ jobs:
           # Smoke-test reproducible offline Poisoning & Recall eval benchmarks on the compiled static binary.
           /tmp/nektar-linux eval poison --json | grep -q '"allPassed": true'
           /tmp/nektar-linux eval recall --notes 250 --json | grep -q '"allPassed": true'
-          # Smoke-test the Immune System loop on the compiled static binary:
+          # Smoke-test the Rules loop on the compiled static binary:
           # assert -> rule -> adjudicate -> standalone zero-SQLite verify verdict.receipt.json.
           smoke_dir="$(mktemp -d)"
           trap 'rm -rf "$smoke_dir"' EXIT

@@ -236,17 +236,17 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 }
 
 // ListTools returns the canonical catalog visible to the active MCP tool profile
-// (`judge` = 3 Immune System tools default; `strict-readonly` = 3; `operator` = 7).
+// (`judge` = 3 Rules tools default; `strict-readonly` = 3; `operator` = 7).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	judgeReadOnly := []ToolSpec{
 		{Name: "rules", Profile: "strict-readonly", Description: "Read-only Law Book list, schema, state, transition audit history, and scoped .zip snapshot export."},
-		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
+		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
 		{Name: "verify", Profile: "strict-readonly", Description: "Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, .receipt.json AuditBundles, or signed .zip Law Book archives offline."},
 	}
 	judgeCore := []ToolSpec{
-		{Name: "rules", Profile: "judge", Description: "List and inspect Immune System Law Books, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
-		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE with an offline-verifiable receiptToken."},
-		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Law Books and Shared Brain spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
+		{Name: "rules", Profile: "judge", Description: "List and inspect Law Books, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
+		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE with an offline-verifiable receiptToken."},
+		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Law Books and Brain spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
 	}
 	extended := []ToolSpec{
 		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
@@ -292,7 +292,7 @@ func callTypedTool[In any, Out any](ctx context.Context, rawArgs json.RawMessage
 
 func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessage) (any, error) {
 	return map[string]func(context.Context, json.RawMessage) (any, error){
-		// 3 Immune System core tools (`judge` default profile):
+		// 3 Rules core tools (`judge` default profile):
 		"rules":      tb.callRulesTool,
 		"adjudicate": tb.callAdjudicateTool,
 		"verify":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyJudge) },

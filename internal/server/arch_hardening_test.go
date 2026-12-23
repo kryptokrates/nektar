@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -326,62 +325,27 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 		}
 	}
 
-	// 8. #7.4 + F-11: /mcp 401 emits RFC 9728 WWW-Authenticate + hint; /.well-known/oauth-protected-resource/mcp returns 200;
-	// unauth /mcp returns RFC 9728 WWW-Authenticate + hint; wrong OAuth authorize token re-renders inline HTML error!
+	// 8. F-11: unauth /mcp returns 401 with Bearer WWW-Authenticate + actionable JSON hint;
+	// retired remote web-connector OAuth routes return 404 Not Found.
 	mcp401 := doReq(http.MethodPost, "/mcp", "", "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	mcp401Body, _ := io.ReadAll(mcp401.Body)
 	mcp401.Body.Close()
 	if mcp401.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on unauth /mcp, got %d", mcp401.StatusCode)
 	}
-	wwwAuth := mcp401.Header.Get("WWW-Authenticate")
-	if !strings.Contains(wwwAuth, `resource_metadata="https://node.example.com/.well-known/oauth-protected-resource"`) {
-		t.Fatalf("#7.4 REGRESSION: /mcp 401 missing RFC 9728 WWW-Authenticate header, got %q", wwwAuth)
+	if wwwAuth := mcp401.Header.Get("WWW-Authenticate"); !strings.Contains(wwwAuth, "Bearer") {
+		t.Fatalf("/mcp 401 missing Bearer WWW-Authenticate header, got %q", wwwAuth)
 	}
 	if !strings.Contains(string(mcp401Body), `"hint"`) {
 		t.Fatalf("F-11 REGRESSION: 401 JSON missing actionable hint: %s", string(mcp401Body))
 	}
 
-	prmResp := doReq(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", "", "", "")
-	prmResp.Body.Close()
-	if prmResp.StatusCode != http.StatusOK {
-		t.Fatalf("#7.4 REGRESSION: GET /.well-known/oauth-protected-resource/mcp status=%d", prmResp.StatusCode)
-	}
-
-	// Register OAuth client and submit wrong token -> 401 inline HTML error with fresh CSRF cookie.
-	regResp := doReq(http.MethodPost, "/oauth/register", "", "application/json", `{"client_name":"html-err-test","redirect_uris":["http://127.0.0.1/cb"]}`)
-	var regOut struct {
-		ClientID string `json:"client_id"`
-	}
-	_ = json.NewDecoder(regResp.Body).Decode(&regOut)
-	regResp.Body.Close()
-	getAuth := doReq(http.MethodGet, "/oauth/authorize?client_id="+url.QueryEscape(regOut.ClientID)+"&redirect_uri="+url.QueryEscape("http://127.0.0.1/cb")+"&code_challenge=abc123&code_challenge_method=S256", "", "", "")
-	var csrfVal string
-	for _, c := range getAuth.Cookies() {
-		if c.Name == "nektar_oauth_csrf" {
-			csrfVal = c.Value
+	for _, retiredPath := range []string{"/.well-known/oauth-protected-resource/mcp", "/oauth/register", "/oauth/authorize"} {
+		rResp := doReq(http.MethodGet, retiredPath, "", "", "")
+		rResp.Body.Close()
+		if rResp.StatusCode != http.StatusNotFound {
+			t.Fatalf("retired web connector route %s expected 404, got %d", retiredPath, rResp.StatusCode)
 		}
-	}
-	getAuth.Body.Close()
-	badForm := url.Values{
-		"csrf_token":            {csrfVal},
-		"client_id":             {regOut.ClientID},
-		"redirect_uri":          {"http://127.0.0.1/cb"},
-		"code_challenge":        {"abc123"},
-		"code_challenge_method": {"S256"},
-		"token":                 {"wrong-token"},
-	}
-	badPostReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/oauth/authorize", strings.NewReader(badForm.Encode()))
-	badPostReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	badPostReq.AddCookie(&http.Cookie{Name: "nektar_oauth_csrf", Value: csrfVal})
-	badPostResp, err := http.DefaultClient.Do(badPostReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	badPostBody, _ := io.ReadAll(badPostResp.Body)
-	badPostResp.Body.Close()
-	if badPostResp.StatusCode != http.StatusUnauthorized || !strings.Contains(badPostResp.Header.Get("Content-Type"), "text/html") || !strings.Contains(string(badPostBody), "Invalid Nektar access token") {
-		t.Fatalf("#7.4 REGRESSION: wrong OAuth token should render inline HTML error, got %d %q %s", badPostResp.StatusCode, badPostResp.Header.Get("Content-Type"), string(badPostBody))
 	}
 	_ = time.Now()
 }

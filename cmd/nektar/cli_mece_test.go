@@ -40,14 +40,13 @@ func captureOutput(t *testing.T, fn func()) string {
 }
 
 func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
-	// 1. Default `nektar --help` surface MUST be the unified everyday Nektar front-door commands,
-	// while `nektar help --all` exposes the full formal Datalog Judge, Spend Vault, Store & Hub catalog.
+	// 1. Default `nektar --help` surface MUST stay boiled down to the minimal Steve-Jobs core commands,
+	// while `nektar help --all` exposes all workflow, formal Rules, Sync & Hub commands (and `nektar` opens interactive workspace).
 	wantDefault := []string{
-		"setup", "protect", "rules", "demo",
-		"pr", "proof", "handoff", "ask", "remember", "share", "adopt", "undo", "verify",
-		"up", "down", "status",
+		"setup", "up", "down", "ask", "remember", "verify", "status",
 	}
 	wantExtended := []string{
+		"protect", "rules", "demo", "pr", "proof", "handoff", "share", "adopt", "undo",
 		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger", "eval",
 		"retract", "wallet", "sync", "ingest", "materialize", "store", "trace", "doctor", "hub", "handle", "ops",
 	}
@@ -73,6 +72,11 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	for _, ext := range []string{"assert", "adjudicate", "hub", "handle", "ops"} {
 		if strings.Contains(usage, "\n  "+ext+" ") {
 			t.Fatalf("extended command %q must be hidden from default printUsage():\n%s", ext, usage)
+		}
+	}
+	for _, grp := range []string{"brain", "rules", "proofs", "agents", "system"} {
+		if !strings.Contains(usage, "\n  "+grp+" ") {
+			t.Fatalf("workspace noun group %q missing from printUsage():\n%s", grp, usage)
 		}
 	}
 
@@ -161,7 +165,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		}
 	}
 	for _, removed := range []string{
-		"init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
+		"ui", "init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
 		"dock", "hook", "agenthooks", "wrap", "import", "market",
 		"recall", "prove", "mem", "vault", "automaton",
 	} {

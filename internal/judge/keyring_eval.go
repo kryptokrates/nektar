@@ -90,7 +90,7 @@ func verifyKeyRingRevocationStatus(kr *lattice.KeyRing, nowUnix int64, validSign
 	return nil
 }
 
-// EvaluateLawBookWithKeyRing is the PURE KEYLESS Immune System evaluation boundary.
+// EvaluateLawBookWithKeyRing is the PURE KEYLESS Rules evaluation boundary.
 // It holds ZERO wallet keys, ZERO *lattice.Manager, and ZERO master-key fallbacks.
 // Both ground facts AND tier-sealed Horn clauses are unlocked strictly via GGM binary-HKDF
 // key derivability from `in.KeyRing`.

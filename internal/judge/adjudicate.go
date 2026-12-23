@@ -27,7 +27,7 @@ var (
 	ErrCredentialRevoked  = errors.New("ERR_CREDENTIAL_REVOKED: agent identity or Access Pass has been revoked")
 )
 
-// AdjudicateInput specifies a formal, zero-LLM Immune System adjudication request.
+// AdjudicateInput specifies a formal, zero-LLM Rules adjudication request.
 type AdjudicateInput struct {
 	Shard                     string                   `json:"shard"`
 	QueryAtom                 string                   `json:"queryAtom"`
@@ -58,7 +58,7 @@ type AdjudicateInput struct {
 	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
 }
 
-// AdjudicateResult is the deterministic output of the Immune System: strictly PROVEN, DENIED, or UNPROVABLE.
+// AdjudicateResult is the deterministic output of the Rules: strictly PROVEN, DENIED, or UNPROVABLE.
 type AdjudicateResult struct {
 	Verdict              core.AdjudicationVerdict    `json:"verdict"`
 	QueryAtom            string                      `json:"queryAtom"`
@@ -158,7 +158,7 @@ func (s *Service) cacheAdjudicationChain(shard string, chain []core.Adjudication
 	s.adjChainMu.Unlock()
 }
 
-// Adjudicate runs the pure keyless Immune System pipeline against `in.Shard`:
+// Adjudicate runs the pure keyless Rules pipeline against `in.Shard`:
 //  1. Resolves caller's GGM KeyRing and optional historical anchor checkpoint (`AtAnchor`).
 //  2. Loads ONLY encrypted records (`LoadEncryptedLawBookRecords`) and decrypts strictly via
 //     `EvaluateLawBookWithKeyRing` (zero master-key fallback inside evaluation!).

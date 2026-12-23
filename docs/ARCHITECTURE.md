@@ -1,6 +1,6 @@
-# nektar architecture (Rule-Gated Agent Brain, Immune System & BSV Exchange — `arXiv:2506.13246v1` + Mangle + LightBSV)
+# nektar architecture (Rule-Gated Agent Brain, Rules & BSV Exchange — `arXiv:2506.13246v1` + Mangle + LightBSV)
 
-> **Product North Star:** See [`specs/00-product-thesis.md`](specs/00-product-thesis.md) for the unified thesis (**Shared Brain & Immune System** across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian + poison-proof BSV Brain-Pack & Live Oracle exchange) and plain-English Access Zones (**`Public`** `0`, **`Working Memory`** `25`, **`Locked Vault`** `80`).
+> **Product North Star:** See [`specs/00-product-thesis.md`](specs/00-product-thesis.md) for the unified thesis (**Brain & Rules** across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian + poison-proof BSV Brain-Pack & Live Oracle exchange) and plain-English Access Zones (**`Public`** `0`, **`Working Memory`** `25`, **`Locked Vault`** `80`).
 
 Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nektar` with zero external sidecars) deterministic, proof-carrying Datalog Merkle Automaton achieving **100% non-ZK coverage of [`arXiv:2506.13246v1`](https://arxiv.org/html/2506.13246v1)** (§§1–12, §§14–20, Appendices A–E; intentionally excluding §13 ZK-SNARKs) in full combination with **Google Mangle (`codeberg.org/TauCeti/mangle-go`)** and the pure-Go **LightBSV** stack. Cryptographic selective-disclosure boundaries are documented in [PROOFS.md](PROOFS.md).
 
@@ -19,17 +19,17 @@ Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nekta
 
 ## 2. Layered Pure-Go Architecture (`arch_test.go`)
 
-Nektar enforces strict directed package layering and Immune System purity via CI fitness tests (`TestArchLayerBoundaries`, `TestArchKeyCustodyBoundary`, `TestArchForbiddenImportsAndSymbols`, `TestArchFrozenOffThesisSurface` in [arch_test.go](../arch_test.go)):
+Nektar enforces strict directed package layering and Rules purity via CI fitness tests (`TestArchLayerBoundaries`, `TestArchKeyCustodyBoundary`, `TestArchForbiddenImportsAndSymbols`, `TestArchFrozenOffThesisSurface` in [arch_test.go](../arch_test.go)):
 
 ```mermaid
 flowchart TB
   subgraph L5["Layer 5 — Headless Glass Wall Transport (internal/server, cmd/nektar, cmd/verifywasm)"]
-    SRV["3-Tool Immune System MCP (9-Tool Unified Bridge) · Headless JSON REST API · Single-Engine verifycore.wasm"]
+    SRV["3-Tool Rules MCP (9-Tool Unified Bridge) · Headless JSON REST API · Single-Engine verifycore.wasm"]
   end
   subgraph L4["Layer 4 — Lean Formal Store (internal/verdictstore)"]
     VST["Optional Creator Live Oracle (BRC-105 HTTP 402) · 3-Payer Community Pool · HMAC Checkout (legacy DisclosureSale retired)"]
   end
-  subgraph L3["Layer 3 — Immune System Domain & Extracted Subdomains (internal/judge, internal/offers)"]
+  subgraph L3["Layer 3 — Rules Domain & Extracted Subdomains (internal/judge, internal/offers)"]
     MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Precompiled Keyless Adjudicate · Hub Offers"]
   end
   subgraph L2["Layer 2 — Chain Port, Git Law Book DAG, Discovery & Hub (nektar-core/{chain,memrepo,backup,discovery,hub})"]

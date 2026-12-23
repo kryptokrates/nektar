@@ -20,16 +20,16 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 | --- | --- |
 | `cmd/nektar` | Single static zero-CGO CLI (`setup`, `serve`, `up`, `down`, `protect`, `rules`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate`, `verify`, `ledger`, `trace`, `store`, `sync`, `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`) |
 | `cmd/verifywasm` | Canonical single-engine WASM verifier (zero SQLite, frozen import graph tested by `TestArchVerifyWasmImportGraphFrozen` + `TestWASMDifferentialParity`) |
-| `internal/ilangpack` | Canonical Hermes/OpenClaw base `Public`-zone iLang v5.0 Immune-System & pool packs compiled deterministically to Mangle |
+| `internal/ilangpack` | Canonical Hermes/OpenClaw base `Public`-zone iLang v5.0 Rules & pool packs compiled deterministically to Mangle |
 | `internal/reasoning` | Single canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine, precompiled cone-of-influence `CompiledProgram`, `TieredRulesDAG`, Public-zone prohibition monotonicity, `nektarr1.*` receipts (zero `net/http`) |
 | `internal/policy` | Paper §14 Merkle-committed v2 Mangle `PolicyDAG` with precompiled `forbid`-stratum evaluation, conflict detector, and signed `azr\x01` decision receipts (zero `net/http`) |
 | `internal/render` | Zero-reflect Output-as-a-Compiler template registry, closed finite discourse-connector guard, and signed §18 `OutputDAG` (zero `net/http`) |
 | `internal/verifycore` | Pure-Go offline SPV, `AuditBundle`, `nektarr1.*` / `nektarp1.*`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and `nektar-lawbook-archive/v2` `.zip` verifier |
 | `pkg/proofgate` | Reusable zero-SQLite HTTP middleware verifying `nektarp1.*` proof headers with replay protection |
 | `internal/offers` | Pure Layer-2 Hub Rulebook Service Offer policy store, caller `queryFacts` validator, and provider circuit breaker |
-| `internal/judge` | Agent Immune System & Law Book domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
+| `internal/judge` | Agent Rules & Law Book domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
 | `internal/verdictstore` | Optional creator BRC-105 HTTP 402 Live Pay-Per-Answer Oracle, 3-payer anti-poisoning Community Pool & HMAC checkout (commercial `.zip` selling retired) |
-| `internal/server` | Headless 3-tool Immune System MCP + 9-tool unified `nektar mcp` bridge (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/sync/*`, `/v1/verify/*`, `/v1/store/*`) |
+| `internal/server` | Headless 3-tool Rules MCP + 9-tool unified `nektar mcp` bridge (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/sync/*`, `/v1/verify/*`, `/v1/store/*`) |
 
 ## Common commands
 

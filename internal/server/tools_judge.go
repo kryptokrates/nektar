@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-// --- 3 Brain-First Immune System MCP Tools (default "judge" profile) ---
+// --- 3 Brain-First Rules MCP Tools (default "judge" profile) ---
 
 type MCPAssertFactEntry struct {
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`

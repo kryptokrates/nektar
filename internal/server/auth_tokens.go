@@ -289,7 +289,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		} else if opts.BalanceSats > 0 || opts.TotalSats > 0 {
 			fmt.Fprintf(&b, "│ Wallet  : %s (%d sats)\n", opts.FeeAddress, opts.BalanceSats)
 		} else if opts.Network == "main" || opts.Network == "testnet" {
-			b.WriteString("│ Wallet  : optional (not needed for Shared Brain, Immune System, or free timestamping)\n")
+			b.WriteString("│ Wallet  : optional (not needed for Brain, Rules, or free timestamping)\n")
 		}
 	}
 	if opts.GeneratedTokens {

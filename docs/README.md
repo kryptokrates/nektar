@@ -4,12 +4,12 @@
 
 ## Product Thesis & Calibrated Spec Cards
 
-- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Shared Agent Brain & Immune System** thesis (+ optional creator BSV Live Oracle / Community Pool expansion) and plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
+- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Brain & Rules** thesis (+ optional creator BSV Live Oracle / Community Pool expansion) and plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
 - [specs/01-living-memory-and-drift.md](specs/01-living-memory-and-drift.md) · [specs/02-immune-system-and-zip-proof.md](specs/02-immune-system-and-zip-proof.md) · [specs/03-scoped-handoff-keyrings.md](specs/03-scoped-handoff-keyrings.md) · [specs/04-bsv-brain-pack-exchange.md](specs/04-bsv-brain-pack-exchange.md) (expansion, for creators)
 
 ## Builder & Operator Guides
 
-- [INTEGRATION.md](INTEGRATION.md) — MCP client integration, `nektar gate` PreToolUse hooks, unified 9-tool Brain + Immune System MCP surface (`NEKTAR_TOOL_PROFILE=operator` for admin tools), and `.receipt.json` verification API.
+- [INTEGRATION.md](INTEGRATION.md) — MCP client integration, `nektar gate` PreToolUse hooks, unified 9-tool Brain + Rules MCP surface (`NEKTAR_TOOL_PROFILE=operator` for admin tools), and `.receipt.json` verification API.
 - [PROOFS.md](PROOFS.md) — What each proof proves (and does not prove), from `Provenance` signatures and SPV `ProofBundle`s to standalone `.receipt.json` `AuditBundle` verification.
 - [../examples/two-agents-60s/README.md](../examples/two-agents-60s/README.md) — 60-second two-agent verified handoff demo (`go run ./examples/two-agents-60s` and `nektar-memory demo`).
 - [OPERATIONS.md](OPERATIONS.md) — Headless daemon lifecycle (`nektar serve`, `nektar up`, `nektar down`), custody, Mainnet Go/No-Go checklist, backups, and emergency kill switch.

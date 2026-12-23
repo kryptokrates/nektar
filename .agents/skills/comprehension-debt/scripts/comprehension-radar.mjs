@@ -99,7 +99,7 @@ const NEKTAR_TIERS = {
 };
 
 // Thesis-role classification aligned with docs/specs/00-product-thesis.md (§3 & §6):
-// - CORE_WEDGE: Pillars 1+2 (Shared Brain + Immune System across daytime IDEs & 24/7 assistants)
+// - CORE_WEDGE: Pillars 1+2 (Brain + Rules across daytime IDEs & 24/7 assistants)
 // - CONTINUITY_TEAM: Pillar 3 (Scoped Handoff Keys / KeyRing)
 // - CREATOR_EXPANSION: Pillar 4 (Optional BSV Live Oracles & 3-Payer Community Pools)
 // - BANNED_OFF_THESIS: Deleted autonomous crypto-banking packages (TestArchNoOffThesisPackagesReintroduced; flag immediately if recreated!)

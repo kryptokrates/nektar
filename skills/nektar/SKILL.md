@@ -1,14 +1,14 @@
 ---
 name: nektar
 description: >
-  Shared local Agent Brain, hard Immune System, zero-token verification-before-completion gates, and
+  Shared local Agent Brain, hard Rules, zero-token verification-before-completion gates, and
   offline self-verifying .proof.html Proof Cards across Hermes, OpenClaw, Claude Code, Codex, Cursor,
   Windsurf, and parallel Git worktrees. Layers cleanly underneath workflow skills like obra/superpowers and gstack.
 ---
 
-# Nektar — Shared Agent Brain & Hard Immune System
+# Nektar — Brain & Hard Rules
 
-Every important piece of agent work becomes a reusable, drift-checked memory across **Hermes, OpenClaw, Claude Code, Cursor, Codex**, and parallel Git worktrees — protected by deterministic Immune-System rules outside the model (`Public`, `Working Memory`, and `Locked Vault` Access Zones).
+Every important piece of agent work becomes a reusable, drift-checked memory across **Hermes, OpenClaw, Claude Code, Cursor, Codex**, and parallel Git worktrees — protected by deterministic Rules outside the model (`Public`, `Working Memory`, and `Locked Vault` Access Zones).
 
 ## Quick Setup (Once Per Machine)
 

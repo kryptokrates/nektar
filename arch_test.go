@@ -15,7 +15,7 @@ import (
 
 const moduleInternalPrefix = "github.com/kryptokrates/nektar/internal/"
 
-// packageLayer defines Nektar's directed architectural layering for Immune System internal/* packages.
+// packageLayer defines Nektar's directed architectural layering for Rules internal/* packages.
 // Foundational verifiable storage, crypto, wallet, chain, memrepo, lattice, and hub packages live in nektar-core.
 var packageLayer = map[string]int{
 	// Layer 0: pure-Go shell AST canonicalizer.
@@ -31,15 +31,16 @@ var packageLayer = map[string]int{
 	"verifycore": 2,
 	"offers":     2,
 
-	// Layer 3: Immune System domain service & offline reproducible eval suites wrapping nektar-core/memengine.
+	// Layer 3: Rules domain service & offline reproducible eval suites wrapping nektar-core/memengine.
 	"judge":     3,
 	"evalsuite": 3,
 
 	// Layer 4: Formal Law Book & Live Oracle / Community Pool Store (BRC-105).
 	"verdictstore": 4,
 
-	// Layer 5: HTTP / MCP / dashboard transport.
+	// Layer 5: HTTP / MCP server transport & Cobra CLI scaffolding.
 	"server": 5,
+	"cli":    5,
 
 	// Layer 6: end-to-end integration tests.
 	"e2e": 6,
@@ -399,7 +400,7 @@ func TestArchPackageSizeRatchet(t *testing.T) {
 }
 
 // TestArchDefaultCLIHeadlineWedgeFrozen ensures `nektar --help` (`defaultCLICommands` in cmd/nektar/main.go)
-// stays boiled down to plain-English Shared Brain & Immune System workflows and never leaks frozen off-thesis
+// stays boiled down to plain-English Brain & Rules workflows and never leaks frozen off-thesis
 // (`vault`, `automaton`) or raw operator/BSV plumbing commands into the outsider headline UX.
 func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
 	fset := token.NewFileSet()
@@ -463,6 +464,7 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"judge":        {"ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "verifycore": true},
 		"verdictstore": {"ilangpack": true, "judge": true},
 		"server":       {"ilangpack": true, "judge": true, "policy": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
+		"cli":          {},
 		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
 	}
 

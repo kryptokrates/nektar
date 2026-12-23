@@ -1,12 +1,12 @@
 # Integrating Agents with Nektar — Headless MCP, Gate & Receipt Verification
 
-Connect any MCP-capable AI agent to the **Nektar Shared Agent Brain & Immune System** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
+Connect any MCP-capable AI agent to the **Nektar Brain & Rules** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
 
 > **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Law Book by consensus block time — never that an external premise is objectively true.
 
 ---
 
-## 1. Start the Headless Nektar Immune System Daemon
+## 1. Start the Headless Nektar Rules Daemon
 
 ```sh
 # Foreground headless daemon (follows BSV Wallet or defaults to Mainnet http://127.0.0.1:18420, ~/.nektar/main; pass --testnet for :18430)
@@ -19,7 +19,7 @@ nektar up
 By default, `nektar serve` and `nektar up`:
 - Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Law Book commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
 - Flush dirty Law Books into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
-- Expose the headless **3-tool Immune System MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Brain + Immune System** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`, `store`).
+- Expose the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Brain + Rules** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`, `store`).
 
 ---
 
@@ -94,17 +94,17 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 ---
 
-## 3. Unified 9-Tool Brain + Immune System MCP Surface (`nektar mcp`)
+## 3. Unified 9-Tool Brain + Rules MCP Surface (`nektar mcp`)
 
 | Tool | Subsystem / Profile | Purpose |
 |---|---|---|
-| `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Shared Brain (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
-| `rules` | Immune System (`judge`, default) | List/inspect Law Books by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
-| `adjudicate` | Immune System (`judge`, default) | Run pure keyless CLKA/GGM Immune System adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
-| `verify` | Immune System (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Brain Spaces and Law Books), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Law Books offline. |
+| `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Brain (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
+| `rules` | Rules (`judge`, default) | List/inspect Law Books by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
+| `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
+| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Brain Spaces and Law Books), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Law Books offline. |
 | `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Live BRC-105 Oracles / Community Pools. |
 
-> **Hermes plugin:** For the Hermes unified Brain + `pre_tool_call` Immune System gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
+> **Hermes plugin:** For the Hermes unified Brain + `pre_tool_call` Rules gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
 
 ---
 
@@ -124,4 +124,4 @@ nektar verify verdict.receipt.json
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
 - `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
 - `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
-- `POST /v1/adjudicate`, `POST /v1/lawbook/{space}/facts`, `POST /v1/lawbook/{space}/rules` — Direct JSON REST equivalents of the Immune System loop.
+- `POST /v1/adjudicate`, `POST /v1/lawbook/{space}/facts`, `POST /v1/lawbook/{space}/rules` — Direct JSON REST equivalents of the Rules loop.

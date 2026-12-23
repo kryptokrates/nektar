@@ -44,7 +44,7 @@ type StdioBridgeOptions struct {
 	AllowRemote bool
 	// AutoDiscoverCompanion multiplexes a running loopback `nektar-memory` companion daemon's MCP tools
 	// (e.g. remember, recall, groundedAnswer, memory, ilang) into the unified `nektar` MCP session
-	// without shadowing Immune System tools (such as verify). Disabled by default for hermetic tests.
+	// without shadowing Rules tools (such as verify). Disabled by default for hermetic tests.
 	AutoDiscoverCompanion bool
 	// CompanionNetwork overrides network detection ("main" -> :18422, "testnet" -> :18432) for companion discovery.
 	CompanionNetwork string

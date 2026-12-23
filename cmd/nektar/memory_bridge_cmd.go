@@ -139,24 +139,16 @@ Flags:
 	if *dryRun {
 		fmt.Println("Nektar Setup Preview (no files modified):")
 	} else {
-		fmt.Println("✓ Nektar is ready — reusable agent memory + pre-tool safety rules are active.")
-	}
-	fmt.Println()
-	if daemonInfo != nil {
-		memLabel := ""
-		if compStatus != nil && compStatus.Running {
-			memLabel = " + memory " + compStatus.URL
-		}
-		fmt.Printf("  Background engine : %s%s\n", daemonInfo.URL, memLabel)
+		fmt.Println("● nektar is ready — Brain & Rules are active.")
 	}
 	if shieldSum != nil {
-		fmt.Printf("  Safety Shield     : ARMED (%s · %d verified boundaries)\n", shieldSum.PackLabel, shieldSum.RuleCount)
+		fmt.Printf("  Rules  : ARMED (%s · %d protections)\n", shieldSum.PackLabel, shieldSum.RuleCount)
 	} else if *noProtect {
-		fmt.Println("  Safety Shield     : skipped (arm anytime with `nektar protect`)")
+		fmt.Println("  Rules  : skipped (arm anytime with `nektar rules protect`)")
 	}
 	if memSetupOut != nil {
 		if clients, ok := memSetupOut["clients"].([]any); ok && len(clients) > 0 {
-			fmt.Printf("  Connected agents  : %d wired for automatic memory & recall\n", len(clients))
+			var names []string
 			for _, item := range clients {
 				if cm, okM := item.(map[string]any); okM {
 					lbl, _ := cm["label"].(string)
@@ -164,15 +156,16 @@ Flags:
 						lbl, _ = cm["client"].(string)
 					}
 					if lbl != "" {
-						fmt.Printf("    • %s\n", lbl)
+						names = append(names, lbl)
 					}
 				}
 			}
+			if len(names) > 0 {
+				fmt.Printf("  Agents : %s\n", strings.Join(names, ", "))
+			}
 		}
 	}
-	fmt.Println("\n  Try the 60-second live demo      : nektar demo -open")
-	fmt.Println("  Inspect active rules in English  : nektar rules")
-	fmt.Println("  Share a secret-safe Proof Card   : nektar share -open")
+	fmt.Println("  Cockpit: nektar  ·  Rules: nektar rules  ·  Demo: nektar brain demo -open")
 	return nil
 }
 

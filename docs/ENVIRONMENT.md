@@ -1,6 +1,6 @@
-# `NEKTAR_*` Environment Contract — Shared Agent Brain & Immune System
+# `NEKTAR_*` Environment Contract — Brain & Rules
 
-Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 3-tool Immune System `judge` MCP profile [9 tools unified with `nektar-memory`], and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
+Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 3-tool Rules `judge` MCP profile [9 tools unified with `nektar-memory`], and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
 
 > **Load-Bearing Safety Guards:** SpendGuard caps (`NEKTAR_MAX_FEE_SATS_PER_TX`, `NEKTAR_MAX_SPEND_SATS_PER_DAY`) are enforced fail-closed before every broadcast, and each profile directory is locked by its `NETWORK` sentinel (`~/.nektar/main` vs `~/.nektar/test`).
 
@@ -38,7 +38,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_AGENT_IDENTITY` / `NEKTAR_CREDENTIAL` / `NEKTAR_CLIENT` | *(empty)* | Agent credential file / client identifier for `nektar gate` |
 | `NEKTAR_CONTAINER` | `0` (`1` in Dockerfile) | Forces non-loopback bind and auto-generated mode-0600 auth tokens |
 | `NEKTAR_INSECURE_LOOPBACK` | `0` | Test/dev-only loopback bypass (never active on `main`, behind proxies, or in containers) |
-| `NEKTAR_TOOL_PROFILE` | `judge` | Exposed Immune System MCP `tools/list` surface (`judge` [3 tools, default] \| `strict-readonly` \| `operator`) |
+| `NEKTAR_TOOL_PROFILE` | `judge` | Exposed Rules MCP `tools/list` surface (`judge` [3 tools, default] \| `strict-readonly` \| `operator`) |
 | `NEKTAR_TOOL_PRICES` / `NEKTAR_PRICES` | *(empty)* | Optional BRC-105 HTTP 402 prices per tool |
 | `NEKTAR_VERDICT_PRICE_SATS` | `0` | Optional BRC-105 HTTP 402 price (sats) for metered `POST /v1/adjudicate` |
 | `NEKTAR_CHECKOUT_HMAC_SECRET` | *(empty)* | Optional HMAC secret for enterprise fiat checkout webhooks in Formal Store |
@@ -66,7 +66,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_SPONSOR_NOTARIZE_URL` / `NEKTAR_SPONSOR_RELAYS` | `https://overlay.nektar.run` (`overlay2.nektar.run` failover) | 0-sat BRC-104 Sponsored Notarization Hub origin (or comma-separated failover Hub URLs) receiving 32-byte Merkle roots (`off` or `NEKTAR_OFFLINE=1` to disable) |
 | `NEKTAR_OFFLINE` | `0` | Disables background Hub timestamping and sponsor relays for strict local-only daemon operation (`1` / `true`, or persisted by `nektar up --offline`) |
 | `NEKTAR_KILL_SWITCH` / `NEKTAR_KILL` | `0` | Immediate emergency spend & broadcast halt (`1` / `true`; complements live `<dataDir>/KILL` file check) |
-| `NEKTAR_REQUIRE_JUDGE_GATE` / `NEKTAR_NO_BASELINE_SHIELD` | `1` (paired autostart) / `0` | Enforces fail-closed `:18420` Immune-System policy gating in `nektar-memory` and seeds baseline `Public`-zone governance bans on startup |
+| `NEKTAR_REQUIRE_JUDGE_GATE` / `NEKTAR_NO_BASELINE_SHIELD` | `1` (paired autostart) / `0` | Enforces fail-closed `:18420` Rules policy gating in `nektar-memory` and seeds baseline `Public`-zone governance bans on startup |
 | `NEKTAR_TRUSTED_PROXIES` / `NEKTAR_ALLOWED_ORIGINS` | *(loopback only)* | Trusted reverse-proxy CIDRs and explicit loopback CORS origin allowlist |
 | `NEKTAR_PAYEE_KEY` / `NEKTAR_PAYEE_KEY_FILE` | *(node identity)* | Optional separate payee public/private key configuration for BRC-105 Live Oracle settlements |
 | `NEKTAR_SPONSOR_ENABLED` / `NEKTAR_SPONSOR_POW_BITS` / `NEKTAR_SPONSOR_HOURLY_CAP_SATS` / `NEKTAR_SPONSOR_DAILY_CAP_SATS` / `NEKTAR_SPONSOR_RESERVE_FLOOR_SATS` | `0` / Hub defaults | Hub-side BRC-104 Sponsored Notarization toggle, anti-spam PoW bits, hourly/daily spend caps, and reserve alert floor |

@@ -2,15 +2,10 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -96,109 +91,39 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	}
 	respTool.Body.Close()
 
-	// 3. MCP OAuth 2.1 PKCE end-to-end flow!
-	regResp, err := http.Post(ts.URL+"/oauth/register", "application/json", strings.NewReader(`{"client_name":"test-client","redirect_uris":["http://127.0.0.1/cb"]}`))
-	if err != nil || regResp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /oauth/register failed: %+v %v", regResp, err)
-	}
-	var reg struct {
-		ClientID string `json:"client_id"`
-	}
-	_ = json.NewDecoder(regResp.Body).Decode(&reg)
-	regResp.Body.Close()
-
-	verifier := "super-secret-pkce-verifier-string-1234567890"
-	sum := sha256.Sum256([]byte(verifier))
-	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-
-	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	// Direct POST without CSRF cookie/nonce must be rejected (403 Forbidden)!
-	badAuthResp, err := noRedirect.PostForm(ts.URL+"/oauth/authorize", url.Values{
-		"client_id":             {reg.ClientID},
-		"redirect_uri":          {"http://127.0.0.1/cb"},
-		"code_challenge":        {challenge},
-		"code_challenge_method": {"S256"},
-		"state":                 {"st1"},
-		"token":                 {"agent-secret-tok"},
-	})
-	if err != nil || badAuthResp.StatusCode != http.StatusForbidden {
-		t.Fatalf("POST /oauth/authorize without CSRF expected 403, got %+v %v", badAuthResp, err)
-	}
-	badAuthResp.Body.Close()
-
-	// Real browser flow: GET /oauth/authorize -> capture CSRF cookie + hidden csrf_token -> POST /oauth/authorize!
-	getURL := fmt.Sprintf("%s/oauth/authorize?client_id=%s&redirect_uri=%s&code_challenge=%s&code_challenge_method=S256&state=st1",
-		ts.URL, url.QueryEscape(reg.ClientID), url.QueryEscape("http://127.0.0.1/cb"), url.QueryEscape(challenge))
-	getResp, err := http.Get(getURL)
-	if err != nil || getResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /oauth/authorize failed: %+v %v", getResp, err)
-	}
-	var csrfCookie *http.Cookie
-	for _, c := range getResp.Cookies() {
-		if c.Name == "nektar_oauth_csrf" {
-			csrfCookie = c
+	// 3. Retired Web OAuth 2.1 connector & Svelte /pair routes MUST return 404 Not Found.
+	for _, retired := range []struct{ method, path string }{
+		{http.MethodPost, "/oauth/register"},
+		{http.MethodGet, "/oauth/authorize"},
+		{http.MethodPost, "/oauth/token"},
+		{http.MethodGet, "/.well-known/oauth-authorization-server"},
+		{http.MethodGet, "/.well-known/oauth-protected-resource"},
+		{http.MethodGet, "/pair"},
+	} {
+		rReq, _ := http.NewRequest(retired.method, ts.URL+retired.path, nil)
+		rResp, err := http.DefaultClient.Do(rReq)
+		if err != nil {
+			t.Fatalf("%s %s: %v", retired.method, retired.path, err)
+		}
+		rResp.Body.Close()
+		if rResp.StatusCode != http.StatusNotFound {
+			t.Fatalf("retired web connector route %s %s expected 404, got %d", retired.method, retired.path, rResp.StatusCode)
 		}
 	}
-	getResp.Body.Close()
-	if csrfCookie == nil || csrfCookie.Value == "" {
-		t.Fatal("expected nektar_oauth_csrf cookie on GET /oauth/authorize")
-	}
-
-	form := url.Values{
-		"csrf_token":            {csrfCookie.Value},
-		"client_id":             {reg.ClientID},
-		"redirect_uri":          {"http://127.0.0.1/cb"},
-		"code_challenge":        {challenge},
-		"code_challenge_method": {"S256"},
-		"state":                 {"st1"},
-		"token":                 {"agent-secret-tok"},
-	}
-	authReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/oauth/authorize", strings.NewReader(form.Encode()))
-	authReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	authReq.AddCookie(csrfCookie)
-	authResp, err := noRedirect.Do(authReq)
-	if err != nil || authResp.StatusCode != http.StatusFound {
-		t.Fatalf("POST /oauth/authorize expected 302, got %+v %v", authResp, err)
-	}
-	loc, _ := url.Parse(authResp.Header.Get("Location"))
-	code := loc.Query().Get("code")
-	authResp.Body.Close()
-	if code == "" {
-		t.Fatal("expected authorization code in redirect Location")
-	}
-
-	tokResp, err := http.PostForm(ts.URL+"/oauth/token", url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {code},
-		"client_id":     {reg.ClientID},
-		"redirect_uri":  {"http://127.0.0.1/cb"},
-		"code_verifier": {verifier},
-	})
-	if err != nil || tokResp.StatusCode != 200 {
-		t.Fatalf("POST /oauth/token failed: %+v %v", tokResp, err)
-	}
-	var tokOut struct {
-		AccessToken string `json:"access_token"`
-	}
-	_ = json.NewDecoder(tokResp.Body).Decode(&tokOut)
-	tokResp.Body.Close()
-	if !strings.HasPrefix(tokOut.AccessToken, "nkt_at_") {
-		t.Fatalf("expected nkt_at_ access token, got %+v", tokOut)
-	}
-	// Use OAuth access token to call protected /v1/status!
+	// Agent bearer token calls protected /v1/status cleanly.
 	stReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/status", nil)
-	stReq.Header.Set("Authorization", "Bearer "+tokOut.AccessToken)
+	stReq.Header.Set("Authorization", "Bearer agent-secret-tok")
 	stResp, err := http.DefaultClient.Do(stReq)
 	if err != nil || stResp.StatusCode != 200 {
-		t.Fatalf("GET /v1/status with OAuth token failed: %+v %v", stResp, err)
+		t.Fatalf("GET /v1/status with agent token failed: %+v %v", stResp, err)
 	}
 	stResp.Body.Close()
 
-	// 5. Root manifest, authenticated Prometheus /v1/metrics (ARCH-F9) & SVG /v1/widgets/badge/{token}!
+	// 5. Root manifest & authenticated Prometheus /v1/metrics (ARCH-F9).
 	for _, ep := range []string{"/manifest.json", "/v1/metrics"} {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+ep, nil)
 		if ep == "/v1/metrics" {
-			req.Header.Set("Authorization", "Bearer "+tokOut.AccessToken)
+			req.Header.Set("Authorization", "Bearer agent-secret-tok")
 		}
 		r, err := http.DefaultClient.Do(req)
 		if err != nil || r.StatusCode != 200 {

@@ -10,12 +10,12 @@ updated: 2026-12-22
 ## User Story (Why You'd Care)
 
 - **Who:** You run `nektar up` once and connect `Claude Code`, `Cursor`, `Codex`, `Gemini`, and `Hermes` simultaneously.
-- **Pain:** Multiple agent processes fighting over one SQLite file corrupt or lock local state, while cross-network Mainnet/Testnet cross-talk or missing policy gates silently weaken your **Immune System**.
-- **Outcome:** One loopback daemon pair (`nektar` `:18420` + `nektar-memory` `:18422`) shares one **Shared Brain** across every client with zero SQLite contention, strict network matching, and fail-closed policy gating.
+- **Pain:** Multiple agent processes fighting over one SQLite file corrupt or lock local state, while cross-network Mainnet/Testnet cross-talk or missing policy gates silently weaken your **Rules**.
+- **Outcome:** One loopback daemon pair (`nektar` `:18420` + `nektar-memory` `:18422`) shares one **Brain** across every client with zero SQLite contention, strict network matching, and fail-closed policy gating.
 
 ## Goal (Plain-English Why)
 
-Keep the **Shared Brain** (`nektar-memory`) and **Immune System** (`nektar`) cleanly decoupled across repositories (`TestArchForbiddenImportsAndSymbols` / `TestArchDRYAndPurityBoundaries`) while uniting them at runtime over authenticated loopback HTTP (`127.0.0.1`) with zero split-brain DB creation, zero infinite forwarding loops, and fail-closed policy enforcement.
+Keep **Brain** (`nektar-memory`) and **Rules** (`nektar`) cleanly decoupled across repositories (`TestArchForbiddenImportsAndSymbols` / `TestArchDRYAndPurityBoundaries`) while uniting them at runtime over authenticated loopback HTTP (`127.0.0.1`) with zero split-brain DB creation, zero infinite forwarding loops, and fail-closed policy enforcement.
 
 ## Hard Invariants (Must Never Break)
 
@@ -26,7 +26,7 @@ Keep the **Shared Brain** (`nektar-memory`) and **Immune System** (`nektar`) cle
 
 ## Silent Trade-Offs ("Why Not X?")
 
-- **Two Loopback Binaries over Single Monolithic Binary:** Compiling Markdown/FTS5/UI/hook dependencies into `nektar` would bloat the formal **Immune System** trust boundary (`arch_test.go:161`). Process separation + `judgebridge` HTTP keeps `nektar` formal-only while `nektar up` hides the two-process seam completely.
+- **Two Loopback Binaries over Single Monolithic Binary:** Compiling Markdown/FTS5/UI/hook dependencies into `nektar` would bloat the formal **Rules** trust boundary (`arch_test.go:161`). Process separation + `judgebridge` HTTP keeps `nektar` formal-only while `nektar up` hides the two-process seam completely.
 - **Windows Temp-Dir Lock Guard (`companion_autostart.go:21`):** Isolated Windows E2E tests pass `NEKTAR_NO_MEMORY=1` (or `ephemeral`) so an untracked `nektar-memory.exe` child never holds `t.TempDir()` open after test teardown.
 
 ## Execution Spine

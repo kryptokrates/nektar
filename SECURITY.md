@@ -1,4 +1,4 @@
-# Security Policy — nektar v1.2.x ("Shared Agent Brain & Immune System")
+# Security Policy — nektar v1.2.x ("Brain & Rules")
 
 **Report privately** — open a GitHub Security Advisory on this repository
 (`Security` → `Advisories` → `Report a vulnerability`). Do not file public issues
@@ -12,7 +12,7 @@ for exploitable vulnerabilities.
 - **Anti-Forgery Proof Hardening:** v2 `PolicyDAGProof` binds the full committed `forbid` stratum, `RuleCount`, and `ContextAttrs` under `PolicyRoot` ($\pi$) to defeat `forbid`-omission attacks; per-tier big-endian ordered Merkle `ABoxIndex` adjacent-leaf proofs defeat EDB negation-by-omission attacks; transactional `RunRepoTx` consistency checks defeat TOCTOU rule/fact races.
 - **Glass Wall Purity (`internal/render` & `arch_test.go`):** Zero `net/http`, LLM clients, vector embeddings, or template reflection inside `reasoning`, `policy`, `lattice`, and `render`. Untrusted external LLM `PresentationPlan`s are compiled through zero-reflect hash-committed templates with strict transition/negation guards and fail-safe deterministic fallback.
 - **SPV, Sponsored Notarization & Optional Creator Exchange:** Guarded BEEF parsing (`bcommon/guard.ParseBEEF`), multi-witness PoW header quorum, composite SPV verification for 0-sat BRC-104 Sponsored Notarization (`0x03`, sending only 32-byte roots), optional `BRC-105` Live Pay-Per-Answer Oracles and 3-payer anti-poisoning Community Pools (commercial `.zip` selling is retired), constant-time HMAC enterprise checkout verification, and `~/.nektar/KILL`.
-- **Loopback & Browser Hardening:** DNS-rebinding `Host` guard, `Sec-Fetch-Site: cross-site|same-site` rejection, `X-Nektar-CSRF: 1` enforcement on browser mutations, and prefetch-safe `SameSite=Strict` `/pair`.
+- **Loopback & Browser Hardening:** DNS-rebinding `Host` guard, `Sec-Fetch-Site: cross-site|same-site` rejection, `X-Nektar-CSRF: 1` enforcement on browser mutations, and zero browser session/OAuth connector surface.
 
 ## Honest Security Model
 

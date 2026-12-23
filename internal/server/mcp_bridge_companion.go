@@ -18,7 +18,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 )
 
-// defaultJudgeToolNames prevents a companion server from ever shadowing an Immune System tool
+// defaultJudgeToolNames prevents a companion server from ever shadowing Rules tool
 // even if a client sends tools/call before tools/list.
 var defaultJudgeToolNames = map[string]bool{
 	"rules":       true,

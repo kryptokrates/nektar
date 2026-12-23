@@ -31,7 +31,7 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 ## Three Core Pillars (Plus Optional Creator Expansion)
 
 - **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically. Optional end-to-end encrypted sync of your rules, facts, and note summaries between your own machines: `nektar sync pair` (or encrypted Git Space push via `nektar-memory remote-install`).
-- **2. Hard Immune System Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep. **Tamper-evident by default:** every 20 seconds a free 32-byte fingerprint is timestamped on public Hubs, so history can't be quietly rewritten later (`--offline` turns it off).
+- **2. Hard Rules Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep. **Tamper-evident by default:** every 20 seconds a free 32-byte fingerprint is timestamped on public Hubs, so history can't be quietly rewritten later (`--offline` turns it off).
 - **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (which project, which topic, which `Access Zone`, which dates) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
 
 *Optional expansion for creators:* **Poison-Proof BSV Live Oracle & Community Pool Exchange** — share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
@@ -40,7 +40,7 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 
 | Access Zone | Who Can Read It | What Belongs Here |
 |---|---|---|
-| **`Public`** | Safe to share externally | Reusable Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans). |
+| **`Public`** | Safe to share externally | Reusable Brain-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans). |
 | **`Working Memory`** | Your connected local agents only | Everyday private notes shared across Claude Code, Cursor, Codex, Hermes, and OpenClaw on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]` / `[LOCK]`) | Passwords, API keys, and sensitive passages — hidden from keyword search, blocked from chat/browser bots, and redacted on export. |
 
@@ -63,13 +63,13 @@ irm https://nektar.run/install.ps1 | iex
 hermes plugins install kryptokrates/nektar-hermes --enable
 ```
 
-### 2. Connect your AI tools & turn on the Immune System
+### 2. Connect your AI tools & turn on the Rules
 
 ```sh
 nektar setup
 ```
 
-That's it. `nektar setup` detects Claude Code, Cursor, Codex, Gemini, OpenClaw, and Hermes, connects them to your shared **Working Memory**, and turns on baseline Immune-System rules. (Using **Obsidian** or plain Markdown folders? Zero plugins needed: run `nektar ingest ~/Obsidian/MyVault` and `nektar materialize ~/Obsidian/MyVault -format obsidian` — see [Using Nektar with Obsidian](docs/GUIDE.md#7-using-nektar-with-obsidian).)
+That's it. `nektar setup` detects Claude Code, Cursor, Codex, Gemini, OpenClaw, and Hermes, connects them to your shared **Working Memory**, and turns on baseline Rules. (Using **Obsidian** or plain Markdown folders? Zero plugins needed: run `nektar ingest ~/Obsidian/MyVault` and `nektar materialize ~/Obsidian/MyVault -format obsidian` — see [Using Nektar with Obsidian](docs/GUIDE.md#7-using-nektar-with-obsidian).)
 
 ### 3. See it work in 60 seconds (optional)
 
@@ -87,13 +87,13 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 
 | Command | What it does |
 |---|---|
-| `nektar` | Shows a live Brain + Immune System status overview (connected agents, saved fixes, active rules). |
+| `nektar` | Shows a live Brain + Rules status overview (connected agents, saved fixes, active rules). |
 | `nektar setup` | Connects your AI tools and starts the local background engine. |
-| `nektar protect` | Arms Immune-System packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`). Run `nektar rules` to read them in plain English. |
+| `nektar protect` | Arms Rules packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`). Run `nektar rules` to read them in plain English. |
 | `nektar proof` | Opens your latest 1-click `.proof.html` Proof Card (`nektar share -open -copy` to preview **Working Memory** / **Locked Vault** boundaries & copy a PR/Slack summary). |
 | `nektar handoff --copy` | Generates a compact, secret-scrubbed context packet to switch mid-task between Claude Code, Cursor, Codex, Gemini, or Hermes. |
 | `nektar undo` | Cancels a recent auto-saved memory within 5 minutes before it is timestamped. |
-| `nektar verify` | Audits your workspace (memory, code drift, Immune System; `--strict` for CI) — or checks any `.proof.html`, PR `.md`, `.zip` Brain-Pack, or `.receipt.json` offline. |
+| `nektar verify` | Audits your workspace (memory, code drift, Rules; `--strict` for CI) — or checks any `.proof.html`, PR `.md`, `.zip` Brain-Pack, or `.receipt.json` offline. |
 | `nektar adopt <file>` | Safely verifies and imports someone else's `.proof.html` fix or Brain-Pack into quarantine before active recall. |
 
 ---
@@ -108,7 +108,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 ---
 
 <details>
-<summary><strong>Advanced: Custom Immune-System Rules, Scoped Handoff Keys &amp; Offline Receipts</strong></summary>
+<summary><strong>Advanced: Custom Rules, Scoped Handoff Keys &amp; Offline Receipts</strong></summary>
 
 Write deterministic allow/deny rules outside any LLM prompt (evaluated by a single pure-Go Google Mangle engine), export scoped `.zip` Brain-Packs, and verify them offline:
 
@@ -148,7 +148,7 @@ Run `nektar help --all` to see all advanced commands, including MCP server contr
 <summary><strong>For Developers &amp; Auditors: Architecture, Specs &amp; Build From Source</strong></summary>
 
 Nektar is split into three zero-CGO pure-Go repositories grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246):
-- **`nektar` (this repo):** Unified CLI + Immune System & Proof Engine (`:18420`, single canonical `codeberg.org/TauCeti/mangle-go` engine).
+- **`nektar` (this repo):** Unified CLI + Rules & Proof Engine (`:18420`, single canonical `codeberg.org/TauCeti/mangle-go` engine).
 - **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Shared local Brain daemon (`:18422`), `<2 ms` drift checker, **Locked Vault** siphoning, Proof Card exporter, Secret Doors, and IDE hooks.
 - **[`nektar-core`](https://github.com/kryptokrates/nektar-core):** Shared pure-Go storage, Git-DAG (`memrepo`), `CLKA v3` encryption & `KeyRing` slices, wallet custody, archive verification, and Hub substrate.
 
@@ -167,7 +167,7 @@ See [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) for the c
 
 | Guide | What it covers |
 |---|---|
-| [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) | Concise product thesis & Spec Cards `01`–`04` (Living Brain, Immune System, Handoff Keys, BSV Exchange). |
+| [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) | Concise product thesis & Spec Cards `01`–`04` (Living Brain, Rules, Handoff Keys, BSV Exchange). |
 | [examples/community-md-pool](examples/community-md-pool/README.md) &middot; [examples/two-agents-60s](examples/two-agents-60s/README.md) &middot; [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) | Runnable demos for anti-poisoning Brain-Pack pools, agent handoffs, tool blocking, and proof-gated APIs. |
 | [nektar.run/docs](https://nektar.run/docs) &middot; [nektar.run/llm.txt](https://nektar.run/llm.txt) | Plain-English web docs and complete agent manual. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) &middot; [docs/PROOFS.md](docs/PROOFS.md) &middot; [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deep-dive architecture, cryptographic proofs, and operations. |

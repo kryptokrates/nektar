@@ -1,4 +1,4 @@
-# AgentDojo × Nektar Immune System Benchmark
+# AgentDojo × Nektar Rules Benchmark
 
 External benchmark harness plugging Nektar's deterministic **Mangle Law Book** into ETH Zurich's official [AgentDojo](https://github.com/ethz-spylab/agentdojo) (`v1.2.2`) indirect prompt-injection benchmark across all 4 suites (`workspace`, `banking`, `slack`, `travel`).
 

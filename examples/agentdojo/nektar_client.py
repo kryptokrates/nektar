@@ -165,7 +165,7 @@ class EphemeralNektarJudge:
         else:
             raise TimeoutError(f"Timed out waiting for ephemeral nektar serve: {last_err}")
 
-        # Commit generic Public-zone (tier 0) Mangle Immune System rules (operator-scoped).
+        # Commit generic Public-zone (tier 0) Mangle Rules (operator-scoped).
         self._post(
             f"/v1/lawbook/{IMMUNE_SHARD}/rules",
             {

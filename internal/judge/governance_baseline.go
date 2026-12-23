@@ -38,7 +38,7 @@ var baselineGovernancePublicRules = []string{
 	`allow_export(Actor, Space, Target) :- req_memory_op("export", Actor, Space, Target), !forbid_memory_op("export", Actor, Space, Target).`,
 }
 
-// EnsureBaselineGovernanceImmuneShard seeds the default Public-zone (0) Immune System memory-governance
+// EnsureBaselineGovernanceImmuneShard seeds the default Public-zone (0) Rules memory-governance
 // rules on the "governance" shard if that shard has not yet been initialized, enabling nektar-memory's
 // CheckPolicyGate (-require-judge-gate) to work out-of-the-box on first boot.
 func (s *Service) EnsureBaselineGovernanceImmuneShard(ctx context.Context) error {

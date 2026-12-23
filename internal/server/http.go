@@ -42,7 +42,7 @@ type Config struct {
 	OperatorToken       string            // optional higher-privilege operator token (admin/policies/Locked Vault)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile         string            // judge (default 3-tool Immune System) | strict-readonly | operator
+	ToolProfile         string            // judge (default 3-tool Rules) | strict-readonly | operator
 	ToolPrices       map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
 	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
 	AllowZeroConf       *bool             // optional explicit 0-conf policy for BRC-105 oracles (nil => false on main)
@@ -93,15 +93,6 @@ type App struct {
 	faucetIPs       map[string][]int64
 	faucetLastPrune int64
 
-	oauthRegMu        sync.Mutex
-	oauthRegIPs       map[string][]int64
-	oauthRegLastPrune int64
-
-	oauthMu      sync.Mutex
-	oauthClients map[string]oauthClient
-	oauthCodes   map[string]oauthCode
-	oauthTokens  map[string]oauthAccessToken
-
 	verifyViews atomic.Int64
 
 	stopCh    chan struct{}
@@ -136,7 +127,7 @@ func resolveAppHTTPClient(mem *judge.Service, cfg Config) *http.Client {
 	return core.SafeHTTPClientForNetwork(appNetworkName(mem), 60*time.Second)
 }
 
-// NewApp wires headless MCP Streamable HTTP, Unified Tools API, Immune System REST API, BRC-105/402 payment claims, and Hub.
+// NewApp wires headless MCP Streamable HTTP, Unified Tools API, Rules REST API, BRC-105/402 payment claims, and Hub.
 func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	hc := resolveAppHTTPClient(mem, cfg)
 	disc := cfg.Discovery
@@ -219,10 +210,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		verifyRateIPs: make(map[string][]int64),
 		verifySem:     make(chan struct{}, max(runtime.GOMAXPROCS(0), 4)),
 		faucetIPs:     make(map[string][]int64),
-		oauthRegIPs:   make(map[string][]int64),
-		oauthClients:  make(map[string]oauthClient),
-		oauthCodes:    make(map[string]oauthCode),
-		oauthTokens:   make(map[string]oauthAccessToken),
 		stopCh:        make(chan struct{}),
 		bgCtx:         bgCtx,
 		bgCancel:      bgCancel,
@@ -244,7 +231,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 			app.auth104 = aSrv
 		}
 	}
-	app.loadOAuthState()
 	app.handler = app.buildMux()
 	if cfg.SyncWorker != nil {
 		app.syncWorker = cfg.SyncWorker

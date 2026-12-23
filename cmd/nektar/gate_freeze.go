@@ -237,7 +237,7 @@ func isProtectedWorkspaceEnvFile(normPath string) bool {
 }
 
 // selfProtectedDaemonShellCommand prevents any agent from shutting down or terminating its own
-// Nektar Immune System daemon via shell commands (e.g. `nektar down`, `taskkill /IM nektar.exe`).
+// Nektar Rules daemon via shell commands (e.g. `nektar down`, `taskkill /IM nektar.exe`).
 func selfProtectedDaemonShellCommand(cmdLower string) string {
 	// Normalize multiple whitespace to single space for reliable verb matching.
 	fields := strings.Fields(cmdLower)

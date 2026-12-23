@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
@@ -32,36 +31,30 @@ func TestHardeningOAuthOperatorBoundaryAndMCPBatchPaywall(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, err := NewApp(mem, Config{
-		APIToken:   "nkt_admin_secret_123",
-		ToolPrices: map[string]uint64{"groundedAnswer": 100},
+		APIToken:      "nkt_admin_secret_123",
+		OperatorToken: "nkt_operator_secret_456",
+		ToolPrices:    map[string]uint64{"groundedAnswer": 100},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Register a real OAuth access token (nkt_at_...) hashed under oauthSecretKey (F-34).
-	oauthTok := "nkt_at_agent_oauth_token_xyz"
-	app.oauthMu.Lock()
-	app.oauthTokens[oauthSecretKey(oauthTok)] = oauthAccessToken{
-		ClientID:  "agent-client",
-		ExpiresAt: time.Now().Add(time.Hour),
-	}
-	app.oauthMu.Unlock()
 
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// F-16: Even when OperatorToken == "" (defaulting to APIToken), an OAuth nkt_at_* token
-	// MUST be rejected with 403 Forbidden on operator-only endpoints like /v1/wallet/sweep!
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/wallet/sweep", strings.NewReader(`{"toAddress":"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"}`))
-	req.Header.Set("Authorization", "Bearer "+oauthTok)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("POST /v1/wallet/sweep: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("F-16 REGRESSION: OAuth token nkt_at_* was not blocked on /v1/wallet/sweep (status=%d)", resp.StatusCode)
+	// F-16: Agent bearer token (and any forged nkt_at_* token) MUST be rejected on operator-only /v1/wallet/sweep.
+	for _, tok := range []string{"nkt_admin_secret_123", "nkt_at_forged_retired_oauth_token"} {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/wallet/sweep", strings.NewReader(`{"toAddress":"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"}`))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST /v1/wallet/sweep: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("F-16 REGRESSION: non-operator token %q was not blocked on /v1/wallet/sweep (status=%d)", tok, resp.StatusCode)
+		}
 	}
 
 	// F-17: JSON-RPC batch containing a priced MCP tool call MUST NOT bypass the 402 paywall!

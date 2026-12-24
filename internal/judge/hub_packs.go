@@ -22,7 +22,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-// ApplyPackInput installs one of the 5 canonical verified default Rulebook packs with optional
+// ApplyPackInput installs one of the 5 canonical verified default rule packs with optional
 // simple user parameters (e.g. spending limit, currency, agent ID) and runs its built-in golden self-tests.
 type ApplyPackInput struct {
 	Shard            string            `json:"shard,omitempty"`
@@ -33,7 +33,7 @@ type ApplyPackInput struct {
 	RunSelfTests     bool              `json:"runSelfTests,omitempty"`
 }
 
-// PackSelfTestOutcome records one executed golden verification scenario on the newly installed Rulebook.
+// PackSelfTestOutcome records one executed golden verification scenario on the newly installed Rules.
 type PackSelfTestOutcome struct {
 	Label        string                   `json:"label"`
 	QueryAtom    string                   `json:"queryAtom"`
@@ -59,7 +59,7 @@ type ApplyPackResult struct {
 	AllTestsPassed bool                     `json:"allTestsPassed"`
 }
 
-// CatalogPackItem unifies Hub-hosted signed Rulebook packs with Nektar's 5 canonical verified defaults.
+// CatalogPackItem unifies Hub-hosted signed rule packs with Nektar's 5 canonical verified defaults.
 type CatalogPackItem struct {
 	ilangpack.PackSpec
 	Installed       bool              `json:"installed"`
@@ -72,7 +72,7 @@ type CatalogPackItem struct {
 	PublishedAt     int64             `json:"publishedAt,omitempty"`
 }
 
-// PublishPackHubResult records a signed default Rulebook pack published to a Nektar Hub.
+// PublishPackHubResult records a signed default rule pack published to a Nektar Hub.
 type PublishPackHubResult struct {
 	Pack       hub.HubRulebookPack `json:"pack"`
 	HubURL     string              `json:"hubUrl"`
@@ -187,7 +187,7 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 	return out, nil
 }
 
-// PublishDefaultPackToHub materializes one of the 5 verified default rulebooks with params,
+// PublishDefaultPackToHub materializes one of the 5 verified default rule packs with params,
 // verifies its golden self-tests + offline .zip integrity, and publishes it to hubURL (/v1/packs).
 func (s *Service) PublishDefaultPackToHub(
 	ctx context.Context,
@@ -356,7 +356,7 @@ func (s *Service) FetchHubPackCatalog(ctx context.Context, hubURLs []string) []C
 	return out
 }
 
-// InstallPackFromHub downloads a signed Rulebook pack .zip from hubURL, checks its SHA-256
+// InstallPackFromHub downloads a signed rule pack .zip from hubURL, checks its SHA-256
 // and full offline cryptographic proofs (fail-closed via ImportLawBookZip), and imports it into targetShard.
 func (s *Service) InstallPackFromHub(ctx context.Context, hubURL, packID, targetShard string) (*LawBookImportResult, error) {
 	u := strings.TrimRight(strings.TrimSpace(hubURL), "/")

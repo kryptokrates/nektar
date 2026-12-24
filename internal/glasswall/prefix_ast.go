@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// AllowPredicateFact marks an owner-committed glasswall Allow Always entry in the Law Book.
+	// AllowPredicateFact marks an owner-committed glasswall Allow Always entry in Rules.
 	AllowPredicateFact = "glasswall_allow"
 	// RevokedPredicateFact marks an append-only retraction of a glasswall Allow Always rule.
 	RevokedPredicateFact = "revoked_glasswall_allow"
@@ -61,7 +61,7 @@ var forbiddenFlagPrefixes = []string{
 
 // ValidateAndExtractPrefix validates rawTarget using internal/shellcanon (mvdan.cc/sh/v3 AST parser)
 // for shell actions or strict relative-path hygiene for file_read/file_write, returning a coarse
-// safe prefix suitable for Law Book allow_tool compilation and opt-in learning.
+// safe prefix suitable for Rules allow_tool compilation and opt-in learning.
 func ValidateAndExtractPrefix(toolClass, rawTarget string) (string, error) {
 	tc := strings.ToLower(strings.TrimSpace(toolClass))
 	if tc == "" {
@@ -183,7 +183,7 @@ func isSafeToken(s string) bool {
 	return true
 }
 
-// AllowRuleSpec specifies an owner-committed Law Book allow_tool rule.
+// AllowRuleSpec specifies an owner-committed Rules allow_tool rule.
 type AllowRuleSpec struct {
 	Agent           string
 	PrincipalPubHex string
@@ -193,7 +193,7 @@ type AllowRuleSpec struct {
 	Prefix          string
 }
 
-// CompiledAllowRule is the deterministic Law Book shard payload produced by CompileAllowToolRule.
+// CompiledAllowRule is the deterministic Rules shard payload produced by CompileAllowToolRule.
 type CompiledAllowRule struct {
 	RuleID          string   `json:"ruleId"`
 	Agent           string   `json:"agent"`
@@ -205,7 +205,7 @@ type CompiledAllowRule struct {
 	RuleClauses     []string `json:"ruleClauses"`
 }
 
-// CompileAllowToolRule validates spec and returns the exact Tier-0 Law Book fact and Horn clauses.
+// CompileAllowToolRule validates spec and returns the exact Tier-0 Rules fact and Horn clauses.
 // Revocation is strictly append-only via CompileRevokeFact (`!revoked_glasswall_allow(ruleID)`).
 func CompileAllowToolRule(spec AllowRuleSpec) (*CompiledAllowRule, error) {
 	normAgent := NormalizeAgentID(spec.Agent)

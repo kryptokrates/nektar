@@ -1,12 +1,14 @@
 package verdictstore
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/lightwebinc/bcommon/guard"
 )
 
@@ -35,14 +37,13 @@ func (s *Store) recordPaymentException(pe *brc105PaymentError) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var list []BRC105PaymentException
-	_, _ = s.mem.DB().GetJSON(kvBRC105PaymentExceptions, &list)
+	list := s.replayPaymentExceptions()
 	for i := range list {
 		if list[i].TxID == pe.TxID && list[i].Code == pe.Code && list[i].QueryHash == pe.QueryHash {
 			return
 		}
 	}
-	list = append(list, BRC105PaymentException{
+	ex := BRC105PaymentException{
 		TxID:          pe.TxID,
 		Code:          pe.Code,
 		QueryHash:     pe.QueryHash,
@@ -50,22 +51,18 @@ func (s *Store) recordPaymentException(pe *brc105PaymentError) {
 		ObservedSats:  pe.ObservedSats,
 		Reason:        pe.Reason,
 		CreatedAtUnix: time.Now().Unix(),
-	})
-	if len(list) > maxBRC105Exceptions {
-		list = list[len(list)-maxBRC105Exceptions:]
 	}
-	_ = s.mem.DB().SetJSON(kvBRC105PaymentExceptions, list)
+	_ = s.mem.AppendKeyedStateFrag(context.Background(), judge.AccessLogShard, kindBRC105PaymentEx, pe.TxID+":"+pe.Code, ex)
 }
 
-// ListPaymentExceptions returns recent BRC-105 payment exceptions held for reconciliation.
+// ListPaymentExceptions returns recent BRC-105 payment exceptions replayed from __access__ fragments.
 func (s *Store) ListPaymentExceptions() []BRC105PaymentException {
 	if s == nil || s.mem == nil || s.mem.DB() == nil {
 		return nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var list []BRC105PaymentException
-	_, _ = s.mem.DB().GetJSON(kvBRC105PaymentExceptions, &list)
+	list := s.replayPaymentExceptions()
 	out := make([]BRC105PaymentException, len(list))
 	copy(out, list)
 	return out

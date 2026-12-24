@@ -62,7 +62,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 		t.Fatalf("expected headless service descriptor JSON on GET /, got: %.180s", string(rootBytes))
 	}
 
-	// 2. Assert Fact + Anchor via Robot Judge HTTP REST.
+	// 2. Assert Fact + Anchor via Rules HTTP REST.
 	factBody := `{"atoms":["binary_kind(\"nektar\", \"static_go\")"],"anchor":true}`
 	rResp, err := http.Post(ts.URL+"/v1/lawbook/ops/facts", "application/json", strings.NewReader(factBody))
 	if err != nil || rResp.StatusCode != http.StatusOK {

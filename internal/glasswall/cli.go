@@ -10,26 +10,21 @@ import (
 	"strings"
 )
 
-// CLIDeps injects daemon transport calls so internal/glasswall stays strictly zero net/http.
+// CLIDeps injects daemon transport calls so internal/glasswall stays strictly zero net/http
+// and zero local JSON sidecar files.
 type CLIDeps struct {
-	ConfigPath    string
-	LearnedPath   string
 	Stdout        io.Writer
 	Stderr        io.Writer
+	LoadStatus    func(ctx context.Context, space string) (*Config, []LearnedEntry, error)
+	ApplyAction   func(ctx context.Context, req map[string]any) (*Config, error)
 	CommitAllow   func(ctx context.Context, spec AllowRuleSpec) (*CompiledAllowRule, error)
 	RevokeAllow   func(ctx context.Context, ruleID, space string, allProjects bool) error
 	DecideEsc     func(ctx context.Context, escID string, approve bool, note string) error
 	ResolvePubHex func(agent string) string
 }
 
-// RunRulesGlassWallCLI implements `nektar rules glasswall ...`.
+// RunRulesGlassWallCLI implements `nektar rules glass-wall ...`.
 func RunRulesGlassWallCLI(ctx context.Context, args []string, deps CLIDeps) error {
-	if deps.ConfigPath == "" {
-		deps.ConfigPath = DefaultConfigPath()
-	}
-	if deps.LearnedPath == "" {
-		deps.LearnedPath = DefaultLearnedPath()
-	}
 	if deps.Stdout == nil {
 		deps.Stdout = io.Discard
 	}
@@ -43,11 +38,11 @@ func RunRulesGlassWallCLI(ctx context.Context, args []string, deps CLIDeps) erro
 	sub, rest := strings.ToLower(strings.TrimSpace(args[0])), args[1:]
 	switch sub {
 	case "status":
-		return runGlassWallStatus(rest, deps)
+		return runGlassWallStatus(ctx, rest, deps)
 	case "mode":
-		return runGlassWallMode(rest, deps)
+		return runGlassWallMode(ctx, rest, deps)
 	case "learn":
-		return runGlassWallLearn(rest, deps)
+		return runGlassWallLearn(ctx, rest, deps)
 	case "allow":
 		return runGlassWallAllow(ctx, rest, deps)
 	case "remove", "revoke":
@@ -69,9 +64,9 @@ func printGlassWallUsage(w io.Writer) {
 
 Subcommands:
   status [--json]                                         Show 3-Zone Glass Wall posture matrix
-  mode <agent> <guardrail|strict> [--space <sp>]          Flip live posture (no hook edits)
+  mode <agent> <guardrail|strict> [--space <sp>]          Flip live posture (__policies__ fragment)
   allow --agent <agent> [--space <sp>|--all-projects] <prefix>
-                                                          Commit allow_tool rule into :18420 Law Book
+                                                          Commit allow_tool rule into :18420 Rules
   remove <ruleId> [--space <sp>|--all-projects]           Append-only revoke of an allow_tool rule
   allow-once <escalationId> [--note <text>]               Approve single-use signed escalation
   deny <escalationId> [--note <text>]                     Deny pending strict escalation
@@ -80,14 +75,20 @@ Subcommands:
                                                           Preview or compile learned prefixes + flip strict`)
 }
 
-func runGlassWallStatus(args []string, deps CLIDeps) error {
+func runGlassWallStatus(ctx context.Context, args []string, deps CLIDeps) error {
 	fs := flag.NewFlagSet("glass-wall status", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	asJSON := fs.Bool("json", false, "Emit JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg, loadErr := Load(deps.ConfigPath)
+	if deps.LoadStatus == nil {
+		return errors.New("glasswall: daemon status handler unavailable (start with `nektar up`)")
+	}
+	cfg, learned, loadErr := deps.LoadStatus(ctx, "")
+	if loadErr != nil {
+		return loadErr
+	}
 	type row struct {
 		Agent   string `json:"agent"`
 		Zone    string `json:"zone"`
@@ -106,24 +107,16 @@ func runGlassWallStatus(args []string, deps CLIDeps) error {
 		})
 	}
 	if *asJSON {
-		payload := map[string]any{
-			"ok":      loadErr == nil,
-			"corrupt": cfg.Corrupt(),
-			"agents":  rows,
-			"spaces":  cfg.Spaces,
-			"learned": len(ListLearned(deps.LearnedPath, "", "")),
-		}
-		if loadErr != nil {
-			payload["error"] = loadErr.Error()
-		}
 		enc := json.NewEncoder(deps.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(payload)
+		return enc.Encode(map[string]any{
+			"ok":      true,
+			"agents":  rows,
+			"spaces":  cfg.Spaces,
+			"learned": len(learned),
+		})
 	}
-	if loadErr != nil {
-		_, _ = fmt.Fprintf(deps.Stdout, "WARNING: %v (failing closed to STRICT)\n", loadErr)
-	}
-	_, _ = fmt.Fprintln(deps.Stdout, "3-Zone Glass Wall (live switch, zero split-brain):")
+	_, _ = fmt.Fprintln(deps.Stdout, "3-Zone Glass Wall (__policies__ fragments, zero sidecar JSON):")
 	for _, r := range rows {
 		learnStr := "off"
 		if r.Learn {
@@ -135,7 +128,7 @@ func runGlassWallStatus(args []string, deps CLIDeps) error {
 	return nil
 }
 
-func runGlassWallMode(args []string, deps CLIDeps) error {
+func runGlassWallMode(ctx context.Context, args []string, deps CLIDeps) error {
 	fs := flag.NewFlagSet("glass-wall mode", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	space := fs.String("space", "", "Optional Space scope")
@@ -145,21 +138,22 @@ func runGlassWallMode(args []string, deps CLIDeps) error {
 	if fs.NArg() != 2 {
 		return errors.New("usage: nektar rules glass-wall mode <agent> <guardrail|strict> [--space <sp>]")
 	}
-	cfg, err := Load(deps.ConfigPath)
-	if err != nil {
+	if deps.ApplyAction == nil {
+		return errors.New("glasswall: daemon config handler unavailable (start with `nektar up`)")
+	}
+	if _, err := deps.ApplyAction(ctx, map[string]any{
+		"action": "mode",
+		"agent":  fs.Arg(0),
+		"space":  *space,
+		"mode":   fs.Arg(1),
+	}); err != nil {
 		return err
 	}
-	if err := cfg.SetMode(fs.Arg(0), *space, fs.Arg(1)); err != nil {
-		return err
-	}
-	if err := Save(deps.ConfigPath, cfg); err != nil {
-		return err
-	}
-	_, _ = fmt.Fprintf(deps.Stdout, "Set %s Glass Wall mode to %s (effective immediately)\n", NormalizeAgentID(fs.Arg(0)), strings.ToLower(strings.TrimSpace(fs.Arg(1))))
+	_, _ = fmt.Fprintf(deps.Stdout, "Set %s Glass Wall mode to %s (__policies__ fragment committed)\n", NormalizeAgentID(fs.Arg(0)), strings.ToLower(strings.TrimSpace(fs.Arg(1))))
 	return nil
 }
 
-func runGlassWallLearn(args []string, deps CLIDeps) error {
+func runGlassWallLearn(ctx context.Context, args []string, deps CLIDeps) error {
 	fs := flag.NewFlagSet("glass-wall learn", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	if err := fs.Parse(args); err != nil {
@@ -172,14 +166,14 @@ func runGlassWallLearn(args []string, deps CLIDeps) error {
 	if val != "on" && val != "off" {
 		return fmt.Errorf("expected on or off, got %q", fs.Arg(1))
 	}
-	cfg, err := Load(deps.ConfigPath)
-	if err != nil {
-		return err
+	if deps.ApplyAction == nil {
+		return errors.New("glasswall: daemon config handler unavailable (start with `nektar up`)")
 	}
-	if err := cfg.SetLearn(fs.Arg(0), val == "on"); err != nil {
-		return err
-	}
-	if err := Save(deps.ConfigPath, cfg); err != nil {
+	if _, err := deps.ApplyAction(ctx, map[string]any{
+		"action":  "learn",
+		"agent":   fs.Arg(0),
+		"enabled": val == "on",
+	}); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(deps.Stdout, "Learn mode for %s is now %s\n", NormalizeAgentID(fs.Arg(0)), val)
@@ -219,7 +213,7 @@ func runGlassWallAllow(ctx context.Context, args []string, deps CLIDeps) error {
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(deps.Stdout, "Committed Law Book rule %s (%s: %s %q on %s)\n", rule.RuleID, rule.Agent, rule.ToolClass, rule.Prefix, rule.Shard)
+	_, _ = fmt.Fprintf(deps.Stdout, "Committed Rule %s (%s: %s %q on %s)\n", rule.RuleID, rule.Agent, rule.ToolClass, rule.Prefix, rule.Shard)
 	return nil
 }
 
@@ -277,29 +271,41 @@ func runGlassWallSuggest(ctx context.Context, args []string, deps CLIDeps) error
 	fs.SetOutput(deps.Stderr)
 	space := fs.String("space", "", "Optional Space filter/target")
 	allProj := fs.Bool("all-projects", false, "Compile into base safety shard")
-	apply := fs.Bool("apply", false, "Commit suggestions to :18420 Law Book and flip agent to strict")
+	apply := fs.Bool("apply", false, "Commit suggestions to :18420 Rules and flip agent to strict")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
 		return errors.New("usage: nektar rules glass-wall suggest <agent> [--space <sp>] [--all-projects] [--apply]")
 	}
+	if deps.LoadStatus == nil {
+		return errors.New("glasswall: daemon status handler unavailable (start with `nektar up`)")
+	}
 	normAgent := NormalizeAgentID(fs.Arg(0))
-	entries := ListLearned(deps.LearnedPath, normAgent, *space)
+	_, allEntries, err := deps.LoadStatus(ctx, *space)
+	if err != nil {
+		return err
+	}
+	var entries []LearnedEntry
+	for _, e := range allEntries {
+		if NormalizeAgentID(e.Agent) == normAgent && (*space == "" || e.Space == *space) {
+			entries = append(entries, e)
+		}
+	}
 	if len(entries) == 0 {
 		_, _ = fmt.Fprintf(deps.Stdout, "No learned safe prefixes for %s (enable with `nektar rules glass-wall learn %s on`).\n", normAgent, normAgent)
 		return nil
 	}
 	if !*apply {
-		_, _ = fmt.Fprintf(deps.Stdout, "Suggested Law Book allow rules for %s:\n", normAgent)
+		_, _ = fmt.Fprintf(deps.Stdout, "Suggested allow Rules for %s:\n", normAgent)
 		for _, e := range entries {
 			_, _ = fmt.Fprintf(deps.Stdout, "  [%dx] %s %q (space=%s)\n", e.Count, e.ToolClass, e.Prefix, e.Space)
 		}
-		_, _ = fmt.Fprintf(deps.Stdout, "Run with --apply to commit into :18420 Law Book and flip %s to strict.\n", normAgent)
+		_, _ = fmt.Fprintf(deps.Stdout, "Run with --apply to commit into :18420 Rules and flip %s to strict.\n", normAgent)
 		return nil
 	}
-	if deps.CommitAllow == nil {
-		return errors.New("glasswall: daemon commit handler unavailable")
+	if deps.CommitAllow == nil || deps.ApplyAction == nil {
+		return errors.New("glasswall: daemon commit/config handler unavailable")
 	}
 	var pubHex string
 	if deps.ResolvePubHex != nil {
@@ -323,17 +329,14 @@ func runGlassWallSuggest(ctx context.Context, args []string, deps CLIDeps) error
 		}
 		applied = append(applied, e.Prefix)
 	}
-	cfg, err := Load(deps.ConfigPath)
-	if err != nil {
+	if _, err := deps.ApplyAction(ctx, map[string]any{
+		"action":          "suggest_apply",
+		"agent":           normAgent,
+		"space":           *space,
+		"appliedPrefixes": applied,
+	}); err != nil {
 		return err
 	}
-	if err := cfg.SetMode(normAgent, *space, ModeStrict); err != nil {
-		return err
-	}
-	if err := Save(deps.ConfigPath, cfg); err != nil {
-		return err
-	}
-	_ = RemoveLearned(deps.LearnedPath, normAgent, applied)
-	_, _ = fmt.Fprintf(deps.Stdout, "Committed %d Law Book rule(s) and flipped %s to strict\n", len(applied), normAgent)
+	_, _ = fmt.Fprintf(deps.Stdout, "Committed %d Rule(s) and flipped %s to strict\n", len(applied), normAgent)
 	return nil
 }

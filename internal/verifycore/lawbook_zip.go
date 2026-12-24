@@ -20,11 +20,11 @@ import (
 )
 
 const (
-	// LawBookArchiveFormat identifies standard `.zip` Law Book archives containing plain `.mg` files
+	// LawBookArchiveFormat identifies standard `.zip` Rules archives containing plain `.mg` files
 	// alongside `.nektar/manifest.json` and `.nektar/proof.json`.
 	LawBookArchiveFormat = "nektar-lawbook-archive/v2"
 
-	lawBookTruthNote = "This signed Law Book proves the exact committed ground atoms, Horn clauses, and PolicyDAG roots recorded at export time using cryptographic selective disclosure (not zero-knowledge SNARKs). It does not prove external real-world truth."
+	lawBookTruthNote = "These signed Rules prove the exact committed ground atoms, Horn clauses, and PolicyDAG roots recorded at export time using cryptographic selective disclosure (not zero-knowledge SNARKs). They do not prove external real-world truth."
 
 	maxLawBookZipEntries    = 512
 	maxLawBookZipTotalBytes = 32 << 20
@@ -33,7 +33,7 @@ const (
 var tagLawBookZipV2 = []byte("nektar:lawbook-zip:v2")
 
 // LawBookILangBinding binds an authored `.ilang` source file's SHA-256, exact CompilerVersion, and
-// compiled `.mg` bytecode SHA-256 inside the ECDSA-signed `.zip` Law Book manifest so auditors can
+// compiled `.mg` bytecode SHA-256 inside the ECDSA-signed `.zip` Rules manifest so auditors can
 // verify Compile(source.ilang, compilerVersion) == compiled.mg bit-for-bit offline.
 type LawBookILangBinding struct {
 	Path             string `json:"path"`
@@ -43,7 +43,7 @@ type LawBookILangBinding struct {
 	Source           string `json:"-"` // exported as raw file inside the .zip archive under Path
 }
 
-// LawBookArchiveManifest summarizes a standard `.zip` Law Book snapshot.
+// LawBookArchiveManifest summarizes a standard `.zip` Rules snapshot.
 type LawBookArchiveManifest struct {
 	Format          string                `json:"format"`
 	Shard           string                `json:"shard"`
@@ -79,7 +79,7 @@ type LawBookArchiveProof struct {
 }
 
 // LawBookZipInput holds plain ground Mangle atoms, stratified Horn clauses, and PolicyDAG rules
-// to package into a deterministic, human-readable, offline-verifiable `.zip` Law Book archive.
+// to package into a deterministic, human-readable, offline-verifiable `.zip` Rules archive.
 type LawBookZipInput struct {
 	Shard             string
 	ExportedAt        int64
@@ -99,7 +99,7 @@ type LawBookZipInput struct {
 	SignDigest        func(digest32 []byte) ([]byte, error)
 }
 
-// LawBookZipVerifyResult reports offline verification of a `.zip` Law Book archive.
+// LawBookZipVerifyResult reports offline verification of a `.zip` Rules archive.
 type LawBookZipVerifyResult struct {
 	OK                bool                      `json:"ok"`
 	SignatureVerified bool                      `json:"signatureVerified"`
@@ -114,7 +114,7 @@ type LawBookZipVerifyResult struct {
 	RefusalCode       string                    `json:"refusalCode,omitempty"`
 }
 
-// LawBookReplayResult reports independent offline query replay against a full signed `.zip` Law Book snapshot.
+// LawBookReplayResult reports independent offline query replay against a full signed `.zip` Rules snapshot.
 type LawBookReplayResult struct {
 	OK               bool                      `json:"ok"`
 	QueryAtom        string                    `json:"queryAtom"`
@@ -237,7 +237,7 @@ func collectSortedZipTiers(factsByTier, rulesByTier map[int][]string) []int {
 	return tiers
 }
 
-// ExportLawBookZip builds a deterministic, plain-`.mg` standard `.zip` Law Book archive (`nektar-lawbook-archive/v2`)
+// ExportLawBookZip builds a deterministic, plain-`.mg` standard `.zip` Rules archive (`nektar-lawbook-archive/v2`)
 // committing per-tier `ABoxRoot`, per-tier `RulesRoot`, and v2 `PolicyRoot` under an optional ECDSA signature.
 func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, error) {
 	shard := strings.TrimSpace(in.Shard)
@@ -388,7 +388,7 @@ func encodeLawBookZipBytes(
 	}
 
 	readme := fmt.Sprintf(
-		"# Nektar Law Book — %s\n\n- Format: `%s`\n- Ground Facts: `%d`\n- Stratified Rules: `%d`\n- PolicyDAG Rules: `%d`\n- ABoxRoot: `%s`\n- RulesRoot: `%s`\n- PolicyRoot: `%s`\n\n> %s\n",
+		"# Nektar Rules — %s\n\n- Format: `%s`\n- Ground Facts: `%d`\n- Stratified Rules: `%d`\n- PolicyDAG Rules: `%d`\n- ABoxRoot: `%s`\n- RulesRoot: `%s`\n- PolicyRoot: `%s`\n\n> %s\n",
 		manifest.Shard, manifest.Format, manifest.FactCount, manifest.RuleCount, manifest.PolicyRuleCount,
 		manifest.ABoxRoot, manifest.RulesRoot, manifest.PolicyRoot, manifest.TruthNote,
 	)

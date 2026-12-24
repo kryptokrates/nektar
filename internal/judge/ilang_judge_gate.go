@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	ilangActiveGrantPrefix = "ilang:approved_grant:"
-	ilangBindingsKVPrefix  = "lawbook_ilang_bindings_v1:"
-	defaultILangGrantTTL   = 5 * 60 // 5-minute single-use window after operator approval
+	kindILangActiveGrant = "ilang-active-grant"
+	kindILangBinding     = "ilang-binding"
+	defaultILangGrantTTL = 5 * 60 // 5-minute single-use window after operator approval
 )
 
 // ErrProvenanceSignatureRequired is returned when a Working Memory Space sync (`soul/soul.md` / `memory/*.md`)
@@ -74,9 +74,6 @@ func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilan
 	}
 	zipPath := "ilang/" + cleanName
 
-	var list []persistedILangBinding
-	_, _ = s.db.GetJSON(ilangBindingsKVPrefix+sh, &list)
-	updated := false
 	entry := persistedILangBinding{
 		Path:             zipPath,
 		SourceSHA256:     unit.SourceSHA256,
@@ -106,17 +103,7 @@ func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilan
 	} else {
 		entry.Source = src
 	}
-	for i := range list {
-		if list[i].Path == zipPath || list[i].SourceSHA256 == unit.SourceSHA256 {
-			list[i] = entry
-			updated = true
-			break
-		}
-	}
-	if !updated {
-		list = append(list, entry)
-	}
-	_ = s.db.SetJSON(ilangBindingsKVPrefix+sh, list)
+	_ = s.appendKeyedStateFrag(context.Background(), PoliciesShard, kindILangBinding, sh, entry)
 }
 
 func (s *Service) openPersistedILangBindingSource(
@@ -164,7 +151,20 @@ func (s *Service) loadShardILangBindingsForExport(ctx context.Context, shard str
 		sh = "default"
 	}
 	var list []persistedILangBinding
-	if ok, err := s.db.GetJSON(ilangBindingsKVPrefix+sh, &list); err != nil || !ok || len(list) == 0 {
+	s.replayStateFrags(PoliciesShard, kindILangBinding, func(key string, payload json.RawMessage) {
+		var entry persistedILangBinding
+		if key != sh || json.Unmarshal(payload, &entry) != nil {
+			return
+		}
+		for i := range list {
+			if list[i].Path == entry.Path || list[i].SourceSHA256 == entry.SourceSHA256 {
+				list[i] = entry
+				return
+			}
+		}
+		list = append(list, entry)
+	})
+	if len(list) == 0 {
 		return nil
 	}
 	out := make([]verifycore.LawBookILangBinding, 0, len(list))
@@ -220,8 +220,8 @@ func (s *Service) GetPinnedProvenanceOwnerPub(space string) string {
 	if s == nil || s.db == nil {
 		return ""
 	}
-	raw, ok, err := s.db.GetKV(doorPinnedOwnerPrefix + normDoorSpace(space))
-	if err != nil || !ok {
+	var raw string
+	if !s.latestKeyedStateFrag(PoliciesShard, kindDoorOwnerPin, normDoorSpace(space), &raw) {
 		return ""
 	}
 	return strings.ToLower(strings.TrimSpace(raw))
@@ -229,7 +229,7 @@ func (s *Service) GetPinnedProvenanceOwnerPub(space string) string {
 
 // ApplyILangPack compiles and installs one of the canonical embedded .ilang compliance modules
 // ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard", "community_md_pool") into the active PolicyDAG (and commits any L0
-// Law Book safety rules to shard when shard is non-empty).
+// Rules safety clauses to shard when shard is non-empty).
 func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*ilangpack.PackSpec, *policy.PolicyDAG, error) {
 	pack, err := ilangpack.GetPack(packID)
 	if err != nil {
@@ -338,7 +338,7 @@ type SyncSpaceILangResult struct {
 //  1. Resolves/pins the Space's BRC-100 Owner public key (`ResolveOrPinDoorOwnerPub`, rejecting mismatches).
 //  2. Compiles raw iLang declarations on the Rules with `RequireOwnerSigForL0: true` and `SkipImportedOrTentative: true`,
 //     rejecting ANY unsigned or forged `::BOUNDARY`, `::EXCLUDE`, `::RULE`, or `::POLICY` block fail-closed!
-//  3. Commits verified L0 PolicyDAG clauses, L0 Law Book safety rules, and non-quarantined assertions atomically.
+//  3. Commits verified L0 PolicyDAG clauses, L0 Rules safety clauses, and non-quarantined assertions atomically.
 func (s *Service) SyncVerifiedSpaceILang(ctx context.Context, in SyncSpaceILangInput, callerIsOperator bool) (*SyncSpaceILangResult, error) {
 	sh := strings.TrimSpace(in.Shard)
 	if sh == "" {
@@ -471,7 +471,7 @@ func (s *Service) SyncVerifiedSpaceILang(ctx context.Context, in SyncSpaceILangI
 
 func ilangGrantKey(shard, actorPub, normQuery string) string {
 	h := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(shard)) + "\x00" + strings.ToLower(strings.TrimSpace(actorPub)) + "\x00" + strings.TrimSpace(normQuery)))
-	return ilangActiveGrantPrefix + hex.EncodeToString(h[:16])
+	return hex.EncodeToString(h[:16])
 }
 
 func computeILangPolicyCompositeDigest(polRoot, rulesRoot, revSMTRoot string) string {
@@ -488,7 +488,7 @@ func (s *Service) consumeApprovedILangJudgeGrant(
 
 	key := ilangGrantKey(shard, actorPub, normQuery)
 	var gr ilangApprovedGrant
-	if ok, err := s.db.GetJSON(key, &gr); err != nil || !ok {
+	if !s.latestKeyedStateFrag(AccessLogShard, kindILangActiveGrant, key, &gr) {
 		return nil, false
 	}
 	if gr.Consumed || nowUnix > gr.ExpiresAt {
@@ -504,7 +504,9 @@ func (s *Service) consumeApprovedILangJudgeGrant(
 		return nil, false
 	}
 	gr.Consumed = true
-	_ = s.db.SetJSON(key, gr)
+	if err := s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindILangActiveGrant, key, gr); err != nil {
+		return nil, false
+	}
 	return &gr, true
 }
 
@@ -613,8 +615,8 @@ func (s *Service) reenterILangJudgeEscalation(
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_ILANG_RECHECK_NOT_PROVEN",
 			"mangle-lawbook",
-			"Blocked by Law Book on Re-Check",
-			fmt.Sprintf("Formal Law Book re-check failed (%s).", errStr),
+			"Blocked by Rules on Re-Check",
+			fmt.Sprintf("Formal Rules re-check failed (%s).", errStr),
 		)
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", errStr, &fail, nil, nil)
@@ -623,7 +625,7 @@ func (s *Service) reenterILangJudgeEscalation(
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_ESCALATION_RULES_CHANGED",
 			"mangle-lawbook",
-			"Blocked — Law Book Rules Changed While Waiting",
+			"Blocked — Rules Changed While Waiting",
 			"The shard's TieredRulesDAG changed while this iLang referral was waiting. The agent must submit a fresh request.",
 		)
 		fail.EscalationID = rec.ID
@@ -643,7 +645,7 @@ func (s *Service) reenterILangJudgeEscalation(
 		ExpiresAt:         time.Now().Unix() + defaultILangGrantTTL,
 		Consumed:          false,
 	}
-	_ = s.db.SetJSON(ilangGrantKey(payload.Shard, payload.ActorPubHex, payload.QueryAtom), grant)
+	_ = s.appendKeyedStateFrag(ctx, AccessLogShard, kindILangActiveGrant, ilangGrantKey(payload.Shard, payload.ActorPubHex, payload.QueryAtom), grant)
 	ilangGrantMu.Unlock()
 
 	return finalize("approved_executed", adjRes.ReceiptToken, "", nil, nil, nil)

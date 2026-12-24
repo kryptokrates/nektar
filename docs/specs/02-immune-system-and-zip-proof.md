@@ -9,17 +9,17 @@ updated: 2026-12-22
 
 *(Filename keeps the historical `zip-proof` slug for link stability; `.zip` files are offline audit snapshots only — never a commercial product.)*
 
-*Product terms (Rules, Law Book, Handoff Key, Proof Card, verdicts): `00` §8.*
+*Product terms (Rules, Handoff Key, Proof Card, verdicts): `00` §8.*
 
 ## User Story (Why You'd Care)
 
 - **Who:** Your agents read untrusted webpages, Telegram/Discord DMs, cron output, and stranger-authored skills.
 - **Pain:** One convincing prompt can rewrite `soul.md` / `MEMORY.md`, contradict a locked fact, or leak an API key — and the model is the only judge.
-- **Outcome:** Deterministic **Rules** outside the LLM block those writes with `PROVEN` / `DENIED` / `UNPROVABLE` outcomes, and anyone can replay the **Law Book** offline to check.
+- **Outcome:** Deterministic **Rules** outside the LLM block those writes with `PROVEN` / `DENIED` / `UNPROVABLE` outcomes, and anyone can replay the **Rules** offline to check.
 
 ## Goal (Plain-English Why)
 
-Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegram/Discord DMs, overnight `Hermes` crons, and imported notes can never poison `soul.md` / `MEMORY.md`, introduce logical contradictions, or leak **Locked Vault** secrets — and let any auditor or teammate verify offline Law Book audit snapshots 100% locally.
+Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegram/Discord DMs, overnight `Hermes` crons, and imported notes can never poison `soul.md` / `MEMORY.md`, introduce logical contradictions, or leak **Locked Vault** secrets — and let any auditor or teammate verify offline Rules audit snapshots 100% locally.
 
 ## Hard Invariants (Must Never Break)
 
@@ -41,7 +41,7 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
 
 ## Boundaries (In Scope vs. Out of Scope)
 
-- **Owns:** Law Book writes, monotonicity/consistency checks, `.zip` audit export & offline verification, issuance transparency.
+- **Owns:** Rules writes, monotonicity/consistency checks, `.zip` audit export & offline verification, issuance transparency.
 - **Must NOT touch:** Memory note storage (`nektar-memory`, card `01`), wallet custody, or any LLM/probabilistic evaluation.
 - **At the wall:** If a change needs note storage, wallet, or network calls inside `L0`–`L2` formal packages, stop and escalate — the trust boundary is fitness-enforced.
 

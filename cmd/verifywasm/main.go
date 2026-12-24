@@ -173,7 +173,7 @@ func verifyLawBookBase64(b64, queryAtom, expectedPub string) string {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
 	if err != nil {
 		b, _ := json.Marshal(map[string]any{
-			"ok": false, "reason": "invalid base64 Law Book zip", "build": buildName(),
+			"ok": false, "reason": "invalid base64 Rules zip", "build": buildName(),
 			"elapsedMs": time.Since(t0).Milliseconds(),
 		})
 		return string(b)
@@ -234,7 +234,7 @@ func main() {
 	}))
 	js.Global().Set("nektarVerifyLawBook", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) == 0 || args[0].Type() != js.TypeString {
-			return `{"ok":false,"reason":"expected base64 .zip Law Book string"}`
+			return `{"ok":false,"reason":"expected base64 .zip Rules string"}`
 		}
 		q, pub := "", ""
 		if len(args) > 1 && args[1].Type() == js.TypeString {

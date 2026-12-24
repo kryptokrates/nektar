@@ -17,7 +17,7 @@ import (
 var embeddedPacksFS embed.FS
 
 // PackSpec describes an embedded canonical .ilang compliance & safety policy module
-// together with its deterministically compiled Mangle PolicyDAG and L0 Law Book clauses.
+// together with its deterministically compiled Mangle PolicyDAG and L0 Rules clauses.
 type PackSpec struct {
 	ID                   string                   `json:"id"`
 	Label                string                   `json:"label"`
@@ -111,7 +111,7 @@ var canonicalPackOrder = []packDescriptor{
 	},
 }
 
-// CompileAndValidate lowers an iLang v5.0 source document into Mangle atoms, Law Book rules, and PolicyDAG clauses,
+// CompileAndValidate lowers an iLang v5.0 source document into Mangle atoms, Rules, and PolicyDAG clauses,
 // and immediately validates every emitted clause through mangle-go's parser, determinism check, and stratification solver.
 func CompileAndValidate(src string, opts ilangcore.CompileOptions) (*ilangcore.CompiledUnit, error) {
 	if strings.Contains(src, "target_contains:|") || strings.Contains(src, "target_prefix:|") || strings.Contains(src, "target:|") {
@@ -146,7 +146,7 @@ func CompileAndValidate(src string, opts ilangcore.CompileOptions) (*ilangcore.C
 			0: unit.LawBookRulesL0,
 			1: unit.LawBookRulesTier,
 		}); err != nil {
-			return nil, fmt.Errorf("ilangpack: compiled Law Book rules failed stratification: %w", err)
+			return nil, fmt.Errorf("ilangpack: compiled Rules failed stratification: %w", err)
 		}
 	}
 
@@ -177,7 +177,7 @@ func ListPacks() ([]PackSpec, error) {
 	return out, nil
 }
 
-// GetPack returns a single compiled canonical .ilang safety pack by ID
+// GetPack returns a single compiled canonical .ilang rule pack by ID
 // ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard", "community_md_pool").
 func GetPack(id string) (*PackSpec, error) {
 	normID := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", "_"))
@@ -186,7 +186,7 @@ func GetPack(id string) (*PackSpec, error) {
 			return loadPackDescriptor(desc)
 		}
 	}
-	return nil, fmt.Errorf("ilangpack: unknown safety pack %q (expected soul_baseline, overnight_autopilot, web_chat_shield, wallet_spend_guard, or community_md_pool)", id)
+	return nil, fmt.Errorf("ilangpack: unknown rule pack %q (expected soul_baseline, overnight_autopilot, web_chat_shield, wallet_spend_guard, or community_md_pool)", id)
 }
 
 func loadPackDescriptor(desc packDescriptor) (*PackSpec, error) {

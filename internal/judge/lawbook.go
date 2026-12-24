@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/render"
 )
 
-// LawBookFactPayload is the canonical JSON payload stored inside a GGM-encrypted Law Book fact record.
+// LawBookFactPayload is the canonical JSON payload stored inside a GGM-encrypted Rules fact record.
 // Annotation is strictly non-executable display metadata and is NEVER fed into Mangle evaluation.
 type LawBookFactPayload struct {
 	Atoms                []string                  `json:"atoms,omitempty"`
@@ -27,7 +27,7 @@ type LawBookFactPayload struct {
 }
 
 // AssertFactInput submits strict ground Mangle atoms, typed CanonicalAssertions, and/or canonical iLang v5.0
-// declarations (::FACT, ::STATE, ::DECIDE) into a Law Book.
+// declarations (::FACT, ::STATE, ::DECIDE) into Rules.
 // Raw unstructured prose is rejected deterministically; display notes belong in Annotation only.
 type AssertFactInput struct {
 	Shard           string                    `json:"shard"`
@@ -47,7 +47,7 @@ type AssertFactInput struct {
 }
 
 // CommitRulesInput submits stratified Horn clauses, DL-Lite OntologyAxioms, and/or canonical iLang v5.0
-// rule/boundary modules (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...] => [...]) into a tier-partitioned Law Book.
+// rule/boundary modules (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...] => [...]) into tier-partitioned Rules.
 type CommitRulesInput struct {
 	Shard           string                    `json:"shard"`
 	Domain          string                    `json:"domain,omitempty"`
@@ -86,7 +86,7 @@ type LawBookStateSummary struct {
 	CurrentEpoch uint64 `json:"currentEpoch"`
 }
 
-// LawBookCommitResult reports an atomically validated, GGM-sealed, Git-committed Law Book mutation.
+// LawBookCommitResult reports an atomically validated, GGM-sealed, Git-committed Rules mutation.
 type LawBookCommitResult struct {
 	Shard          string                  `json:"shard"`
 	Seq            int64                   `json:"seq"`

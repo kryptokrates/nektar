@@ -60,7 +60,7 @@ func loadLawBookZipBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) (
 	if !strings.EqualFold(filepath.Ext(cleanPath), ".zip") {
 		return nil, fmt.Errorf("verify lawBookZipPath must point to a .zip file (got %q)", filepath.Base(cleanPath))
 	}
-	f, err := os.Open(cleanPath) //nolint:gosec // operator-authenticated local Law Book .zip verification path
+	f, err := os.Open(cleanPath) //nolint:gosec // operator-authenticated local Rules .zip verification path
 	if err != nil {
 		return nil, fmt.Errorf("open lawBookZipPath %q: %w", cleanPath, err)
 	}

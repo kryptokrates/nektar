@@ -49,7 +49,7 @@
 
       <h2>2. Local-First Custodial Boundary</h2>
       <ul>
-        <li>Your Law Books, <strong>Working Memory</strong> Markdown Spaces, <strong>Locked Vault</strong> (<code>&gt; [!LOCK]</code>) secrets, Git-DAG objects, <code>bsecret://</code> Secret Doors, and embedded BRC-100 SQLite wallet stay on your own machine (for example under <code>~/.nektar</code> and <code>~/.nektar-memory</code>).</li>
+        <li>Your Rules, <strong>Working Memory</strong> Markdown Spaces, <strong>Locked Vault</strong> (<code>&gt; [!LOCK]</code>) secrets, Git-DAG objects, <code>bsecret://</code> Secret Doors, and embedded BRC-100 SQLite wallet stay on your own machine (for example under <code>~/.nektar</code> and <code>~/.nektar-memory</code>).</li>
         <li>Raw private keys stay confined to <code>nektar-core/wallet</code> and allowlisted low-level signing helpers (or your local BSV Desktop signer on <code>127.0.0.1:3321</code>).</li>
         <li>Fail-closed secret guards (<code>doors harvest</code>, <code>CheckPushSecretSafety</code>, and <code>brain pre-push-check</code>) block accidental pushes to public GitHub/Gitee repositories and scan pushed blobs (including <code>log/**</code>) for unencrypted API keys.</li>
       </ul>
@@ -57,7 +57,7 @@
       <h2>3. Sponsored Notarization, Public Hubs &amp; BSV Anchoring</h2>
       <ul>
         <li>When using free Sponsored Notarization (<code>POST /v1/notarize/root</code>), your node sends <strong>only a 32-byte SHA-256 Merkle root</strong> — zero plaintext facts, rules, or notes leave your machine.</li>
-        <li>When you anchor Merkle roots or publish opt-in Law Book listings on the BSV blockchain, cryptographic commitments and settlement transactions are recorded permanently on a public append-only ledger.</li>
+        <li>When you anchor Merkle roots or publish opt-in Rules listings on the BSV blockchain, cryptographic commitments and settlement transactions are recorded permanently on a public append-only ledger.</li>
       </ul>
 
       <h2>4. Contact &amp; Security Disclosures</h2>

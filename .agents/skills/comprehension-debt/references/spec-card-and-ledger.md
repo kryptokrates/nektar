@@ -116,7 +116,7 @@ updated: <YYYY-MM-DD>
 ```
 
 ### Anti-Patterns When Writing Spec Cards (Osmani Ch. 5)
-- **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Memory`, `Rules`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Law Book`, `Proof Card`, `Memory-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
+- **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Memory`, `Rules`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Proof Card`, `Memory-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
 - **Never write an encyclopedia:** Over 800 words dilutes model and human attention — a longer spec drops adherence across *all* its rules. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`); specs are constraints, not prose.
 - **Never inline a glossary or spec map:** Product terms resolve via `00` §8; a card-specific term gets a ≤one-line inline gloss at first use or a link-out. A reader must parse any single card without reading others — but brevity is the mechanism, not a definition table.
 - **Never run one 100+-word invariant sentence:** One plain-English claim line, then `Mechanism:`/`Evidence:` sub-bullets carrying grouped `file.go:line` citations out of the prose flow.

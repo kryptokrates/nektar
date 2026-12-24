@@ -43,11 +43,11 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		LoadDiscipline:     loadLocalAppDiscipline,
 		IsOffline:          func() bool { return isOfflineMode(resolvedDir) },
 		GlassWall: &localapp.GlassWallHost{
-			Status:         glasswall.BuildHostStatus,
-			SetMode:        glasswall.SaveHostMode,
-			SetLearn:       glasswall.SaveHostLearn,
+			Status:         func(sp string) ([]map[string]any, any, bool, error) { u, t := hostGWEndpoint(); return cli.HostGlassWallStatus(u, t, sp) },
+			SetMode:        func(a, sp, m string) (string, error) { u, t := hostGWEndpoint(); return cli.HostGlassWallAction(u, t, map[string]any{"action": "mode", "agent": a, "space": sp, "mode": m}) },
+			SetLearn:       func(a string, en bool) (string, error) { u, t := hostGWEndpoint(); return cli.HostGlassWallAction(u, t, map[string]any{"action": "learn", "agent": a, "enabled": en}) },
 			NormalizeAgent: glasswall.NormalizeAgentID,
-			ApplySuggested: glasswall.ApplyHostSuggested,
+			ApplySuggested: func(a, sp string, px []string) error { u, t := hostGWEndpoint(); _, e := cli.HostGlassWallAction(u, t, map[string]any{"action": "suggest_apply", "agent": a, "space": sp, "appliedPrefixes": px}); return e },
 		},
 		SetMode: func(_ context.Context, mode localapp.RuleMode, arg string) (string, error) {
 			return applyLocalRuleMode(resolvedDir, mode, arg)
@@ -244,21 +244,19 @@ func loadLocalAppGateDecisions() []localapp.GateDecision {
 	return out
 }
 
+func hostGWEndpoint() (string, string) {
+	if info, ok := detectDaemon("", ""); ok && info != nil {
+		return info.URL, resolveLiveOperatorToken(info)
+	}
+	return "", ""
+}
+
 func loadLocalAppDiscipline() localapp.DisciplineInfo {
-	var resp struct {
-		OK         bool                  `json:"ok"`
-		Discipline localDisciplineConfig `json:"discipline"`
-	}
-	if daemonJudgeJSON("GET", "/v1/glass-wall/discipline", nil, &resp) && resp.OK {
-		d := resp.Discipline
-		return localapp.DisciplineInfo{RequireVerify: d.RequireVerify, TDD: d.TDD, FreezePaths: d.FreezePaths}
-	}
-	d := loadLocalDisciplineConfig("")
+	d := loadDisciplineConfig("")
 	return localapp.DisciplineInfo{RequireVerify: d.RequireVerify, TDD: d.TDD, FreezePaths: d.FreezePaths}
 }
 
 func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string) (string, error) {
-	home := resolveProtectHome("")
 	offlineSentinel := filepath.Join(filepath.Clean(dataDir), "OFFLINE")
 	if mode == localapp.ModeOffline {
 		if strings.EqualFold(strings.TrimSpace(freezeArg), "off") || strings.EqualFold(strings.TrimSpace(freezeArg), "online") {
@@ -274,7 +272,7 @@ func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string
 		return "Mode: Offline sentinel set (restart daemon with `nektar down && nektar up --offline`)", nil
 	}
 	_ = os.Remove(offlineSentinel)
-	disc := loadLocalDisciplineConfig(home)
+	disc := loadDisciplineConfig(dataDir)
 	disc.UpdatedAt = time.Now().Unix()
 	var msg string
 	switch mode {
@@ -297,10 +295,7 @@ func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string
 	default:
 		return "Mode unchanged", nil
 	}
-	if daemonJudgeJSON("POST", "/v1/glass-wall/discipline", disc, nil) {
-		return msg, nil
-	}
-	if err := saveLocalDisciplineConfig(home, disc); err != nil {
+	if err := saveDisciplineConfig(dataDir, disc); err != nil {
 		return "", err
 	}
 	return msg, nil
@@ -384,7 +379,7 @@ func runStreamJSONOpts(opts cli.RootOptions) error {
 func printStatusLine(dataDir, netName string) error {
 	effNet := resolveEffectiveNetworkForDir(netName, dataDir)
 	_, rulesOnline := detectDaemon(dataDir, effNet)
-	disc := loadLocalDisciplineConfig("")
+	disc := loadDisciplineConfig("")
 	mode := "Guardrail"
 	switch {
 	case len(disc.FreezePaths) > 0:

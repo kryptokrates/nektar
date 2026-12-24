@@ -587,9 +587,9 @@ func printWorkspaceAuditHuman(cwd string, memAudit *companionWorkspaceAudit, has
 		fmt.Println("  • [1-3/4] Workspace Memory      : standalone Judge install (nektar-memory companion not present)")
 	}
 	if shieldOK {
-		fmt.Printf("  ✓ [4/4] Safety Shield Self-Test : OK (soul_baseline · %d/%d PROVEN/DENIED golden checks passed)\n", passedTests, totalTests)
+		fmt.Printf("  ✓ [4/4] Rules Self-Test : OK (soul_baseline · %d/%d PROVEN/DENIED golden checks passed)\n", passedTests, totalTests)
 	} else {
-		fmt.Printf("  ✗ [4/4] Safety Shield Self-Test : FAILED (%d/%d passed)\n", passedTests, totalTests)
+		fmt.Printf("  ✗ [4/4] Rules Self-Test : FAILED (%d/%d passed)\n", passedTests, totalTests)
 	}
 	fmt.Printf("\n  Truth boundary: %s\n", receipt.TruthNote)
 }

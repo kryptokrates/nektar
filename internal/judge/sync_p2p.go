@@ -116,7 +116,7 @@ func (w *SyncWorker) stopP2PMesh() {
 	}
 }
 
-// syncP2PAdapter bridges nektar-core/p2pgasp.Mesh directly to SyncWorker's Law Book & Hub clients.
+// syncP2PAdapter bridges nektar-core/p2pgasp.Mesh directly to SyncWorker's Rules & Hub clients.
 type syncP2PAdapter struct {
 	w *SyncWorker
 }
@@ -228,7 +228,7 @@ func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommi
 		return nil, false, err
 	}
 	// Unified chunked streaming payload (identical across Direct P2P QUIC and Hub Mailboxes):
-	// small edits emit 1 chunk (<=160 KiB); multi-megabyte Law Books emit N chunks streamed
+	// small edits emit 1 chunk (<=160 KiB); multi-megabyte Rules archives emit N chunks streamed
 	// sequentially over a single dedicated QUIC uni-stream with <1 MiB peak memory.
 	chunks, _, _, err := bstack.EncodeSyncShardChunks(bstack.SyncDeltaEnvelope{
 		Kind:        "shard_delta",

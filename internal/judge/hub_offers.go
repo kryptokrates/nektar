@@ -57,7 +57,7 @@ func auditVerifyFailureDetail(vRes *verifycore.AuditBundleVerification, vErr err
 	return offers.AuditVerifyFailureDetail(vRes, vErr)
 }
 
-// OfferStore returns the underlying Hub Rulebook Service Offer policy store.
+// OfferStore returns the underlying Hub Rules Service Offer policy store.
 func (s *Service) OfferStore() *offers.Store {
 	if s == nil {
 		return nil

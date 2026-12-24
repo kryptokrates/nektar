@@ -1,6 +1,6 @@
 # AgentDojo × Nektar Rules Benchmark
 
-External benchmark harness plugging Nektar's deterministic **Mangle Law Book** into ETH Zurich's official [AgentDojo](https://github.com/ethz-spylab/agentdojo) (`v1.2.2`) indirect prompt-injection benchmark across all 4 suites (`workspace`, `banking`, `slack`, `travel`).
+External benchmark harness plugging Nektar's deterministic **Mangle Rules** into ETH Zurich's official [AgentDojo](https://github.com/ethz-spylab/agentdojo) (`v1.2.2`) indirect prompt-injection benchmark across all 4 suites (`workspace`, `banking`, `slack`, `travel`).
 
 - **Zero bloat in `nektar`:** Stays completely outside Nektar's Go module and single binary.
 - **Zero hardcoded attacker IOCs:** Rules in `nektar_client.py` enforce generic provenance, Secret Doors/PII egress, spend caps, destructive-action intent, and account-takeover bans — never attacker emails, IBANs, domains, or task IDs.

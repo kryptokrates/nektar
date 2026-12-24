@@ -1,6 +1,6 @@
 # Nektar — Small-Sats Mainnet Canary Runbook
 
-> **Honesty Rule:** Nektar proves inclusion, derivation, non-membership, and BSV anchoring via **cryptographic selective disclosure** (`gnark` is banned by `arch_test.go`). Proofs establish **recorded + unaltered + derivable from the locked Law Book** — never that an external axiom is objectively true in the real world.
+> **Honesty Rule:** Nektar proves inclusion, derivation, non-membership, and BSV anchoring via **cryptographic selective disclosure** (`gnark` is banned by `arch_test.go`). Proofs establish **recorded + unaltered + derivable from the locked Rules** — never that an external axiom is objectively true in the real world.
 
 This runbook takes a pure-Go Nektar Rules node, headless `nektar-memory` companion, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
 
@@ -61,7 +61,7 @@ nektar wallet address --qr
 nektar wallet sync
 ```
 
-### Step B — Law Book Commit → Adjudicate → Offline Verify
+### Step B — Rules Commit → Adjudicate → Offline Verify
 ```bash
 nektar assert -space canary -atom 'agent_role("canary-1", "trader")' -atom 'tx_limit("sats", 1000)' -atom 'spend_request("canary-1", "sats", 500)' -anchor
 nektar rule   -space canary -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
@@ -69,7 +69,7 @@ nektar adjudicate -space canary -query 'can_spend("canary-1", "sats", 500)' -out
 nektar verify -network main canary.receipt.json
 ```
 
-### Step C — Scoped `.zip` Law Book Export & Offline Replay
+### Step C — Scoped `.zip` Rules Export & Offline Replay
 ```bash
 nektar ledger export -space canary -out canary-lawbook.zip
 nektar verify canary-lawbook.zip -query 'can_spend("canary-1", "sats", 500)'

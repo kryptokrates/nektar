@@ -31,7 +31,7 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// Seed a finance Law Book with an L25 trading rule and an L80 executive override rule.
+	// Seed finance Rules with an L25 trading rule and an L80 executive override rule.
 	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,
@@ -125,14 +125,18 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 		t.Fatalf("expected passId, issuerPubHex, and sealedEnvelopeHex, got: %s", issueRaw)
 	}
 
-	// 3. Verification Without Custody: assert server SQLite KV holds ZERO secret GGM seeds!
-	var storedPasses []judge.AccessPassRecord
-	okKV, err := app.mem.DB().GetJSON("access_passes:v1", &storedPasses)
-	if err != nil || !okKV || len(storedPasses) != 1 {
-		t.Fatalf("expected 1 stored pass metadata record, ok=%v len=%d err=%v", okKV, len(storedPasses), err)
+	// 3. Verification Without Custody: assert Access Pass metadata lives in signed __policies__
+	// fragments (zero access_passes:v1 KV key) and holds ZERO secret GGM seeds!
+	var legacyKV []judge.AccessPassRecord
+	if okKV, _ := app.mem.DB().GetJSON("access_passes:v1", &legacyKV); okKV {
+		t.Fatalf("legacy access_passes:v1 KV must not be written")
+	}
+	storedPasses, err := app.mem.ListAccessPasses("finance")
+	if err != nil || len(storedPasses) != 1 {
+		t.Fatalf("expected 1 stored pass metadata fragment, len=%d err=%v", len(storedPasses), err)
 	}
 	if storedPasses[0].KeyRing != nil {
-		t.Fatalf("custody violation: server persisted raw KeyRing seeds in access_passes:v1")
+		t.Fatalf("custody violation: server persisted raw KeyRing seeds in access-pass fragment")
 	}
 
 	// 4. Agent A unseals its own ECDH-sealed KeyRing locally with its own BRC-100 wallet (Agent B cannot!).
@@ -242,7 +246,7 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 		t.Fatalf("expected 403 ERR_CREDENTIAL_REQUIRED when non-operator omits KeyRing, got HTTP %d: %s", noKRResp.StatusCode, noKRRaw)
 	}
 
-	// (b) Agent A cannot access private operator/Law Book mutation routes -> 401 Unauthorized
+	// (b) Agent A cannot access private operator/Rules mutation routes -> 401 Unauthorized
 	mutResp, err := agentAAF.Fetch(ctx, ts.URL+"/v1/lawbook/finance/facts", &authhttp.SimplifiedFetchRequestOptions{
 		Method:  http.MethodPost,
 		Headers: map[string]string{"Content-Type": "application/json"},

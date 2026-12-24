@@ -2,7 +2,7 @@
 
 Connect any MCP-capable AI agent to the **Nektar Memory & Rules** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
 
-> **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Law Book by consensus block time — never that an external premise is objectively true.
+> **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Rules by consensus block time — never that an external premise is objectively true.
 
 ---
 
@@ -17,8 +17,8 @@ nektar up
 ```
 
 By default, `nektar serve` and `nektar up`:
-- Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Law Book commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
-- Flush dirty Law Books into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
+- Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Rules commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
+- Flush dirty Rules into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
 - Expose the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Memory + Rules** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`, `store`).
 
 ---
@@ -99,9 +99,9 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 | Tool | Subsystem / Profile | Purpose |
 |---|---|---|
 | `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Memory (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
-| `rules` | Rules (`judge`, default) | List/inspect Law Books by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
+| `rules` | Rules (`judge`, default) | List/inspect Rules by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
 | `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
-| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Law Books), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Law Books offline. |
+| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Rules), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Rules archives offline. |
 | `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Live BRC-105 Oracles / Community Pools. |
 
 > **Hermes plugin:** For the Hermes unified Memory + `pre_tool_call` Rules gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).

@@ -1,6 +1,6 @@
-# Community Markdown Pool — Anti-Poisoning Law Book
+# Community Markdown Pool — Anti-Poisoning Rules
 
-A ready-to-use Nektar Law Book for a **Bitcoin community pool sharing `.md` files to teach AI agents**, where wallets earn **micropayments (`sats`) as a usefulness signal** — without letting attackers poison anyone's AI memory with malicious files.
+A ready-to-use Nektar Rules pack for a **Bitcoin community pool sharing `.md` files to teach AI agents**, where wallets earn **micropayments (`sats`) as a usefulness signal** — without letting attackers poison anyone's AI memory with malicious files.
 
 ## How It Stops AI Memory Poisoning
 
@@ -29,7 +29,7 @@ A ready-to-use Nektar Law Book for a **Bitcoin community pool sharing `.md` file
 go run ./examples/community-md-pool
 ```
 
-This runs all 6 anti-poisoning scenarios deterministically (zero LLM calls), verifies every emitted `.receipt.json` offline, and exports + verifies a full signed Law Book `.zip` archive offline.
+This runs all 6 anti-poisoning scenarios deterministically (zero LLM calls), verifies every emitted `.receipt.json` offline, and exports + verifies a full signed Rules `.zip` archive offline.
 
 ## Apply via CLI in Your Own Node
 

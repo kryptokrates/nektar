@@ -27,7 +27,7 @@ These behaviors look quiet or cautious on purpose. They do not mean Nektar is br
 - **5-minute undo window:** Auto-saved fixes wait 5 minutes before anchoring, so `nektar undo` can cancel one cleanly.
 - **Anchors settling:** Free background timestamping batches writes and waits for Bitcoin confirmations (`~6` blocks on mainnet). `nektar doctor` shows `[PASS] settling normally` for pending batches younger than 2 hours, and `[WARN] stuck` if a batch waits longer.
 - **Drifted or stale notes hidden from auto-recall:** When a repo file changes or is deleted, Nektar keeps outdated notes out of quiet prompt prefetch and labels drifted notes explicitly.
-- **Shield blocking a command:** When a rule blocks a dangerous command (like `git push -f` or `rm -rf`), Nektar exits with code `2` and `REFUSED-POLICY`. That is the safety shield working as intended.
+- **Rule blocking a command:** When a rule blocks a dangerous command (like `git push -f` or `rm -rf`), Nektar exits with code `2` and `REFUSED-POLICY`. That is Rules working as intended.
 - **Personal laptop custody:** On a personal machine without `NEKTAR_OPERATOR_PUBKEY`, `nektar doctor` shows `[PASS]` with a note. Run `nektar doctor --mainnet` or `--strict` to require a cold operator key.
 - **Local proof verification:** Proof sharing uses standalone offline `.proof.html` files (self-checking in any browser) and local `GET /v1/verify/{tok}`. There is no hosted verification website you have to upload data to.
 

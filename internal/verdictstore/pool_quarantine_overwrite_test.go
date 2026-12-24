@@ -69,14 +69,11 @@ func TestSubmitCommunityNoteRejectsOverwriteWithDifferentContent(t *testing.T) {
 	}
 
 	// Same-SHA resubmit MUST NOT wipe SelfTipDetected / Status:"blocked" or SettledSats.
-	var subs map[string]CommunityPoolSubmission
-	_, _ = db.GetJSON(kvPoolSubmissions, &subs)
-	cur := subs["note-1"]
+	cur := vs.replayPoolSubmissions()["note-1"]
 	cur.SelfTipDetected = true
 	cur.Status = "blocked"
 	cur.SettledSats = 50
-	subs["note-1"] = cur
-	if err := db.SetJSON(kvPoolSubmissions, subs); err != nil {
+	if err := mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindPoolSubmissionMeta, "note-1", cur); err != nil {
 		t.Fatal(err)
 	}
 	resub, err := vs.SubmitCommunityNote(ctx, SubmitPoolNoteInput{

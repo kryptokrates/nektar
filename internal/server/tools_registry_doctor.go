@@ -284,7 +284,7 @@ func (tb *Toolbox) doctorMemoryChecks() (doctorMemorySummary, []DoctorCheck, []s
 	if total > 0 {
 		checks = append(checks, DoctorCheck{Name: "memory", Status: "green", Detail: fmt.Sprintf("%d fragment(s) across %d shard(s), %d anchored", total, len(shards), anchored)})
 	} else {
-		checks = append(checks, DoctorCheck{Name: "memory", Status: "amber", Detail: "no Law Book fragments yet"})
+		checks = append(checks, DoctorCheck{Name: "memory", Status: "amber", Detail: "no Rules fragments yet"})
 		steps = append(steps, "Run `nektar assert -shard default -atom 'ready(\"ok\")'`")
 	}
 	return doctorMemorySummary{shards: shards, total: total, anchored: anchored}, checks, steps

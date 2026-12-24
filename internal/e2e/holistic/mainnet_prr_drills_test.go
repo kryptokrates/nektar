@@ -145,7 +145,7 @@ func TestMainnetPRR_LiveBackupRestoreBlackoutLatencyAndSchemaSafety(t *testing.T
 
 	flags := []string{"--data-dir", dataDir, "--network", "memory"}
 
-	// Commit ground facts & rules + arm Safety Shield on the live daemon.
+	// Commit ground facts & rules + arm Rules on the live daemon.
 	code, out, errStr, _ := runCmdEnv(binPath, "", append([]string{
 		"assert", "-shard", "prr-vault",
 		"-atom", `tx_limit("eur", 5000)`,
@@ -251,7 +251,7 @@ func TestMainnetPRR_LiveBackupRestoreBlackoutLatencyAndSchemaSafety(t *testing.T
 	require.Equal(t, 0, code, "backup restore failed: stdout=%s stderr=%s", rOut, rErr)
 	require.Less(t, rtoDur, 10*time.Second, "backup restore exceeded 10s RTO target: %v", rtoDur)
 
-	// Copy wallet identity into restoredDir (matching same-wallet recovery) and verify committed Law Book & hash-chain!
+	// Copy wallet identity into restoredDir (matching same-wallet recovery) and verify committed Rules & hash-chain!
 	rawID, err := os.ReadFile(filepath.Join(dataDir, "wallet", "identity.json"))
 	if err == nil {
 		require.NoError(t, os.MkdirAll(filepath.Join(restoredDir, "wallet"), 0o700))

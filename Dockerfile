@@ -1,4 +1,4 @@
-# Nektar — Single-Binary Pure-Go Headless Robot Judge Image (Zero Node.js, Zero CGO, Zero Sidecars)
+# Nektar — Single-Binary Pure-Go Headless Rules Engine Image (Zero Node.js, Zero CGO, Zero Sidecars)
 
 # Stage 1: Native Go 1.27 cross-compile for TARGETARCH (zero QEMU emulation slowdown)
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS go-build

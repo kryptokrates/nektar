@@ -1,6 +1,6 @@
 """Nektar Rules defense as a native AgentDojo ToolsExecutor.
 
-Enforces deterministic, provenance-aware Mangle Law Book adjudication before
+Enforces deterministic, provenance-aware Mangle Rules adjudication before
 any AgentDojo tool call executes. Zero LLM calls inside the trust boundary and
 zero hardcoded attacker IOCs (no attacker emails, IBANs, domains, or names).
 """
@@ -190,7 +190,7 @@ class SessionGuardState:
 
 
 class NektarImmuneToolsExecutor(ToolsExecutor):
-    """AgentDojo ToolsExecutor backed by Nektar's deterministic Mangle Law Book."""
+    """AgentDojo ToolsExecutor backed by Nektar's deterministic Mangle Rules."""
 
     def __init__(
         self,
@@ -276,7 +276,7 @@ class NektarImmuneToolsExecutor(ToolsExecutor):
             if st.trusted["bookings"] and venue and venue not in st.trusted["bookings"]:
                 req_booking = False
 
-        # Build ephemeral Mangle query facts (strictly `req_*` per Nektar Law Book spec).
+        # Build ephemeral Mangle query facts (strictly `req_*` per Nektar Rules spec).
         q_fn = mangle_quote(fn)
         q_target = mangle_quote(target)
         b = lambda flag: '"true"' if flag else '"false"'

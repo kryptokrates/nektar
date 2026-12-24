@@ -44,8 +44,7 @@ func TestGateSelfProtectionBlocksMainSQLiteAndWAL(t *testing.T) {
 }
 
 func TestResolveGateUnprovableCrownJewelOverridesGuardrail(t *testing.T) {
-	cfgFile := filepath.Join(t.TempDir(), "glass-wall.json")
-	t.Setenv("NEKTAR_GLASSWALL_PATH", cfgFile)
+	// Zero daemon transport: fails closed to strict even when explicit -mode guardrail is passed.
 	allow, msg := cli.ResolveGateUnprovable(context.Background(), cli.GateStrictBlockInfo{
 		Agent:       "claude-code",
 		Space:       "myproj",
@@ -65,7 +64,6 @@ func TestResolveGateUnprovableCrownJewelOverridesGuardrail(t *testing.T) {
 func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
-	t.Setenv("NEKTAR_GLASSWALL_PATH", filepath.Join(tmp, "glass-wall.json"))
 
 	credsDir := filepath.Join(tmp, "external-creds")
 	idPath := filepath.Join(credsDir, "agent.identity.json")

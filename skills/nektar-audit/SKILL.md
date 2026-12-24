@@ -40,4 +40,4 @@ Unlike one-off Markdown audit reports that another agent forgets three weeks lat
    - Verify the active rule in plain English with `nektar rules` or test live blocking via `nektar protect --test "<dangerous command>"`.
 3. **Persist the irreducible invariant & export proof:**
    - Record the root cause and trust-boundary invariant in memory (`remember(...)`, keeping any sensitive material inside `> [!LOCK]`).
-   - When preparing a PR or audit sign-off, attach verifiable execution proof via `nektar pr --md` or `nektar share -open` (never fabricate `nektarr1.*` tokens, and preserve epistemic honesty: proofs attest recorded + unaltered + derivable from the locked Law Book and test run).
+   - When preparing a PR or audit sign-off, attach verifiable execution proof via `nektar pr --md` or `nektar share -open` (never fabricate `nektarr1.*` tokens, and preserve epistemic honesty: proofs attest recorded + unaltered + derivable from the locked Rules and test run).

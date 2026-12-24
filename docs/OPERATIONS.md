@@ -1,6 +1,6 @@
 # Operations Guide — Nektar (Pure-Go)
 
-> **Honesty Rule:** Proofs establish **recorded, unaltered, and derivable from the locked Law Book** — never that an external axiom is objectively true in the real world. Selective disclosure only (`gnark` is banned by `arch_test.go`).
+> **Honesty Rule:** Proofs establish **recorded, unaltered, and derivable from the locked Rules** — never that an external axiom is objectively true in the real world. Selective disclosure only (`gnark` is banned by `arch_test.go`).
 
 ---
 
@@ -58,7 +58,7 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 - `GET /.well-known/nektar` — BRC-179 build-pinned capability manifest
 - `GET /v1/health`, `GET /healthz`, `GET /readyz` — Liveness & readiness probes (returns `503` on live networks if SPV headers are unsynced or stale > 2h)
 - `GET /v1/metrics` (and Bearer-guarded `/metrics`) — Prometheus metrics matching `ops/alerts.yml` (including `nektar_brc181_uncertain_reservations`)
-- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `GET /v1/verify/{tok}` — Standalone offline `.receipt.json` & signed Law Book `.zip` verification
+- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `GET /v1/verify/{tok}` — Standalone offline `.receipt.json` & signed Rules `.zip` verification
 
 ---
 

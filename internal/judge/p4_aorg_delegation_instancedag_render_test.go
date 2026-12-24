@@ -73,7 +73,7 @@ func TestP4_AORGDeltasDLLiteAxiomsDelegationAndInstanceDAGOfflineVerify(t *testi
 	}
 
 	// 3. Export §17 InstanceDAG for predicate `active_officer` -> must include v0.4 JSON LawBookFactPayload vertex,
-	//    upward AORG premise ancestor c1, scoped Law Book rules, and pass pure offline verifycore.VerifyInstanceDAGSigned!
+	//    upward AORG premise ancestor c1, scoped Rules, and pass pure offline verifycore.VerifyInstanceDAGSigned!
 	idag, err := svc.InstanceDAGWithOptions(ctx, "onto", InstanceDAGOptions{
 		Predicates: []string{"active_officer"},
 	}, policy.Principal{})

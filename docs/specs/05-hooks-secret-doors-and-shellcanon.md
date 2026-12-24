@@ -7,13 +7,13 @@ updated: 2026-12-22
 
 # Pillar 2B: Pre-Tool Hooks, Secret Doors & Shell Canonicalization — Intent & 3am Spec Card
 
-*Product terms (Secret Door, Law Book, `PROVEN`/`DENIED`/`UNPROVABLE`): `00` §8 glossary. `:18420` = the Rules daemon (`nektar`), always running under `nektar up` — see card `06`.*
+*Product terms (Secret Door, Rules, `PROVEN`/`DENIED`/`UNPROVABLE`): `00` §8 glossary. `:18420` = the Rules daemon (`nektar`), always running under `nektar up` — see card `06`.*
 
 ## User Story (Why You'd Care)
 
 - **Who:** Your coding agents (`Claude Code`, `Cursor`, `Codex`, `Gemini`) and 24/7 assistants (`Hermes`, `OpenClaw`) execute shell commands and write files autonomously.
 - **Pain:** Obfuscated commands (`git push +main`, `env rm -fr /`, symlinked writes, `python -c`, `curl | sh`) bypass string regexes, and forgotten inline API keys leak into commits or tool calls.
-- **Outcome:** Deterministic **Rules** hooks canonicalize shell ASTs and symlinks fail-closed before execution, while **Secret Doors** replace raw keys with `{{NAME}}` placeholders unlocked only in RAM under active device + **Law Book** governance.
+- **Outcome:** Deterministic **Rules** hooks canonicalize shell ASTs and symlinks fail-closed before execution, while **Secret Doors** replace raw keys with `{{NAME}}` placeholders unlocked only in RAM under active device + **Rules** governance.
 
 ## Goal (Plain-English Why)
 

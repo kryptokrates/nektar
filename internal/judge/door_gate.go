@@ -19,14 +19,14 @@ import (
 )
 
 const (
-	doorPinnedOwnerPrefix   = "door_pinned_owner_pub_v1:"
-	doorHandoffMinSeqPrefix = "door_handoff_min_seq_v1:"
-	doorLatestSMTRootPrefix = "door_latest_smt_root_v1:"
-	doorActiveGrantPrefix   = "door_active_grant_v1:"
-	doorConsumedOTPPrefix   = "door_consumed_otp_v1:"
-	doorRuleSeededPrefix    = "door_rule_seeded_v1:"
-	defaultDoorGrantTTLSec  = 5 * 60 // 5-minute single-use approval window after operator Approve & Re-Check
-	doorOTPSigDomainV1      = "nektar:door-otp:v1"
+	kindDoorOwnerPin       = "door-owner-pin"
+	kindDoorHandoffMinSeq  = "door-handoff-min-seq"
+	kindDoorSMTRoot        = "door-smt-root"
+	kindDoorActiveGrant    = "door-active-grant"
+	kindDoorConsumedOTP    = "door-consumed-otp"
+	kindDoorRuleSeeded     = "door-rule-seeded"
+	defaultDoorGrantTTLSec = 5 * 60 // 5-minute single-use approval window after operator Approve & Re-Check
+	doorOTPSigDomainV1     = "nektar:door-otp:v1"
 )
 
 var (
@@ -138,8 +138,8 @@ func (s *Service) ResolveOrPinDoorOwnerPub(ctx context.Context, space, candidate
 			return "", fmt.Errorf("%w: invalid ownerPubHex: %w", ErrDoorOwnerKeyMismatch, err)
 		}
 	}
-	kvKey := doorPinnedOwnerPrefix + sp
-	if pinned, ok, err := s.db.GetKV(kvKey); err == nil && ok && strings.TrimSpace(pinned) != "" {
+	var pinned string
+	if s.latestKeyedStateFrag(PoliciesShard, kindDoorOwnerPin, sp, &pinned) && strings.TrimSpace(pinned) != "" {
 		pinned = strings.ToLower(strings.TrimSpace(pinned))
 		if cand != "" && !strings.EqualFold(cand, pinned) {
 			return "", fmt.Errorf("%w: space %q is pinned to %s, got %s", ErrDoorOwnerKeyMismatch, sp, pinned, cand)
@@ -147,7 +147,7 @@ func (s *Service) ResolveOrPinDoorOwnerPub(ctx context.Context, space, candidate
 		return pinned, nil
 	}
 	if callerIsOperator && cand != "" {
-		if err := s.db.SetKV(kvKey, cand); err != nil {
+		if err := s.appendKeyedStateFrag(ctx, PoliciesShard, kindDoorOwnerPin, sp, cand); err != nil {
 			return "", err
 		}
 		return cand, nil
@@ -165,12 +165,15 @@ func (s *Service) ResolveOrPinDoorOwnerPub(ctx context.Context, space, candidate
 
 // GetDoorHandoffMinSeq returns the Judge's monotonic anti-replay floor for signed ::PROGRESS blocks in space.
 func (s *Service) GetDoorHandoffMinSeq(space string) uint64 {
-	raw, ok, err := s.db.GetKV(doorHandoffMinSeqPrefix + normDoorSpace(space))
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return 0
-	}
-	v, _ := strconv.ParseUint(strings.TrimSpace(raw), 10, 64)
-	return v
+	sp := normDoorSpace(space)
+	var floor uint64
+	s.replayStateFrags(PoliciesShard, kindDoorHandoffMinSeq, func(key string, payload json.RawMessage) {
+		var v uint64
+		if key == sp && json.Unmarshal(payload, &v) == nil && v > floor {
+			floor = v
+		}
+	})
+	return floor
 }
 
 // AdvanceDoorHandoffSeqFloor monotonically ratchets the Judge's `handoff_seq` floor (burning older sequences)
@@ -185,7 +188,7 @@ func (s *Service) AdvanceDoorHandoffSeqFloor(ctx context.Context, space string, 
 	defer doorHandoffSeqMu.Unlock()
 	cur := s.GetDoorHandoffMinSeq(sp)
 	next := max(minSeq, cur)
-	if err := s.db.SetKV(doorHandoffMinSeqPrefix+sp, strconv.FormatUint(next, 10)); err != nil {
+	if err := s.appendKeyedStateFrag(ctx, PoliciesShard, kindDoorHandoffMinSeq, sp, next); err != nil {
 		return cur, pinnedPub, err
 	}
 	return next, pinnedPub, nil
@@ -196,12 +199,12 @@ func (s *Service) recordLatestDoorSMTRoot(space, vault, smtRoot string) {
 	if r == "" {
 		return
 	}
-	_ = s.db.SetKV(doorLatestSMTRootPrefix+normDoorSpace(space)+":"+normDoorVault(vault, space), r)
+	_ = s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindDoorSMTRoot, normDoorSpace(space)+":"+normDoorVault(vault, space), r)
 }
 
 func (s *Service) latestDoorSMTRoot(space, vault string) string {
-	raw, ok, err := s.db.GetKV(doorLatestSMTRootPrefix + normDoorSpace(space) + ":" + normDoorVault(vault, space))
-	if err != nil || !ok {
+	var raw string
+	if !s.latestKeyedStateFrag(AccessLogShard, kindDoorSMTRoot, normDoorSpace(space)+":"+normDoorVault(vault, space), &raw) {
 		return ""
 	}
 	return strings.ToLower(strings.TrimSpace(raw))
@@ -212,8 +215,8 @@ func (s *Service) ensureDefaultDoorGovernanceRule(ctx context.Context, shard str
 	if sh == "" {
 		sh = "governance"
 	}
-	kvKey := doorRuleSeededPrefix + sh
-	if seeded, ok, err := s.db.GetKV(kvKey); err == nil && ok && seeded == "1" {
+	var seeded bool
+	if s.latestKeyedStateFrag(PoliciesShard, kindDoorRuleSeeded, sh, &seeded) && seeded {
 		return nil
 	}
 	// Seed base stratified L0-monotonic rule:
@@ -229,7 +232,7 @@ func (s *Service) ensureDefaultDoorGovernanceRule(ctx context.Context, shard str
 	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "already") {
 		return err
 	}
-	_ = s.db.SetKV(kvKey, "1")
+	_ = s.appendKeyedStateFrag(ctx, PoliciesShard, kindDoorRuleSeeded, sh, true)
 	return nil
 }
 
@@ -250,7 +253,7 @@ func (s *Service) checkDoorProhibitionEntailed(ctx context.Context, shard, calle
 }
 
 func doorActiveGrantKey(space, vault, callerPub, doorIdent string) string {
-	return fmt.Sprintf("%s%s:%s:%s:%s", doorActiveGrantPrefix, normDoorSpace(space), normDoorVault(vault, space), strings.ToLower(callerPub), doorIdent)
+	return fmt.Sprintf("%s:%s:%s:%s", normDoorSpace(space), normDoorVault(vault, space), strings.ToLower(callerPub), doorIdent)
 }
 
 type doorGrantConsumeQuery struct {
@@ -269,7 +272,7 @@ func (s *Service) consumeApprovedDoorGrant(q doorGrantConsumeQuery) (*doorApprov
 
 	key := doorActiveGrantKey(q.space, q.vault, q.callerPub, q.doorIdent)
 	var gr doorApprovedGrant
-	if ok, err := s.db.GetJSON(key, &gr); err != nil || !ok {
+	if !s.latestKeyedStateFrag(AccessLogShard, kindDoorActiveGrant, key, &gr) {
 		return nil, false
 	}
 	if gr.Consumed || q.nowUnix > gr.ExpiresAt {
@@ -282,7 +285,9 @@ func (s *Service) consumeApprovedDoorGrant(q doorGrantConsumeQuery) (*doorApprov
 		return nil, false
 	}
 	gr.Consumed = true
-	_ = s.db.SetJSON(key, gr)
+	if err := s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindDoorActiveGrant, key, gr); err != nil {
+		return nil, false
+	}
 	return &gr, true
 }
 
@@ -318,11 +323,14 @@ func (s *Service) verifyAndBurnOwnerOTPTicket(pinnedOwnerPubHex, space, vault, d
 	doorGrantMu.Lock()
 	defer doorGrantMu.Unlock()
 	sum := sha256.Sum256([]byte(ticket))
-	burnKey := doorConsumedOTPPrefix + hex.EncodeToString(sum[:])
-	if used, ok, _ := s.db.GetKV(burnKey); ok && used != "" {
+	burnKey := hex.EncodeToString(sum[:])
+	var usedAt int64
+	if s.latestKeyedStateFrag(RevocationsShard, kindDoorConsumedOTP, burnKey, &usedAt) && usedAt > 0 {
 		return false // Replay blocked!
 	}
-	_ = s.db.SetKV(burnKey, strconv.FormatInt(nowUnix, 10))
+	if err := s.appendKeyedStateFrag(context.Background(), RevocationsShard, kindDoorConsumedOTP, burnKey, nowUnix); err != nil {
+		return false
+	}
 	return true
 }
 
@@ -372,7 +380,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_DOOR_FORBIDDEN_L0",
 			"mangle-rulebook",
-			"Blocked by L0 Rulebook Prohibition",
+			"Blocked by L0 Rule Prohibition",
 			fmt.Sprintf("Stopped automatically by formal prohibition %s — no human approval prompt was shown.", matchedAtom),
 		)
 		return &DoorAdjudicateResult{
@@ -445,7 +453,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	handoffFreshAndSigned := sigErr == nil && verifiedProg != nil
 	if handoffFreshAndSigned && verifiedProg.HandoffSeq > minSeq {
 		// Monotonic server-side ratchet!
-		_ = s.db.SetKV(doorHandoffMinSeqPrefix+space, strconv.FormatUint(verifiedProg.HandoffSeq, 10))
+		_ = s.appendKeyedStateFrag(ctx, PoliciesShard, kindDoorHandoffMinSeq, space, verifiedProg.HandoffSeq)
 	}
 	doorHandoffSeqMu.Unlock()
 
@@ -588,7 +596,7 @@ func (s *Service) proveAndEmitDoorVerdict(
 		return nil, err
 	}
 	if adjRes.Verdict != core.VerdictProven {
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rulebook", fmt.Sprintf("Rules (:18420) verdict: %s", adjRes.Verdict))
+		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rules", fmt.Sprintf("Rules (:18420) verdict: %s", adjRes.Verdict))
 		return &DoorAdjudicateResult{
 			Verdict:      string(adjRes.Verdict),
 			Code:         "ERR_DOOR_NOT_PROVEN",
@@ -640,7 +648,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_DOOR_FORBIDDEN_L0",
 			"mangle-rulebook",
-			"Blocked by Rulebook on Re-Check",
+			"Blocked by Rules on Re-Check",
 			fmt.Sprintf("Prohibition %s became active before approval completed.", matchedAtom),
 		)
 		fail.EscalationID = rec.ID
@@ -653,7 +661,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 		if dErr != nil {
 			errStr = dErr.Error()
 		}
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rulebook on Re-Check", errStr)
+		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rules on Re-Check", errStr)
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", errStr, &fail, nil, nil)
 	}
@@ -671,7 +679,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 		ExpiresAt:         time.Now().Unix() + defaultDoorGrantTTLSec,
 		Consumed:          false,
 	}
-	_ = s.db.SetJSON(doorActiveGrantKey(payload.Space, payload.Vault, payload.CallerPubHex, payload.DoorIdent), grant)
+	_ = s.appendKeyedStateFrag(ctx, AccessLogShard, kindDoorActiveGrant, doorActiveGrantKey(payload.Space, payload.Vault, payload.CallerPubHex, payload.DoorIdent), grant)
 	doorGrantMu.Unlock()
 
 	return finalize("approved_executed", doorRes.ReceiptToken, "", nil, nil, nil)

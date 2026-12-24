@@ -11,7 +11,7 @@ import (
 )
 
 // PackParamSpec defines one simple user-facing knob (e.g. spending cap, currency, or agent name)
-// on a verified default rulebook pack.
+// on a verified default rule pack.
 type PackParamSpec struct {
 	Key         string   `json:"key"`
 	Label       string   `json:"label"`
@@ -32,7 +32,7 @@ type PackSelfTestCase struct {
 	ExpectedVerdict      core.AdjudicationVerdict `json:"expectedVerdict"` // "PROVEN" | "DENIED" | "UNPROVABLE"
 }
 
-// RenderedPackPlan is the deterministic, validated rulebook configuration ready to install into a shard.
+// RenderedPackPlan is the deterministic, validated rule pack configuration ready to install into a shard.
 type RenderedPackPlan struct {
 	Pack            PackSpec                 `json:"pack"`
 	ResolvedParams  map[string]string        `json:"resolvedParams"`
@@ -195,7 +195,7 @@ func resolveAndValidateParams(specs []PackParamSpec, raw map[string]string) (map
 	return resolved, nil
 }
 
-// RenderParameterizedPack compiles one of the 5 canonical default Rulebook packs with user-supplied
+// RenderParameterizedPack compiles one of the 5 canonical default rule packs with user-supplied
 // parameters, built-in golden self-tests, and deterministic 1:1 plain-language rule explanations.
 func RenderParameterizedPack(packID string, params map[string]string, lang string) (*RenderedPackPlan, error) {
 	pack, err := GetPack(packID)

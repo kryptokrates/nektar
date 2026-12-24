@@ -1,12 +1,12 @@
 ---
 name: nektar
 description: >
-  Shared local Agent Memory, hard Rules, zero-token verification-before-completion gates, and
+  Shared local Agent Memory, Rules, zero-token verification-before-completion gates, and
   offline self-verifying .proof.html Proof Cards across Hermes, OpenClaw, Claude Code, Codex, Cursor,
   Windsurf, and parallel Git worktrees. Layers cleanly underneath workflow skills like obra/superpowers and gstack.
 ---
 
-# Nektar — Memory & Hard Rules
+# Nektar — Memory & Rules
 
 Every important piece of agent work becomes a reusable, drift-checked memory across **Hermes, OpenClaw, Claude Code, Cursor, Codex**, and parallel Git worktrees — protected by deterministic Rules outside the model (`Public`, `Working Memory`, and `Locked Vault` Access Zones).
 

@@ -11,7 +11,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 	}
 	spaceProp := map[string]any{
 		"type":        "string",
-		"description": "Space name (holds the Law Book rules; default: default)",
+		"description": "Space name (holds the Rules; default: default)",
 	}
 	switch toolName {
 	case "rules":
@@ -61,7 +61,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"queryAtom":            map[string]any{"type": "string", "description": "Ground Mangle query atom (omit when batching via queries[])"},
 				"prohibitionQueryAtom": map[string]any{"type": "string", "description": "Optional Public-zone ban atom returning DENIED when triggered"},
 				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Temporary input_*/req_*/case_* facts evaluated without persisting"},
-				"queries":              map[string]any{"type": "array", "items": queryItemSchema, "description": "Batch 1..32 checks against one Law Book snapshot"},
+				"queries":              map[string]any{"type": "array", "items": queryItemSchema, "description": "Batch 1..32 checks against one Rules snapshot"},
 				"maxZone":              zoneProp,
 				"atAnchor":             map[string]any{"type": "integer", "description": "Optional historical batch number for replay"},
 				"keyRing":              map[string]any{"type": "object", "description": "Optional scoped Handoff Key JSON"},
@@ -76,7 +76,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"tokens":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 receipt tokens in 1 call"},
 				"markdown":  map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},
 				"bundle":    map[string]any{"type": "object", "description": "Standalone .receipt.json AuditBundle JSON"},
-				"zipBase64": map[string]any{"type": "string", "description": "Base64-encoded signed .zip Law Book snapshot"},
+				"zipBase64": map[string]any{"type": "string", "description": "Base64-encoded signed .zip Rules snapshot"},
 				"queryAtom": map[string]any{"type": "string", "description": "Optional query atom for independent offline .zip replay"},
 			},
 		}

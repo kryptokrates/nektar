@@ -426,7 +426,7 @@ func (w *SyncWorker) ensureGroupForPairLocked(pubHex, label string, hubURLs []st
 	return nil
 }
 
-// Pair initializes (or reuses) the local personal sync group, pushes existing Law Books,
+// Pair initializes (or reuses) the local personal sync group, pushes existing Rules,
 // starts live SSE sync, and returns a 10-minute `nektarsync1.*` pairing token for a second laptop.
 func (w *SyncWorker) Pair(ctx context.Context, label string, hubURLs []string, transport string, ttl time.Duration) (string, bstack.SyncPairingPayload, error) {
 	if w == nil || w.svc == nil || w.svc.Chain() == nil {
@@ -456,13 +456,13 @@ func (w *SyncWorker) Pair(ctx context.Context, label string, hubURLs []string, t
 	}
 
 	w.ensureLoopsRunning()
-	// Immediately seed all existing local Law Books onto the Hub so Laptop #2 pulls them instantly upon join!
+	// Immediately seed all existing local Rules onto the Hub so Laptop #2 pulls them instantly upon join!
 	_, _ = w.SyncNow(ctx)
 	return tok, payload, nil
 }
 
 // Join pairs this laptop to an existing personal sync group using a `nektarsync1.*` token,
-// immediately pulls all synced Law Books & policies, announces this device, and starts live SSE sync.
+// immediately pulls all synced Rules & policies, announces this device, and starts live SSE sync.
 func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowResult, error) {
 	if w == nil || w.svc == nil || w.svc.Chain() == nil {
 		return nil, errors.New("sync: service unavailable")
@@ -502,7 +502,7 @@ func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowRes
 		w.ensureLoopsRunning()
 		return &SyncNowResult{}, nil
 	}
-	// Pull all existing Law Books from the Hub FIRST, then announce device_hello so Peer #1 adds us to its roster.
+	// Pull all existing Rules from the Hub FIRST, then announce device_hello so Peer #1 adds us to its roster.
 	res, syncErr := w.SyncNow(ctx)
 	_ = w.pushDeviceHello(ctx)
 	w.ensureLoopsRunning()

@@ -32,7 +32,7 @@ type GateDecisionEntry struct {
 	Agent     string `json:"agent"`
 	Decision  string `json:"decision"`            // ALLOWED | BLOCKED
 	Category  string `json:"category"`            // lawbook_denied, self_protection_fence, ...
-	RuleSpace string `json:"ruleSpace,omitempty"` // Law Book Space slug if matched
+	RuleSpace string `json:"ruleSpace,omitempty"` // Rules Space slug if matched
 	ToolClass string `json:"toolClass,omitempty"` // allowlisted tool class if matched
 	Why       string `json:"why"`                 // safe plain-English reason (zero raw args/paths)
 	Receipt   string `json:"receipt,omitempty"`   // literal nektarr1.* token if returned
@@ -47,7 +47,7 @@ type GateTriggerFile struct {
 }
 
 var (
-	gateSpaceQuotedRe = regexp.MustCompile(`(?i)law book "([a-z0-9][a-z0-9_-]{0,39})"`)
+	gateSpaceQuotedRe = regexp.MustCompile(`(?i)(?:law book|rules) "([a-z0-9][a-z0-9_-]{0,39})"`)
 	gateSpaceParenRe  = regexp.MustCompile(`\(([a-z0-9][a-z0-9_-]{0,39})\)\s*$`)
 	gateSpaceOnRe     = regexp.MustCompile(`\bon ([a-z0-9][a-z0-9_-]{0,39})\)`)
 	gateToolClassRe   = regexp.MustCompile(`\bfor (shell|file_read|file_write|file_delete|file_edit|network|browser|mcp|git|bash|terminal)\(`)
@@ -88,7 +88,7 @@ func ClassifyGateTriggerCategory(allow bool, reason string) string {
 		return "tdd_gate"
 	case strings.Contains(low, "require-verify"):
 		return "require_verify_gate"
-	case strings.Contains(low, "denied by law book") || strings.Contains(low, "forbid"):
+	case strings.Contains(low, "denied by rules") || strings.Contains(low, "denied by law book") || strings.Contains(low, "forbid"):
 		return "lawbook_denied"
 	case strings.Contains(low, "unprovable"):
 		if allow {

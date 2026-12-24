@@ -167,7 +167,7 @@ func run(ctx context.Context) error {
 		fmt.Printf("  %-80s -> %-10s (offline verify=OK)\n", tc.Label, res.Verdict)
 	}
 
-	// 3. Export signed Law Book .zip snapshot and verify it 100% offline.
+	// 3. Export signed Rules .zip snapshot and verify it 100% offline.
 	zipBytes, _, err := svc.ExportLawBookZip(ctx, poolShard, nil)
 	if err != nil {
 		return fmt.Errorf("export lawbook zip: %w", err)
@@ -178,9 +178,9 @@ func run(ctx context.Context) error {
 		if zvr != nil {
 			reason = zvr.Reason
 		}
-		return fmt.Errorf("offline Law Book .zip verify failed (err=%w reason=%s)", err, reason)
+		return fmt.Errorf("offline Rules .zip verify failed (err=%w reason=%s)", err, reason)
 	}
-	fmt.Printf("\nSigned Law Book .zip exported (%d bytes) & verified 100%% offline (OK=%v)\n", len(zipBytes), zvr.OK)
+	fmt.Printf("\nSigned Rules .zip exported (%d bytes) & verified 100%% offline (OK=%v)\n", len(zipBytes), zvr.OK)
 	return nil
 }
 

@@ -381,7 +381,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		}
 		if gr, approved := s.consumeApprovedGateEscalation(gateGrantLookup{shard: shard, actorPub: actorPub, normQuery: normQuery, polRoot: polRoot, rulesRoot: evalRes.RulesDAG.RootHex(), revSMTRoot: effSMTRoot, nowUnix: p.nowUnix}); approved {
 			// Option A (arXiv:2506.13246v1 §18 honesty): keep formal verdict UNPROVABLE because no
-			// Law Book Mangle derivation exists; mark explicitly as a single-use operator attestation.
+			// Rules Mangle derivation exists; mark explicitly as a single-use operator attestation.
 			operatorApprovedOnce = true
 			ilangEscID = gr.EscalationID
 			if in.ContextAttrs == nil {
@@ -449,7 +449,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	res.EscalationID = ilangEscID
 	if operatorApprovedOnce {
 		res.AttestationOnly = true
-		res.HonestyNote = fmt.Sprintf("Single-use operator Allow Once override (%s) — action permitted once outside Law Book derivation. %s", ilangEscID, verifycore.UnprovableAttestationHonestyNote)
+		res.HonestyNote = fmt.Sprintf("Single-use operator Allow Once override (%s) — action permitted once outside Rules derivation. %s", ilangEscID, verifycore.UnprovableAttestationHonestyNote)
 	}
 	res.Failure = ilangFailure
 	return res, nil

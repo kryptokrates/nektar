@@ -59,14 +59,14 @@ func cmdVerify(args []string) error {
 	renewArchive := fs.String("renew", "", "Wrap an existing verified .zip archive in a fresh RFC-4998-style signed evidence renewal envelope")
 	outPathFlag := fs.String("out", "", "Output path for -renew")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
-	queryAtom := fs.String("query", "", "Optional query atom for offline signed .zip Law Book replay")
-	expectedPub := fs.String("issuer-pub", "", "Optional pinned 66-hex issuer pubkey for .zip Law Book or nektarp1.* token")
+	queryAtom := fs.String("query", "", "Optional query atom for offline signed .zip Rules replay")
+	expectedPub := fs.String("issuer-pub", "", "Optional pinned 66-hex issuer pubkey for .zip Rules archive or nektarp1.* token")
 	netName := fs.String("network", "", "Network for SPV verification (testnet|main|memory)")
 	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
 	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
 	checkRetracted := fs.Bool("check-retracted", false, "Query on-chain witness UTXO spend status; refuse retracted artifacts with REFUSED-RETRACTED")
 	dataDir := fs.String("data-dir", "", "Data directory override")
-	workspaceMode := fs.Bool("workspace", false, "Run the 4-pillar Workspace Memory & Safety Shield audit for the current directory")
+	workspaceMode := fs.Bool("workspace", false, "Run the 4-pillar Workspace Memory & Rules audit for the current directory")
 	cwdFlag := fs.String("cwd", "", "Workspace directory override for bare `nektar verify` / -workspace")
 	strictMode := fs.Bool("strict", false, "Exit non-zero on code-drifted or stale workspace memories")
 	shareLink := fs.Bool("share-link", false, "Print a compact offline #bundle= / #archive= proof fragment for a verified .receipt.json or .zip file")
@@ -152,7 +152,7 @@ func cmdVerify(args []string) error {
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
 	}
-	// Signed Law Book .zip archive (nektar-lawbook-archive/v2).
+	// Signed Rules .zip archive (nektar-lawbook-archive/v2).
 	if isLawBookZipOnDisk(target) {
 		return verifyLawBookZipFileCLI(target, *queryAtom, *expectedPub)
 	}
@@ -179,7 +179,7 @@ func cmdVerify(args []string) error {
 	if *workspaceMode || (target == "" && strings.TrimSpace(os.Getenv("NEKTAR_MEMORY")) == "") {
 		return verifyWorkspaceAndSafetyCLI(*cwdFlag, *netName, *strictMode, *asJSON)
 	}
-	// Local Law Book shard chain & Merkle Automaton verification.
+	// Local Rules shard chain & Merkle Automaton verification.
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	shardName := firstNonEmptyCLI(target, os.Getenv("NEKTAR_MEMORY"), "default")
 	if info, ok := detectDaemon(*dataDir, *netName); ok {

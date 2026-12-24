@@ -231,7 +231,7 @@ func (s *Service) ListRuleDrafts(statusFilter string) []RuleDraft {
 }
 
 // CommitOwnerILangRule deterministically compiles owner-confirmed iLang source and commits
-// its PolicyDAG and/or Law Book clauses without overwriting existing armed PolicyDAG rules.
+// its PolicyDAG and/or Rules clauses without overwriting existing armed PolicyDAG rules.
 func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleInput) (*RuleDraftDecisionResult, error) {
 	if s == nil {
 		return nil, errors.New("judge: service unavailable")

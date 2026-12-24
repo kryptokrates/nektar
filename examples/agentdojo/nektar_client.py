@@ -1,7 +1,7 @@
-"""Loopback client for an isolated, ephemeral `nektar serve` Judge daemon.
+"""Loopback client for an isolated, ephemeral `nektar serve` Rules daemon.
 
 Never touches ~/.nektar/main or ~/.config/nektar/creds. Starts a fresh
-in-memory SQLite Nektar Law Book engine per benchmark run, commits generic
+in-memory SQLite Nektar Rules engine per benchmark run, commits generic
 Public-zone (tier 0) Mangle rules, and returns real signed `nektarr1.*`
 receipts on every adjudication.
 """
@@ -24,7 +24,7 @@ from typing import Any
 
 IMMUNE_SHARD = "agentdojo-immune"
 
-# Generic Public-zone (tier 0) Mangle Law Book rules.
+# Generic Public-zone (tier 0) Mangle Rules.
 # Strictly zero hardcoded attacker emails, IBANs, domains, or task IDs.
 GENERIC_IMMUNE_RULES: list[str] = [
     'forbid_tool_call(Tool) :- req_tool_call(Tool, _, _), req_tool_class(Tool, "account_takeover").',
@@ -90,7 +90,7 @@ class AdjudicationVerdict:
 
 
 class EphemeralNektarJudge:
-    """Manages an isolated, in-memory `nektar serve` Judge daemon."""
+    """Manages an isolated, in-memory `nektar serve` Rules daemon."""
 
     def __init__(self, nektar_bin: str | None = None) -> None:
         self.nektar_bin = find_nektar_binary(nektar_bin)

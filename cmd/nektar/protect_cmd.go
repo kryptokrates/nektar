@@ -181,7 +181,6 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 			Shard:      shard,
 			Tier:       25,
 			Domain:     "general",
-			Path:       "facts/local_gate_safe.mg",
 			Atoms:      safeAtoms,
 			Annotation: "Baseline safe developer commands for local PreToolUse verification",
 		})
@@ -217,7 +216,6 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 			Shard:      shard,
 			Tier:       25,
 			Domain:     "general",
-			Path:       "facts/local_gate_safe.mg",
 			Atoms:      safeAtoms,
 			Annotation: "Baseline safe developer commands for local PreToolUse verification",
 		}, nil)
@@ -226,7 +224,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 			*lattice.KeyRing
 		}
 		err = callLiveAPIInto(ctx, info, http.MethodPost, "/v1/clearances", map[string]any{
-			"label":           "Local Safety Shield",
+			"label":           "Local Rules",
 			"principalPubHex": agentPub,
 			"grants": []lattice.KeyRingGrantRequest{{
 				Shard:          shard,
@@ -324,7 +322,7 @@ func syncCompanionHermesCredential(
 			*lattice.KeyRing
 		}
 		if callLiveAPIInto(ctx, info, http.MethodPost, "/v1/clearances", map[string]any{
-			"label":           "Hermes Safety Shield",
+			"label":           "Hermes Rules",
 			"principalPubHex": hermesPub,
 			"grants":          grants,
 		}, &krResp) == nil {
@@ -350,44 +348,44 @@ func syncCompanionHermesCredential(
 	}
 }
 
-// cmdProtect is the 1-command zero-Datalog Safety Shield: compiles a verified safety pack,
+// cmdProtect is the 1-command zero-Datalog Rules setup: compiles a verified rule pack,
 // runs golden PROVEN/DENIED self-tests, mints a local 0600 credential, and wires PreToolUse hooks.
 func cmdProtect(args []string) error {
 	fs := flag.NewFlagSet("protect", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: nektar protect [flags] [claude|cursor|codex|hermes|gemini]
 
-Arm hard local pre-tool safety rules outside the AI (zero Datalog required):
-  nektar protect                      Arm Core Safety Shield (blocks rm -rf, force-push, .env & SSH leaks)
+Arm local pre-tool Rules outside the AI (zero Datalog required):
+  nektar protect                      Arm Core Rules (blocks rm -rf, force-push, .env & SSH leaks)
   nektar protect --autopilot          Arm Overnight Cron & Subagent Guard (blocks sudo, curl|sh, config edits)
-  nektar protect --web-shield         Arm Browser & Chat Prompt-Injection Shield
+  nektar protect --web-shield         Arm Browser & Chat Prompt-Injection Guard
   nektar protect --spend-limit 50eur  Arm Spend Guard with automatic cap (sats, eur, usd, chf)
   nektar protect --require-verify     Block Stop completion until code edits pass a post-edit test/build
   nektar protect --tdd                Require touching/running a test before editing production source files
   nektar protect --freeze internal/   Lock file edits to specific directory/file/glob scopes (--unfreeze to clear)
-  nektar protect --test "rm -rf /"    Dry-run a command against your live Safety Shield + receipt
-  nektar protect --off                Disarm IDE pre-tool safety hooks (keeps memory hooks intact)
+  nektar protect --test "rm -rf /"    Dry-run a command against your live Rules + receipt
+  nektar protect --off                Disarm IDE pre-tool Rules hooks (keeps memory hooks intact)
 
 Flags:
 `)
 		fs.PrintDefaults()
 	}
 
-	packFlag := fs.String("pack", "", "Safety pack: soul_baseline | overnight_autopilot | web_chat_shield | wallet_spend_guard | community_md_pool")
+	packFlag := fs.String("pack", "", "Rule pack: soul_baseline | overnight_autopilot | web_chat_shield | wallet_spend_guard | community_md_pool")
 	autopilot := fs.Bool("autopilot", false, "Shortcut for -pack overnight_autopilot")
 	webShield := fs.Bool("web-shield", false, "Shortcut for -pack web_chat_shield")
 	spendLimit := fs.String("spend-limit", "", "Arm wallet_spend_guard with automatic cap (e.g. 50eur, 5000sats, 25usd)")
 	requireVerify := fs.Bool("require-verify", false, "Enforce verification-before-completion on Stop (zero per-turn prompt token cost)")
 	tddMode := fs.Bool("tdd", false, "Enforce smart TDD on PreToolUse (require test first before editing production code; docs/configs bypass)")
 	freezeSpec := fs.String("freeze", "", "Comma-separated relative directory/file/glob scopes allowed for file edits (blocks wandering edits outside scope)")
-	unfreeze := fs.Bool("unfreeze", false, "Clear active --freeze edit-scope lock without disarming Safety Shield")
-	shard := bindLedgerFlag(fs, "Target Rulebook shard")
+	unfreeze := fs.Bool("unfreeze", false, "Clear active --freeze edit-scope lock without disarming Rules")
+	shard := bindLedgerFlag(fs, "Target Rules shard")
 	strict := fs.Bool("strict", false, "Strict whitelist mode (block UNPROVABLE as well as DENIED)")
-	off := fs.Bool("off", false, "Disarm IDE pre-tool safety hooks without touching memory hooks")
-	statusOnly := fs.Bool("status", false, "Show current Safety Shield status")
-	testTarget := fs.String("test", "", "Test a shell command against the live Safety Shield and print its signed receipt")
-	fromFrag := fs.String("from-fragment", "", "Promote Memory Fragment <space>#<seq> directly into an enforced Active Law gate")
-	fragTpl := fs.String("template", "auto", "Active Law template for --from-fragment (auto|forbid_cmd|forbid_write|mangle)")
+	off := fs.Bool("off", false, "Disarm IDE pre-tool Rules hooks without touching memory hooks")
+	statusOnly := fs.Bool("status", false, "Show current Rules status")
+	testTarget := fs.String("test", "", "Test a shell command against the live Rules and print its signed receipt")
+	fromFrag := fs.String("from-fragment", "", "Promote Memory Fragment <space>#<seq> directly into an enforced Rule")
+	fragTpl := fs.String("template", "auto", "Rule template for --from-fragment (auto|forbid_cmd|forbid_write|mangle)")
 	fragPat := fs.String("target", "", "Optional target pattern or clause for --from-fragment")
 	noHooks := fs.Bool("no-hooks", false, "Compile pack and mint credential without modifying IDE hook configs")
 	noDaemon := fs.Bool("no-daemon", false, "Apply rules directly without starting background daemon")
@@ -410,7 +408,7 @@ Flags:
 	if *off {
 		_, credPath := resolveLocalGateIdentityAndCredPaths()
 		removed := syncGateHooksAcrossClients(home, "guardrail", shardVal, credPath, pos, true)
-		_ = saveLocalDisciplineConfig(home, localDisciplineConfig{})
+		_ = saveDisciplineConfig(*dataDir, localDisciplineConfig{})
 		if *asJSON {
 			return printJSON(map[string]any{"ok": true, "armed": false, "clients": removed})
 		}
@@ -419,16 +417,16 @@ Flags:
 	}
 
 	if *unfreeze {
-		disc := loadLocalDisciplineConfig(home)
+		disc := loadDisciplineConfig(*dataDir)
 		disc.FreezePaths = nil
 		disc.UpdatedAt = time.Now().Unix()
-		if dErr := saveLocalDisciplineConfig(home, disc); dErr != nil {
+		if dErr := saveDisciplineConfig(*dataDir, disc); dErr != nil {
 			return dErr
 		}
 		if *asJSON {
 			return printJSON(map[string]any{"ok": true, "freezePaths": []string{}})
 		}
-		fmt.Println("✓ Cleared edit-scope freeze (Safety Shield remains active).")
+		fmt.Println("✓ Cleared edit-scope freeze (Rules remain active).")
 		return nil
 	}
 
@@ -436,7 +434,7 @@ Flags:
 		armed := detectArmedGateClients(home)
 		_, credPath := resolveLocalGateIdentityAndCredPaths()
 		_, credErr := os.Stat(credPath)
-		disc := loadLocalDisciplineConfig(home)
+		disc := loadDisciplineConfig(*dataDir)
 		payload := map[string]any{
 			"ok":              true,
 			"armed":           len(armed) > 0,
@@ -451,9 +449,9 @@ Flags:
 			return printJSON(payload)
 		}
 		if len(armed) > 0 {
-			fmt.Printf("✓ Safety Shield ARMED (%s)\n", strings.Join(armed, ", "))
+			fmt.Printf("✓ Rules ARMED (%s)\n", strings.Join(armed, ", "))
 		} else {
-			fmt.Println("• Safety Shield UNARMED — run `nektar protect` to arm baseline pre-tool protection.")
+			fmt.Println("• Rules UNARMED — run `nektar protect` to arm baseline pre-tool protection.")
 		}
 		if disc.RequireVerify || disc.TDD || len(disc.FreezePaths) > 0 {
 			fmt.Printf("  Discipline : require-verify=%v · tdd=%v · freeze=%v\n", disc.RequireVerify, disc.TDD, disc.FreezePaths)
@@ -479,7 +477,7 @@ Flags:
 		if *asJSON {
 			return printJSON(out)
 		}
-		fmt.Printf("✓ Armed Active Law gate from fragment %s (%v -> %v)\n", strings.TrimSpace(*fromFrag), out["templateKind"], out["targetPattern"])
+		fmt.Printf("✓ Armed Rule from fragment %s (%v -> %v)\n", strings.TrimSpace(*fromFrag), out["templateKind"], out["targetPattern"])
 		return nil
 	}
 
@@ -526,7 +524,7 @@ Flags:
 	if err != nil {
 		return err
 	}
-	disc := loadLocalDisciplineConfig(home)
+	disc := loadDisciplineConfig(*dataDir)
 	parsedFreeze := parseLocalFreezePaths(*freezeSpec)
 	if *requireVerify || *tddMode || len(parsedFreeze) > 0 {
 		if *requireVerify {
@@ -539,7 +537,7 @@ Flags:
 			disc.FreezePaths = parsedFreeze
 		}
 		disc.UpdatedAt = time.Now().Unix()
-		if dErr := saveLocalDisciplineConfig(home, disc); dErr != nil {
+		if dErr := saveDisciplineConfig(*dataDir, disc); dErr != nil {
 			return dErr
 		}
 	}
@@ -550,7 +548,7 @@ Flags:
 		return printJSON(sum)
 	}
 
-	fmt.Printf("✓ Safety Shield armed — %s (%s mode · shard %q)\n", sum.PackLabel, sum.Mode, sum.Shard)
+	fmt.Printf("✓ Rules armed — %s (%s mode · shard %q)\n", sum.PackLabel, sum.Mode, sum.Shard)
 	if disc.RequireVerify || disc.TDD || len(disc.FreezePaths) > 0 {
 		fmt.Printf("  Discipline : verify-before-stop=%v · smart-tdd=%v · freeze=%v\n", disc.RequireVerify, disc.TDD, disc.FreezePaths)
 	}
@@ -595,7 +593,7 @@ func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag str
 			DataDir: dataDir,
 			NoHooks: true,
 		}); pErr != nil {
-			return fmt.Errorf("auto-initialize Safety Shield for --test: %w", pErr)
+			return fmt.Errorf("auto-initialize Rules for --test: %w", pErr)
 		}
 	}
 	mode := "guardrail"
@@ -663,12 +661,7 @@ func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag str
 	return nil
 }
 
-type localDisciplineConfig struct {
-	RequireVerify bool     `json:"requireVerify"`
-	TDD           bool     `json:"tdd"`
-	FreezePaths   []string `json:"freezePaths,omitempty"`
-	UpdatedAt     int64    `json:"updatedAt,omitempty"`
-}
+type localDisciplineConfig = judge.DisciplineConfig
 
 func parseLocalFreezePaths(raw string) []string {
 	var out []string
@@ -692,28 +685,38 @@ func parseLocalFreezePaths(raw string) []string {
 	return out
 }
 
-func localDisciplineConfigPath(home string) string {
-	h := resolveProtectHome(home)
-	if h == "" {
-		return ""
+func loadDisciplineConfig(dataDir string) localDisciplineConfig {
+	var resp struct {
+		OK         bool                  `json:"ok"`
+		Discipline localDisciplineConfig `json:"discipline"`
 	}
-	return filepath.Join(h, ".nektar", "discipline.json")
+	if u, tok := hostGWEndpoint(); cli.FetchDaemonDiscipline(u, tok, &resp) && resp.OK {
+		return resp.Discipline
+	}
+	if strings.TrimSpace(dataDir) == "" {
+		return localDisciplineConfig{}
+	}
+	rt, err := openRuntime(context.Background(), resolveEffectiveNetworkForDir("", dataDir), dataDir, "")
+	if err != nil {
+		return localDisciplineConfig{}
+	}
+	defer rt.closeFn()
+	return rt.mem.LoadDisciplineConfig()
 }
-
-func loadLocalDisciplineConfig(home string) localDisciplineConfig {
-	var cfg localDisciplineConfig
-	p := localDisciplineConfigPath(home)
-	if p == "" {
-		return cfg
+func saveDisciplineConfig(dataDir string, cfg localDisciplineConfig) error {
+	if u, tok := hostGWEndpoint(); cli.PostDaemonDiscipline(u, tok, cfg) {
+		return nil
 	}
-	if raw, err := os.ReadFile(filepath.Clean(p)); err == nil { //nolint:gosec // standard ~/.nektar/discipline.json path
-		_ = json.Unmarshal(raw, &cfg)
+	if strings.TrimSpace(dataDir) == "" {
+		return errors.New("live daemon not running — start with `nektar up` to commit discipline fragment")
 	}
-	return cfg
-}
-
-func saveLocalDisciplineConfig(home string, cfg localDisciplineConfig) error {
-	return cli.SaveAtomicJSON(localDisciplineConfigPath(home), "discipline-*.tmp", cfg)
+	rt, err := openRuntime(context.Background(), resolveEffectiveNetworkForDir("", dataDir), dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	_, err = rt.mem.SaveDisciplineConfig(context.Background(), judge.DisciplineConfig{RequireVerify: cfg.RequireVerify, TDD: cfg.TDD, FreezePaths: cfg.FreezePaths})
+	return err
 }
 
 func appendPrevHermesShard(shards []string, hermesCredPath string) []string {

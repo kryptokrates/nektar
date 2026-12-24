@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	gateStrictGrantPrefix = "gate_strict_grant:v1:"
-	defaultGateGrantTTL   = 10 * 60 // 10 minutes single-use Allow Once window
+	kindGateActiveGrant = "gate-active-grant"
+	defaultGateGrantTTL = 10 * 60 // 10 minutes single-use Allow Once window
 )
 
 var gateGrantMu sync.Mutex
@@ -55,7 +55,7 @@ type gateApprovedGrant struct {
 	Consumed          bool   `json:"consumed"`
 }
 
-// GlassWallAllowRuleView represents an owner-committed allow_tool rule in the Law Book.
+// GlassWallAllowRuleView represents an owner-committed allow_tool rule in Rules.
 type GlassWallAllowRuleView struct {
 	RuleID    string `json:"ruleId"`
 	Agent     string `json:"agent"`
@@ -68,7 +68,7 @@ type GlassWallAllowRuleView struct {
 
 func gateGrantKey(shard, actorPub, normQuery string) string {
 	h := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(shard)) + "\x00" + strings.ToLower(strings.TrimSpace(actorPub)) + "\x00" + strings.TrimSpace(normQuery)))
-	return gateStrictGrantPrefix + hex.EncodeToString(h[:16])
+	return hex.EncodeToString(h[:16])
 }
 
 func truncateGateDisplay(s string, maxLen int) string {
@@ -80,7 +80,7 @@ func truncateGateDisplay(s string, maxLen int) string {
 }
 
 // HoldGateStrictEscalation records a secret-free pending `gate_strict` escalation in brc181_escalations
-// so the owner can approve Allow Once, Allow Always (Law Book commit), or Deny in Needs You / CLI.
+// so the owner can approve Allow Once, Allow Always (Rules commit), or Deny in Needs You / CLI.
 func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEscalationPayload) (*store.BRC181EscalationRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("judge: database unavailable")
@@ -201,14 +201,16 @@ func (s *Service) consumeApprovedGateEscalation(in gateGrantLookup) (*gateApprov
 
 	key := gateGrantKey(in.shard, in.actorPub, in.normQuery)
 	var gr gateApprovedGrant
-	if ok, err := s.db.GetJSON(key, &gr); err != nil || !ok || gr.Consumed || in.nowUnix > gr.ExpiresAt {
+	if !s.latestKeyedStateFrag(AccessLogShard, kindGateActiveGrant, key, &gr) || gr.Consumed || in.nowUnix > gr.ExpiresAt {
 		return nil, false
 	}
 	if !rootsMatchGrant(gr.PolicyRoot, gr.RulesRoot, gr.RevocationSMTRoot, in.polRoot, in.rulesRoot, in.revSMTRoot) {
 		return nil, false
 	}
 	gr.Consumed = true
-	_ = s.db.SetJSON(key, gr)
+	if err := s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindGateActiveGrant, key, gr); err != nil {
+		return nil, false
+	}
 	return &gr, true
 }
 
@@ -250,7 +252,7 @@ func (s *Service) reenterGateStrictEscalation(
 		skipILangEscalationHold: true,
 	})
 	if checkErr != nil || checkRes == nil || checkRes.Verdict == core.VerdictDenied {
-		errStr := "action is DENIED by Law Book or PolicyDAG and cannot be allowed once"
+		errStr := "action is DENIED by Rules or PolicyDAG and cannot be allowed once"
 		if checkErr != nil {
 			errStr = checkErr.Error()
 		}
@@ -259,7 +261,7 @@ func (s *Service) reenterGateStrictEscalation(
 		return finalize("approved_rejected_on_reentry", "", errStr, &fail, nil, nil)
 	}
 	if payload.RulesRoot != "" && checkRes.RulesRoot != "" && !strings.EqualFold(payload.RulesRoot, checkRes.RulesRoot) {
-		fail := core.NewPolicyBlockedFailure("ERR_ESCALATION_RULES_CHANGED", "mangle-lawbook", "Blocked — Law Book Rules Changed While Waiting", "The shard's rules changed while waiting.")
+		fail := core.NewPolicyBlockedFailure("ERR_ESCALATION_RULES_CHANGED", "mangle-lawbook", "Blocked — Rules Changed While Waiting", "The shard's rules changed while waiting.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "RulesRoot drifted while pending", &fail, nil, nil)
 	}
@@ -276,13 +278,13 @@ func (s *Service) reenterGateStrictEscalation(
 		ExpiresAt:         time.Now().Unix() + defaultGateGrantTTL,
 		Consumed:          false,
 	}
-	_ = s.db.SetJSON(gateGrantKey(payload.Shard, payload.ActorPubHex, payload.QueryAtom), grant)
+	_ = s.appendKeyedStateFrag(ctx, AccessLogShard, kindGateActiveGrant, gateGrantKey(payload.Shard, payload.ActorPubHex, payload.QueryAtom), grant)
 	gateGrantMu.Unlock()
 
 	return finalize("approved_executed", rec.ID, "", nil, nil, nil)
 }
 
-// CommitGlassWallAllowRule validates via shellcanon AST rules and commits a Tier-0 Law Book
+// CommitGlassWallAllowRule validates via shellcanon AST rules and commits Tier-0 Rules
 // allow_tool rule + glasswall_allow fact into the target shard (or "safety" for AllProjects).
 func (s *Service) CommitGlassWallAllowRule(ctx context.Context, spec glasswall.AllowRuleSpec) (*glasswall.CompiledAllowRule, error) {
 	compiled, err := glasswall.CompileAllowToolRule(spec)
@@ -309,7 +311,7 @@ func (s *Service) CommitGlassWallAllowRule(ctx context.Context, spec glasswall.A
 }
 
 // RevokeGlassWallAllowRule performs an append-only Tier-0 retraction of ruleID by asserting
-// revoked_glasswall_allow(ruleID). Historical Law Book records are never mutated or deleted.
+// revoked_glasswall_allow(ruleID). Historical Rules records are never mutated or deleted.
 func (s *Service) RevokeGlassWallAllowRule(ctx context.Context, ruleID, space string, allProjects bool) error {
 	revAtom, err := glasswall.CompileRevokeFact(ruleID)
 	if err != nil {
@@ -328,7 +330,7 @@ func (s *Service) RevokeGlassWallAllowRule(ctx context.Context, ruleID, space st
 	return err
 }
 
-// ListGlassWallAllowRules reads Law Book glasswall_allow and revoked_glasswall_allow facts across
+// ListGlassWallAllowRules reads Rules glasswall_allow and revoked_glasswall_allow facts across
 // "safety" and an optional active Space shard.
 func (s *Service) ListGlassWallAllowRules(ctx context.Context, space string) ([]GlassWallAllowRuleView, error) {
 	shards := []string{"safety"}

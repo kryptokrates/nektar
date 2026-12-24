@@ -56,7 +56,7 @@ func TestRuleDraftsQuarantineExplainApproveAndDismiss(t *testing.T) {
 		t.Fatalf("SECURITY REGRESSION: draft mutated PolicyDAG before human confirmation: %v", dag.Rules())
 	}
 
-	// 2. Owner confirms & arms -> commits into PolicyDAG + Law Book cleanly.
+	// 2. Owner confirms & arms -> commits into PolicyDAG + Rules cleanly.
 	dec, err := svc.DecideRuleDraft(ctx, draft.ID, true)
 	if err != nil {
 		t.Fatalf("DecideRuleDraft(approve=true) failed: %v", err)

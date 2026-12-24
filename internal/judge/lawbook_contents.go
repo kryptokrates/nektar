@@ -73,7 +73,7 @@ type LawBookContents struct {
 	SignerHandle string                `json:"signerHandle,omitempty"`
 }
 
-// LawBookImportResult summarizes a verified, fail-closed `.zip` Law Book import.
+// LawBookImportResult summarizes a verified, fail-closed `.zip` Rules import.
 type LawBookImportResult struct {
 	OK             bool   `json:"ok"`
 	Shard          string `json:"shard"`
@@ -109,7 +109,10 @@ type AccessPassRecord struct {
 	KeyRing           *lattice.KeyRing `json:"keyRing,omitempty"` // omitted at rest ("Verification Without Custody")
 }
 
-const accessPassStoreKey = "access_passes:v1"
+const (
+	kindAccessPass        = "access-pass"
+	kindAccessPassRevoked = "access-pass-revoked"
+)
 
 // GetLawBookContents decrypts and lists all facts, typed assertions, rules, schemas, policies,
 // domain edges, and BSV anchors for `shard` using an explicit owner GGM KeyRing.
@@ -287,22 +290,22 @@ func parsePredicateSchemaItem(raw string) (PredicateSchemaItem, bool) {
 	}, true
 }
 
-// ImportLawBookZip verifies a signed `.zip` Law Book fail-closed via `verifycore.VerifyLawBookZip`
+// ImportLawBookZip verifies a signed `.zip` Rules archive fail-closed via `verifycore.VerifyLawBookZip`
 // and commits all verified tier facts, rules, and policy rules into `targetShard`.
 func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipBytes []byte, expectedIssuerPub string) (*LawBookImportResult, error) {
 	if len(zipBytes) == 0 {
-		return nil, errors.New("memory: empty Law Book .zip archive")
+		return nil, errors.New("memory: empty Rules .zip archive")
 	}
 	ver, err := verifycore.VerifyLawBookZip(zipBytes, strings.TrimSpace(expectedIssuerPub))
 	if err != nil {
-		return nil, fmt.Errorf("memory: Law Book .zip verification failed: %w", err)
+		return nil, fmt.Errorf("memory: Rules .zip verification failed: %w", err)
 	}
 	if !ver.OK {
 		reason := ver.Reason
 		if reason == "" {
-			reason = "invalid Law Book signature or manifest"
+			reason = "invalid Rules archive signature or manifest"
 		}
-		return nil, fmt.Errorf("memory: Law Book .zip rejected: %s", reason)
+		return nil, fmt.Errorf("memory: Rules .zip rejected: %s", reason)
 	}
 	sh := strings.TrimSpace(targetShard)
 	if sh == "" {
@@ -331,7 +334,7 @@ func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipB
 			Tier:       tier,
 			Domain:     lattice.DefaultDomain,
 			Atoms:      atoms,
-			Annotation: fmt.Sprintf("Imported from signed Rulebook %s", ver.Manifest.Shard),
+			Annotation: fmt.Sprintf("Imported from signed Rules %s", ver.Manifest.Shard),
 		}); err != nil {
 			return nil, fmt.Errorf("memory: import facts (tier %d): %w", tier, err)
 		}
@@ -384,9 +387,8 @@ func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipB
 	}, nil
 }
 
-// SaveAccessPass persists one issued Access Pass public metadata record in local SQLite KV.
-// Secret GGM KeyRing seeds are stripped before persistence ("Verification Without Custody"):
-// the recipient carries their own portable credential while the issuer retains only public audit state.
+// SaveAccessPass appends one issued Access Pass public metadata fragment to __policies__.
+// Secret GGM KeyRing seeds are stripped before persistence ("Verification Without Custody").
 func (s *Service) SaveAccessPass(rec AccessPassRecord) (*AccessPassRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("memory: database unavailable")
@@ -402,39 +404,52 @@ func (s *Service) SaveAccessPass(rec AccessPassRecord) (*AccessPassRecord, error
 	if rec.IssuedAt == 0 {
 		rec.IssuedAt = time.Now().Unix()
 	}
-	var all []AccessPassRecord
-	_, _ = s.db.GetJSON(accessPassStoreKey, &all)
-	all = append(all, rec)
-	if len(all) > 200 {
-		all = all[len(all)-200:]
-	}
-	if err := s.db.SetJSON(accessPassStoreKey, all); err != nil {
+	if err := s.appendKeyedStateFrag(context.Background(), PoliciesShard, kindAccessPass, rec.ID, rec); err != nil {
 		return nil, err
 	}
 	return &rec, nil
 }
 
+func (s *Service) replayAccessPasses(shard string) []AccessPassRecord {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	revoked := make(map[string]int64)
+	s.replayStateFrags(RevocationsShard, kindAccessPassRevoked, func(key string, payload json.RawMessage) {
+		var ts int64
+		if json.Unmarshal(payload, &ts) == nil {
+			revoked[key] = ts
+		}
+	})
+	sh := strings.TrimSpace(shard)
+	var all []AccessPassRecord
+	s.replayStateFrags(PoliciesShard, kindAccessPass, func(_ string, payload json.RawMessage) {
+		var rec AccessPassRecord
+		if json.Unmarshal(payload, &rec) != nil || (sh != "" && rec.Shard != sh) {
+			return
+		}
+		if ts, isRev := revoked[rec.ID]; isRev {
+			rec.Status, rec.RevokedAt = "revoked", ts
+		}
+		rec.KeyRing = nil
+		all = append(all, rec)
+	})
+	if len(all) > 200 {
+		all = all[len(all)-200:]
+	}
+	return all
+}
+
 // GetAccessPass returns a saved AccessPassRecord by passID (and optional shard).
 func (s *Service) GetAccessPass(shard, passID string) (*AccessPassRecord, bool) {
-	if s == nil || s.db == nil || strings.TrimSpace(passID) == "" {
-		return nil, false
-	}
-	var all []AccessPassRecord
-	if ok, err := s.db.GetJSON(accessPassStoreKey, &all); err != nil || !ok {
-		return nil, false
-	}
-	sh := strings.TrimSpace(shard)
 	pid := strings.TrimSpace(passID)
-	for _, cp := range slices.Backward(all) {
-		if cp.ID != pid {
-			continue
+	if pid == "" {
+		return nil, false
+	}
+	for _, cp := range slices.Backward(s.replayAccessPasses(shard)) {
+		if cp.ID == pid {
+			return &cp, true
 		}
-		if sh != "" && cp.Shard != sh {
-			continue
-		}
-
-		cp.KeyRing = nil
-		return &cp, true
 	}
 	return nil, false
 }
@@ -472,52 +487,27 @@ func (s *Service) ListAccessPasses(shard string) ([]AccessPassRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, nil
 	}
-	var all []AccessPassRecord
-	if ok, err := s.db.GetJSON(accessPassStoreKey, &all); err != nil {
-		return nil, err
-	} else if !ok {
+	all := s.replayAccessPasses(shard)
+	slices.Reverse(all)
+	if all == nil {
 		return []AccessPassRecord{}, nil
 	}
-	sh := strings.TrimSpace(shard)
-	out := make([]AccessPassRecord, 0, len(all))
-	for _, rec := range slices.Backward(all) {
-		if sh != "" && rec.Shard != sh {
-			continue
-		}
-
-		rec.KeyRing = nil
-		out = append(out, rec)
-	}
-	return out, nil
+	return all, nil
 }
 
-// MarkAccessPassesRevokedByMember marks matching passes for memberPubHex (or passID) as revoked.
+// MarkAccessPassesRevokedByMember appends revocation fragments in __revocations__ for matching passes.
 func (s *Service) MarkAccessPassesRevokedByMember(shard, memberPubHex, passID string) {
 	if s == nil || s.db == nil {
 		return
 	}
-	var all []AccessPassRecord
-	if ok, err := s.db.GetJSON(accessPassStoreKey, &all); err != nil || !ok {
-		return
-	}
 	cleanPub := strings.ToLower(strings.TrimSpace(memberPubHex))
 	cleanID := strings.TrimSpace(passID)
-	sh := strings.TrimSpace(shard)
 	now := time.Now().Unix()
-	changed := false
-	for i := range all {
-		if sh != "" && all[i].Shard != sh {
-			continue
+	for _, rec := range s.replayAccessPasses(shard) {
+		matchID := cleanID != "" && rec.ID == cleanID
+		matchPub := cleanPub != "" && strings.EqualFold(rec.RecipientPubHex, cleanPub)
+		if (matchID || matchPub) && rec.Status != "revoked" {
+			_ = s.appendKeyedStateFrag(context.Background(), RevocationsShard, kindAccessPassRevoked, rec.ID, now)
 		}
-		matchID := cleanID != "" && all[i].ID == cleanID
-		matchPub := cleanPub != "" && strings.EqualFold(all[i].RecipientPubHex, cleanPub)
-		if (matchID || matchPub) && all[i].Status != "revoked" {
-			all[i].Status = "revoked"
-			all[i].RevokedAt = now
-			changed = true
-		}
-	}
-	if changed {
-		_ = s.db.SetJSON(accessPassStoreKey, all)
 	}
 }

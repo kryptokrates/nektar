@@ -195,7 +195,7 @@ func TestMCPUnifiedNineToolSurfaceAndActiveLawResource(t *testing.T) {
 	}))
 	defer compSrv.Close()
 
-	// Judge daemon HTTP server exposing /v1/health and /mcp JSON-RPC over Judge's 3-tool profile.
+	// Rules daemon HTTP server exposing /v1/health and /mcp JSON-RPC over Rules' 3-tool profile.
 	judgeTools := tb.ListTools()
 	judgeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/health" {

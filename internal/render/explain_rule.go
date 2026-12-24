@@ -339,7 +339,7 @@ func formatAtomPlain(a ast.Atom, lang string) string {
 		args[i] = formatBaseTerm(arg, lang)
 	}
 
-	// Well-known Nektar Law Book & PolicyDAG predicates for ultra-clear everyday prose.
+	// Well-known Nektar Rules & PolicyDAG predicates for ultra-clear everyday prose.
 	switch pred {
 	case "active_fact", "asserted_fact":
 		if len(args) >= 2 {

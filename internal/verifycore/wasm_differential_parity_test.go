@@ -82,7 +82,7 @@ func mutateZipFileEntry(t *testing.T, rawZip []byte, matchSuffix string, fn func
 }
 
 // TestWASMDifferentialParity compiles `./cmd/verifywasm` (`GOOS=js GOARCH=wasm`) and runs it inside
-// Node.js alongside native Go `internal/verifycore` across valid and tampered Law Book `.zip`,
+// Node.js alongside native Go `internal/verifycore` across valid and tampered Rules `.zip`,
 // Space `.zip`, and `.receipt.json` corpora, asserting 100% verdict parity (Checklist #2 — Trail of Bits).
 func TestWASMDifferentialParity(t *testing.T) {
 	nodeBin, err := exec.LookPath("node")
@@ -99,7 +99,7 @@ func TestWASMDifferentialParity(t *testing.T) {
 		t.Fatalf("build verifycore.wasm failed: %v\nout=%s", bErr, string(out))
 	}
 
-	// 1. Build signed Law Book .zip (PROVEN + UNPROVABLE + tampered).
+	// 1. Build signed Rules .zip (PROVEN + UNPROVABLE + tampered).
 	priv, err := ec.NewPrivateKey()
 	if err != nil {
 		t.Fatal(err)

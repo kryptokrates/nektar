@@ -208,7 +208,7 @@ func FormatStatusSummary(v StatusSummary, verbose bool) string {
 		fmt.Fprintf(&b, "  Identity  : %s\n", v.IdentityPub)
 	}
 	if v.LawBooks != "" {
-		fmt.Fprintf(&b, "  Law Books : %s\n", v.LawBooks)
+		fmt.Fprintf(&b, "  Rules     : %s\n", v.LawBooks)
 	}
 	if v.PolicyHash != "" {
 		fmt.Fprintf(&b, "  Policy    : %s\n", v.PolicyHash)
@@ -278,7 +278,7 @@ func RepoSpaceSlug(cwd string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// ProtectArgsForPack builds the `nektar protect ...` CLI arguments for arming a built-in safety pack
+// ProtectArgsForPack builds the `nektar protect ...` CLI arguments for arming a built-in rule pack
 // while syncing IDE pre-tool hooks.
 func ProtectArgsForPack(packID, effNet, dataDir string) []string {
 	args := []string{"protect"}

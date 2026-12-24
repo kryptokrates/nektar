@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -24,13 +23,8 @@ func daemonJudgeJSON(method, path string, in, out any) bool {
 }
 
 func gateTriggerFilePath() string {
-	if explicit := strings.TrimSpace(os.Getenv("NEKTAR_GATE_TRIGGERS_FILE")); explicit != "" {
-		return explicit
-	}
-	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".nektar", "gate-triggers.json")
-	}
-	return ""
+	// Zero default ~/.nektar/gate-triggers.json sidecar: only honor explicit test override.
+	return strings.TrimSpace(os.Getenv("NEKTAR_GATE_TRIGGERS_FILE"))
 }
 
 func recordGateTrigger(harness string, allow bool, reason, receiptTok string) {

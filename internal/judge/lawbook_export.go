@@ -120,7 +120,7 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 }
 
 // ExportLawBookZip exports all facts and rules unlocked by `kr` (or an explicit owner KeyRing if kr==nil)
-// into a standard, human-readable `.zip` Law Book archive (`nektar-lawbook-archive/v2`) signed by the node key.
+// into a standard, human-readable `.zip` Rules archive (`nektar-lawbook-archive/v2`) signed by the node key.
 // Scoped KeyRing exports (`kr != nil`) omit node-global PolicyDAG rules so unrelated shard/operator ACLs
 // never leak to buyers or external recipients. Owner exports (`kr == nil`) filter out rules restricted
 // strictly to other shards via positive `resource_shard(_, "<other>")` guards.
@@ -234,7 +234,7 @@ func validateLawBookFactInputs(rawAtoms []string, rawAssertions []core.Canonical
 		}
 		parsed, pErr := reasoning.ParseGroundFactErr(clean)
 		if pErr != nil {
-			return nil, nil, fmt.Errorf("memory: Law Book rejects non-ground fact or prose %q: %w", clean, pErr)
+			return nil, nil, fmt.Errorf("memory: Rules reject non-ground fact or prose %q: %w", clean, pErr)
 		}
 		atoms = append(atoms, parsed.String())
 	}

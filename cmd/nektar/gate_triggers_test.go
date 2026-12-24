@@ -16,7 +16,7 @@ func TestGateTriggerCountersTrackCategoriesAndAgentsWithoutLeakingCommands(t *te
 	t.Setenv("NEKTAR_NO_GATE_LOG", "")
 
 	var out, errBuf bytes.Buffer
-	_ = emitGateDecision("cursor", false, `DENIED by Law Book "safety" for shell("git push -f secret-repo")`, "nektarr1.abc123", &out, &errBuf)
+	_ = emitGateDecision("cursor", false, `DENIED by Rules "safety" for shell("git push -f secret-repo")`, "nektarr1.abc123", &out, &errBuf)
 	_ = emitGateDecision("claude", true, `PROVEN (shell on safety)`, "", &out, &errBuf)
 	_ = emitGateDecision("hermes", false, `self-protection fence blocked access to .claude/settings.json`, "", &out, &errBuf)
 

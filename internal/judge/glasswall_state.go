@@ -111,9 +111,24 @@ func (s *Service) LoadDisciplineConfig() DisciplineConfig {
 	return cfg
 }
 
-// RecordGlassWallLearned appends a learned prefix observation fragment to __access__.
+// RecordGlassWallLearned validates via shellcanon AST prefix rules (dropping unsafe/secret-bearing
+// inputs silently) and appends a safe learned prefix observation fragment to __access__.
 func (s *Service) RecordGlassWallLearned(ctx context.Context, e glasswall.LearnedEntry) error {
+	prefix, pErr := glasswall.ValidateAndExtractPrefix(e.ToolClass, e.Prefix)
+	if pErr != nil {
+		return nil //nolint:nilerr // unsafe/compound/secret-bearing targets are intentionally ignored during opt-in learning
+	}
+	e.Prefix = prefix
 	e.Agent = glasswall.NormalizeAgentID(e.Agent)
+	if e.Agent == "" {
+		return nil
+	}
+	if strings.TrimSpace(e.Space) == "" {
+		e.Space = "safety"
+	}
+	if strings.TrimSpace(e.ToolClass) == "" {
+		e.ToolClass = "shell"
+	}
 	if e.LastAtUnix <= 0 {
 		e.LastAtUnix = time.Now().Unix()
 	}

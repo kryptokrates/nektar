@@ -155,7 +155,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	}
 
 	honesty := fmt.Sprintf(
-		"Private Law Book hosted on provider node (no .zip sold). Higher Access Zones above %d are mathematically unreachable via Handoff Key isolation. Allowed zones use on-demand selective disclosure: cited clauses/facts appear in the paid AuditBundle for offline verification against RulesRoot. brc179Fingerprint is self-declared (not hardware TEE); cryptographic assurance comes from offline AuditBundle + RulesRoot verification.",
+		"Private Rules hosted on provider node (no .zip sold). Higher Access Zones above %d are mathematically unreachable via Handoff Key isolation. Allowed zones use on-demand selective disclosure: cited clauses/facts appear in the paid AuditBundle for offline verification against RulesRoot. brc179Fingerprint is self-declared (not hardware TEE); cryptographic assurance comes from offline AuditBundle + RulesRoot verification.",
 		maxTier,
 	)
 

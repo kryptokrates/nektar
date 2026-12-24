@@ -28,7 +28,7 @@
 > 3. **`nektar-tui`** — Interactive terminal workspace (`3 flat views: 1 Now · 2 Memory · 3 Rules`), auto-installed alongside `nektar` so typing `nektar` just works like `claude`.
 >
 > **Two Orthogonal Axes Everywhere:**
-> - **`space` (Where):** Project namespace holding both your Memory notes and its Law Book (e.g., `space="finance"`, `space="personal"`).
+> - **`space` (Where):** Project namespace holding both your Memory notes and its Rules (e.g., `space="finance"`, `space="personal"`).
 > - **`zone` (Who can read — Three Plain-English Access Zones):**
 >   - **`Public` (`public`)** — Safe to share externally in Memory-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans).
 >   - **`Working Memory` (`working_memory`)** — Everyday private notes readable by your connected local agents (`Claude Code`/`Cursor`/`Codex`/`Gemini` daytime + `Hermes`/`OpenClaw` 24/7) on your machine.
@@ -54,7 +54,7 @@
 
 ## 2. Agent Task Playbooks ("If the user wants X -> run Y")
 
-### Playbook A — Give Hermes Agent encrypted fragment memory + hard rule shield
+### Playbook A — Give Hermes Agent encrypted fragment memory + Rules
 ```sh
 hermes plugins install kryptokrates/nektar-hermes --enable
 ```
@@ -212,9 +212,9 @@ All 9 tools carry MCP 2025-06-18 `title` and honest safety `annotations`, strict
 6. `handoff` (*PR Proofs & Session Handoff*, Open-world) — Create `pr_proof` blocks, `boot_packet`/`paste_packet`, `handoff_review`, secret-safe `share`/`adopt` Proof Cards & Memory-Packs, `promote_to_judge` (targeting `targetSpace`, default `space`), scoped Handoff Keys, and `.zip` exports (verify PR proofs with `verify`). *(Specialist `ilang` is opt-in via `NEKTAR_MCP_ENABLE_ILANG=1`.)*
 
 #### Rules (`nektar`, `:18420/mcp` — 3 tools default `"judge"` profile)
-7. `rules` (*Law Books*, Write · Read-only in `strict-readonly`) — List and inspect Law Books by `space` (`list`, `schema`, `state`, `transitions`), author facts and Mangle rules (`add_facts`, `add_rules` with `entries[]` across `zone="public"` or `"working_memory"`), or export scoped `.zip` snapshots (`export_zip`).
+7. `rules` (*Rules*, Write · Read-only in `strict-readonly`) — List and inspect Rules by `space` (`list`, `schema`, `state`, `transitions`), author facts and Mangle rules (`add_facts`, `add_rules` with `entries[]` across `zone="public"` or `"working_memory"`), or export scoped `.zip` snapshots (`export_zip`).
 8. `adjudicate` (*Check Rule Verdict*, Read-only) — Deterministically evaluate 1..32 `queries[]` for a `space` (`PROVEN`, `DENIED`, `UNPROVABLE`) with temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, `maxZone` caps, plain-English `zone`, and an offline-verifiable `nektarr1.*` receipt.
-9. `verify` (*Verify Receipt or Proof*, Read-only) — Offline verification of single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Law Books), PR proof `markdown`, `.receipt.json` bundles, or signed `.zip` archives.
+9. `verify` (*Verify Receipt or Proof*, Read-only) — Offline verification of single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Rules), PR proof `markdown`, `.receipt.json` bundles, or signed `.zip` archives.
 
 #### Compact MCP Resources (`<4 KB`), Dynamic Templates & 7 Workflow Prompts
 - **4 static resources:** `nektar://welcome`, `nektar://spaces`, `nektar://hygiene`, `nektar://rules`
@@ -258,7 +258,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools on `:184
 - **`github.com/kryptokrates/nektar-tui`:** Standalone pure-Go interactive terminal workspace (`Bubble Tea v2` + `Lipgloss v2`) bundled by the installer and auto-launched by `nektar` (talks strictly over authenticated loopback HTTP/SSE to `:18420` & `:18422`).
 
 ### Plain-English to Protocol Mapping
-- **Space & Law Book** -> `nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`, grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
+- **Space & Rules** -> `nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`, grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
 - **Tamper-proof receipt** -> Standalone `.receipt.json` (`AuditBundle`), compact `nektarr1.*` CBOR receipt, `nektarp1.*` HTTP proof header, `AdjudicationTransition` v2, `PolicyDAGProof` v2, `ABoxPrefixSliceProof`, and AtomicBEEF/BUMP SPV proofs.
 - **Handoff Key & Access Zones** -> `CLKA v3` depth-64 binary-HKDF GGM `KeyRing` bounding `[MinEpoch, MaxEpoch]`, Access Zones (`public`, `working_memory`, `locked_vault`), and Domains with `O(log ΔE)` subtree seeds; `EvaluateLawBookWithKeyRing` holds zero master-key reference.
 - **Tool blocker & API proxy** -> `nektar gate` stateless fail-closed `PreToolUse` hook (symlink resolution, edit normalization, credential fencing, `f_v5` tightening) and `pkg/proofgate` HTTP middleware (`req_method`, `req_uri`, `req_body_sha256`, replay-guarded `Transition.ID`).

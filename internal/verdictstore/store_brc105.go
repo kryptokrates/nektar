@@ -14,6 +14,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/lightwebinc/bcommon/guard"
 	"io"
 	"net/http"
@@ -79,16 +80,13 @@ func (s *Store) verifyAndConsumeCheckoutRequest(token, orderID, qHash string) (a
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		var used map[string]int64
-		_, _ = s.mem.DB().GetJSON(kvUsedCheckoutOrders, &used)
-		if used == nil {
-			used = make(map[string]int64)
-		}
+		used := s.replayCheckoutOrders()
 		if _, seen := used[ord]; seen {
 			return false, true
 		}
-		used[ord] = time.Now().Unix()
-		_ = s.mem.DB().SetJSON(kvUsedCheckoutOrders, used)
+		if err := s.mem.AppendKeyedStateFrag(context.Background(), judge.AccessLogShard, kindBRC105CheckoutOrder, ord, time.Now().Unix()); err != nil {
+			return false, false
+		}
 		return true, false
 	}
 	return s.VerifyCheckoutToken(tok, "adjudicate:"+qHash), false
@@ -319,13 +317,9 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		}
 	}
 
-	// 2. Durable SQLite anti-replay check with two-phase claim (`inflight -> fulfilled`)
+	// 2. Durable fragment anti-replay check with two-phase claim (`inflight -> fulfilled` / `released`)
 	// so 5xx/timeout/restart before handler returns HTTP 200 does NOT permanently burn buyer's payment.
-	var usedMeta map[string]brc105UsedTxMeta
-	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &usedMeta)
-	if usedMeta == nil {
-		usedMeta = make(map[string]brc105UsedTxMeta)
-	}
+	usedMeta := s.replayBRC105TxMeta()
 	if prevMeta, replay := usedMeta[pv.TxID]; replay {
 		if prevMeta.QueryHash != "" && queryHash != "" && prevMeta.QueryHash != queryHash {
 			return "", 0, nil, ErrBRC105PaymentReplayed
@@ -345,29 +339,15 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 			Reason:        fmt.Sprintf("verdictstore: BRC-105 payment txid %s already consumed", pv.TxID),
 		}
 	}
-	var usedLegacy map[string]int64
-	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &usedLegacy)
-	if usedLegacy == nil {
-		usedLegacy = make(map[string]int64)
-	}
-	if _, replay := usedLegacy[pv.TxID]; replay {
-		return "", 0, nil, &brc105PaymentError{
-			Code:          "ERR_PAYMENT_ALREADY_USED",
-			TxID:          pv.TxID,
-			DoNotPayAgain: true,
-			Message:       fmt.Sprintf("Payment %s was already processed. No second answer was issued against this transaction. Check your saved receipt, or create a new payment for a new request.", pv.TxID),
-			Reason:        fmt.Sprintf("verdictstore: BRC-105 payment txid %s already consumed", pv.TxID),
-		}
-	}
 
 	nowUnix := nowTime.Unix()
-	usedMeta[pv.TxID] = brc105UsedTxMeta{
+	claim := brc105UsedTxMeta{
 		QueryHash: queryHash,
 		PaidSats:  paidSats,
 		CreatedAt: nowUnix,
 		Status:    "inflight",
 	}
-	if err := s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta); err != nil {
+	if err := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindBRC105UsedTxMeta, pv.TxID, claim); err != nil {
 		return "", 0, nil, err
 	}
 	return pv.TxID, paidSats, nil, nil
@@ -379,31 +359,20 @@ func (s *Store) finalizeBRC105Claim(txID, queryHash string, paidSats uint64, sta
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var usedMeta map[string]brc105UsedTxMeta
-	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &usedMeta)
-	if usedMeta == nil {
-		usedMeta = make(map[string]brc105UsedTxMeta)
-	}
 	if status == http.StatusOK {
-		usedMeta[txID] = brc105UsedTxMeta{
+		rec := brc105UsedTxMeta{
 			QueryHash: queryHash,
 			PaidSats:  paidSats,
 			CreatedAt: time.Now().Unix(),
 			Status:    "fulfilled",
 		}
-		_ = s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta)
-		var usedLegacy map[string]int64
-		_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &usedLegacy)
-		if usedLegacy == nil {
-			usedLegacy = make(map[string]int64)
-		}
-		usedLegacy[txID] = time.Now().Unix()
-		_ = s.mem.DB().SetJSON(kvUsedBRC105TxIDs, usedLegacy)
+		_ = s.mem.AppendKeyedStateFrag(context.Background(), judge.AccessLogShard, kindBRC105UsedTxMeta, txID, rec)
 	} else if status < 200 || status >= 300 {
 		// Release inflight claim on any non-2xx failure so a rejected or failed request never traps a valid payment.
-		if cur, ok := usedMeta[txID]; ok && cur.Status == "inflight" {
-			delete(usedMeta, txID)
-			_ = s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta)
+		if cur, ok := s.replayBRC105TxMeta()[txID]; ok && cur.Status == "inflight" {
+			cur.Status = "released"
+			cur.CreatedAt = time.Now().Unix()
+			_ = s.mem.AppendKeyedStateFrag(context.Background(), judge.AccessLogShard, kindBRC105UsedTxMeta, txID, cur)
 		}
 	}
 }

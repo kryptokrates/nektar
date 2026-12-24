@@ -2,7 +2,7 @@
 
 Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar. See also [Product Thesis & Spec Cards 00–07](specs/00-product-thesis.md), [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
 
-## Hard rules
+## Core invariants
 
 1. **Never hand-write Bitcoin Script.** Custom locking logic is a Rúnar covenant in `contracts/src/*.runar.go`, compiled into `../../nektar-core/contracts/artifacts/*.json{,.gz}` via `cd contracts && go run ./cmd/compile`.
 2. **Every production `.go` file stays `<= 750` LOC.** Enforced with zero legacy ceiling exceptions by `TestArchFileSizeRatchet` in `arch_test.go`.
@@ -26,8 +26,8 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 | `internal/render` | Zero-reflect Output-as-a-Compiler template registry, closed finite discourse-connector guard, and signed §18 `OutputDAG` (zero `net/http`) |
 | `internal/verifycore` | Pure-Go offline SPV, `AuditBundle`, `nektarr1.*` / `nektarp1.*`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and `nektar-lawbook-archive/v2` `.zip` verifier |
 | `pkg/proofgate` | Reusable zero-SQLite HTTP middleware verifying `nektarp1.*` proof headers with replay protection |
-| `internal/offers` | Pure Layer-2 Hub Rulebook Service Offer policy store, caller `queryFacts` validator, and provider circuit breaker |
-| `internal/judge` | Agent Rules & Law Book domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
+| `internal/offers` | Pure Layer-2 Hub Rules Service Offer policy store, caller `queryFacts` validator, and provider circuit breaker |
+| `internal/judge` | Agent Rules domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
 | `internal/verdictstore` | Optional creator BRC-105 HTTP 402 Live Pay-Per-Answer Oracle, 3-payer anti-poisoning Community Pool & HMAC checkout (commercial `.zip` selling retired) |
 | `internal/server` | Headless 3-tool Rules MCP + 9-tool unified `nektar mcp` bridge (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/sync/*`, `/v1/verify/*`, `/v1/store/*`) |
 

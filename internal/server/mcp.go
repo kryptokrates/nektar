@@ -13,7 +13,7 @@ import (
 // BuildDynamicMCPInstructions returns concise unified Memory & Rules instructions for MCP InitializeResult.Instructions.
 func BuildDynamicMCPInstructions(tb *Toolbox, _ string) string {
 	if tb != nil && (tb.Profile() == "judge" || tb.Profile() == "" || tb.Profile() == "strict-readonly") {
-		return "Nektar (Memory & Rules): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Two orthogonal axes: `space` (where — project namespace holding both Memory notes and Law Book rules, e.g. `space=\"finance\"`) and `zone` (Access Zone — who may read: `public` = safe to share & base bans, `working_memory` = private across connected local agents, `locked_vault` or `> [!LOCK]` = hidden secrets). Memory (6 tools): `remember` saves fixes/decisions/notes; `recall` searches across Spaces; `groundedAnswer` verifies cited claims with a receipt; `spaces` manages Git-versioned Spaces/branches/diffs/tags; `hygiene` checks workspace health (`summary`, `verify_workspace`), `undo`, `confirm`/`refute`, `doors` (`bsecret://` Secret Door handles), `clients`, `audit`, and paired `sync`; `handoff` creates `pr_proof`, `boot_packet`, `share`/`adopt` Memory-Packs, `promote_to_judge`, and scoped `.zip` exports. Rules (3 tools): `rules` inspects Law Books by `space` (`list`, `schema`, `state`, `transitions`, `export_zip`) and authors user facts/rules (`add_facts`, `add_rules` with `entries[]`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in `zone=\"public\"`); `adjudicate` evaluates 1..32 `queries[]` for a `space` (pass temporary `input_*` `queryFacts` and `prohibitionQueryAtom`; `maxZone=\"working_memory\"` hides Locked Vault); `verify` checks `nektarr1.*`/`nektarp1.*` tokens, PR `markdown`, `.receipt.json` bundles, or `.zip` snapshots offline. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)\"; never omit `TruthNote`). Cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Proofs show recorded + unaltered + derivable, never external truth."
+		return "Nektar (Memory & Rules): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Two orthogonal axes: `space` (where — project namespace holding both Memory notes and Rules, e.g. `space=\"finance\"`) and `zone` (Access Zone — who may read: `public` = safe to share & base bans, `working_memory` = private across connected local agents, `locked_vault` or `> [!LOCK]` = hidden secrets). Memory (6 tools): `remember` saves fixes/decisions/notes; `recall` searches across Spaces; `groundedAnswer` verifies cited claims with a receipt; `spaces` manages Git-versioned Spaces/branches/diffs/tags; `hygiene` checks workspace health (`summary`, `verify_workspace`), `undo`, `confirm`/`refute`, `doors` (`bsecret://` Secret Door handles), `clients`, `audit`, and paired `sync`; `handoff` creates `pr_proof`, `boot_packet`, `share`/`adopt` Memory-Packs, `promote_to_judge`, and scoped `.zip` exports. Rules (3 tools): `rules` inspects Rules by `space` (`list`, `schema`, `state`, `transitions`, `export_zip`) and authors user facts/rules (`add_facts`, `add_rules` with `entries[]`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in `zone=\"public\"`); `adjudicate` evaluates 1..32 `queries[]` for a `space` (pass temporary `input_*` `queryFacts` and `prohibitionQueryAtom`; `maxZone=\"working_memory\"` hides Locked Vault); `verify` checks `nektarr1.*`/`nektarp1.*` tokens, PR `markdown`, `.receipt.json` bundles, or `.zip` snapshots offline. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Rules .zip snapshot for independent replay)\"; never omit `TruthNote`). Cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Proofs show recorded + unaltered + derivable, never external truth."
 	}
 	return "Nektar Memory, Rules & Operator Tools: Speak in plain everyday language using Access Zones (`public`, `working_memory`, `locked_vault`). Use Memory tools (`remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`) and Rules tools (`rules`, `adjudicate`, `verify`), plus operator tools (`network`, `node`, `security`, `store`)."
 }
@@ -60,7 +60,7 @@ func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 	// Pure read/verify default-on surface (zero mutating/admin/spend tools exposed).
 	addMCPTool(srv, tb, "rules",
-		"Read-only Law Book list, schema, state, transition history, and scoped .zip snapshot export per Space (mutating actions withheld under strict-readonly profile).",
+		"Read-only Rules list, schema, state, transition history, and scoped .zip snapshot export per Space (mutating actions withheld under strict-readonly profile).",
 		func(ctx context.Context, in MCPRulesInput) (any, error) { return tb.ExecRules(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
@@ -68,22 +68,22 @@ func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, standalone .receipt.json AuditBundles, or signed .zip Law Book archives offline.",
+		"Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, standalone .receipt.json AuditBundles, or signed .zip Rules archives offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 }
 
 func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 	// --- 3 Memory-First Rules Tools (`judge` default profile) ---
 	addMCPTool(srv, tb, "rules",
-		"List and inspect Law Books by `space` (`list`, `schema`, `state`, `transitions`), author deterministic facts and Mangle rules (`add_facts`, `add_rules` across `zone=\"public\"` or `\"working_memory\"`), or export scoped `.zip` snapshots (`export_zip`).",
+		"List and inspect Rules by `space` (`list`, `schema`, `state`, `transitions`), author deterministic facts and Mangle rules (`add_facts`, `add_rules` across `zone=\"public\"` or `\"working_memory\"`), or export scoped `.zip` snapshots (`export_zip`).",
 		func(ctx context.Context, in MCPRulesInput) (any, error) { return tb.ExecRules(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Check 1..32 questions against a Space's Law Book returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, and `maxZone` caps.",
+		"Check 1..32 questions against a Space's Rules returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, and `maxZone` caps.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify single or batched (`tokens[]`) `nektarr1.*` / `nektarp1.*` receipt tokens (across both Memory Spaces and Law Books), PR proof `markdown`, standalone `.receipt.json` files, or signed `.zip` snapshots offline.",
+		"Verify single or batched (`tokens[]`) `nektarr1.*` / `nektarp1.*` receipt tokens (across both Memory Spaces and Rules), PR proof `markdown`, standalone `.receipt.json` files, or signed `.zip` snapshots offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 }
 
@@ -122,7 +122,7 @@ func attachMCPClientLabel(ctx context.Context, req *mcp.CallToolRequest) context
 func mcpToolTitle(name string) string {
 	switch name {
 	case "rules":
-		return "Law Books"
+		return "Rules"
 	case "adjudicate":
 		return "Check Rule Verdict"
 	case "verify":

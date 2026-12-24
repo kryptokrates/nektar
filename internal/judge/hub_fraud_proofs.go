@@ -19,7 +19,7 @@ import (
 const communityPoolRevocationShard = "community-md-pool"
 
 // RecordOracleFraudProof verifies fp offline, trips the local circuit breaker, bans the slashed wallet
-// in the Community Pool Law Book, and best-effort broadcasts fp to hubURL so all other buyers are protected.
+// in the Community Pool Rules, and best-effort broadcasts fp to hubURL so all other buyers are protected.
 func (s *Service) RecordOracleFraudProof(ctx context.Context, fp core.OracleFraudProof, hubURL string) (core.OracleFraudProof, error) {
 	if s == nil || s.offers == nil {
 		return core.OracleFraudProof{}, fmt.Errorf("memory: offers store unavailable")

@@ -32,7 +32,7 @@ flowchart TB
   subgraph L3["Layer 3 — Rules Domain & Extracted Subdomains (internal/judge, internal/offers)"]
     MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Precompiled Keyless Adjudicate · Hub Offers"]
   end
-  subgraph L2["Layer 2 — Chain Port, Git Law Book DAG, Discovery & Hub (nektar-core/{chain,memrepo,backup,discovery,hub})"]
+  subgraph L2["Layer 2 — Chain Port, Git Rules DAG, Discovery & Hub (nektar-core/{chain,memrepo,backup,discovery,hub})"]
     CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · Sponsored Notarization Hub · NKTBAK02"]
   end
   subgraph L1["Layer 1 — Pure Formal Core, Covenants & Wallet (internal/{reasoning,policy,render}, nektar-core/{lattice,contracts,wallet,bstack,fabric})"]
@@ -87,7 +87,7 @@ sequenceDiagram
 
 ## 5. Rúnar Covenant State Machines (`contracts/src/*.runar.go`)
 
-- **`NektarAnchor` (Singleton Law Book Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` ($Q_n$ bound to latest `AdjudicationTransition.PostStateRoot`), and `MmrRoot` across `Append` and `Rotate`.
+- **`NektarAnchor` (Singleton Rules Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` ($Q_n$ bound to latest `AdjudicationTransition.PostStateRoot`), and `MmrRoot` across `Append` and `Rotate`.
 - **`NektarRelayBounty`:** Multi-hop LightBSV Hub relay bounties *(retired off-thesis `NektarAutomaton` and commercial `.zip` `DisclosureSale` covenants were removed in favor of Live Pay-Per-Answer `BRC-105` Oracles & 3-Payer Community Pools)*.
 
 ## 6. Verification Gates

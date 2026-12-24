@@ -137,7 +137,7 @@ func runDemo() error {
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	// 1. Spin up an embedded Nektar Rules with a locked finance Law Book.
+	// 1. Spin up embedded Nektar Rules for finance.
 	env, err := setupDemoJudge(ctx, tmpDir)
 	if err != nil {
 		return err

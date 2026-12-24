@@ -252,7 +252,7 @@ type AdjudicateBatchQuery struct {
 	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty"`
 }
 
-// AdjudicateBatchInput evaluates multiple ground queries against one shared Law Book snapshot
+// AdjudicateBatchInput evaluates multiple ground queries against one shared Rules snapshot
 // and one resolved CLKA/GGM KeyRing in a single MCP/service roundtrip.
 type AdjudicateBatchInput struct {
 	Shard                     string                 `json:"shard"`
@@ -288,7 +288,7 @@ type AdjudicateBatchResult struct {
 }
 
 // AdjudicateBatch evaluates len(in.Queries) ground queries in one pass, loading the encrypted
-// Law Book snapshot and resolving the KeyRing once while still recording an individual signed
+// Rules snapshot and resolving the KeyRing once while still recording an individual signed
 // AdjudicationTransition and nektarr1.* receipt per query.
 func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) (*AdjudicateBatchResult, error) {
 	if len(in.Queries) == 0 {
@@ -305,7 +305,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 		return nil, err
 	}
 
-	// Resolve KeyRing, anchor window, encrypted Law Book records, and consensus clock ONCE.
+	// Resolve KeyRing, anchor window, encrypted Rules records, and consensus clock ONCE.
 	seedIn := AdjudicateInput{
 		Shard:                     shard,
 		KeyRing:                   in.KeyRing,
@@ -458,7 +458,7 @@ func (s *Service) AnchorShardDedup(ctx context.Context, shard string) (*store.Ba
 	if err != nil {
 		return nil, err
 	}
-	// Track 7: When anchoring a user Law Book shard, also flush pending __receipts__ cleanly
+	// Track 7: When anchoring a user Rules shard, also flush pending __receipts__ cleanly
 	// ONLY when >=2 parallel spendable UTXOs exist (or wallet is unfunded/sponsored), so receipt
 	// anchoring never consumes the last UTXO and blocks subsequent operations.
 	if sh != ReceiptsShard && s.port != nil {

@@ -75,7 +75,7 @@ func TestE2E_MarkdownGlassWallBrutalTortureSuite(t *testing.T) {
 }
 
 // Test #0: Plain English Markdown prose MUST stay quarantined/UNPROVABLE, whereas signed ::FACT/::RULE
-// inside the same .md workflow compiles deterministically to PROVEN + signed .zip Law Book.
+// inside the same .md workflow compiles deterministically to PROVEN + signed .zip Rules archive.
 func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycore.AuditBundle {
 	t.Helper()
 	const shard = "md-finance"
@@ -100,7 +100,7 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 		t.Fatalf("Test #0 FAIL: prose-only shard must yield UNPROVABLE, got %s", unprov.Verdict)
 	}
 
-	// 0b. Signed formal ::FACT / iLang v5.0 rule Markdown compiles cleanly -> PROVEN + offline .zip Law Book!
+	// 0b. Signed formal ::FACT / iLang v5.0 rule Markdown compiles cleanly -> PROVEN + offline .zip Rules archive!
 	formalMD := strings.Join([]string{
 		"# Signed Finance Policy (memory/finance.md)",
 		"Human display note: Alice is authorized up to 5000 sats.",
@@ -141,7 +141,7 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 		t.Fatalf("Test #0 ExportLawBookZip: %v", err)
 	}
 	if len(man.ILangBindings) == 0 || man.ILangBindings[0].CompilerVersion != ilangcore.CompilerVersion {
-		t.Fatalf("Test #0 FAIL: expected signed ILangBindings in Law Book .zip, got %+v", man.ILangBindings)
+		t.Fatalf("Test #0 FAIL: expected signed ILangBindings in Rules .zip, got %+v", man.ILangBindings)
 	}
 	if zvr, zErr := verifycore.VerifyLawBookZip(zipBytes, man.IssuerPub); zErr != nil || !zvr.OK {
 		t.Fatalf("Test #0 FAIL: offline VerifyLawBookZip failed: err=%v res=%+v", zErr, zvr)

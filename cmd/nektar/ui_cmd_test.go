@@ -52,14 +52,14 @@ func TestApplyLocalRuleModeTransitions(t *testing.T) {
 	if _, err := applyLocalRuleMode(dataDir, localapp.ModeStrict, ""); err != nil {
 		t.Fatalf("ModeStrict failed: %v", err)
 	}
-	if d := loadLocalDisciplineConfig(fakeHome); !d.RequireVerify || !d.TDD {
+	if d := loadDisciplineConfig(dataDir); !d.RequireVerify || !d.TDD {
 		t.Fatalf("expected Strict to enable RequireVerify & TDD, got %+v", d)
 	}
 
 	if _, err := applyLocalRuleMode(dataDir, localapp.ModeFreeze, "cmd/nektar"); err != nil {
 		t.Fatalf("ModeFreeze failed: %v", err)
 	}
-	if d := loadLocalDisciplineConfig(fakeHome); len(d.FreezePaths) != 1 || d.FreezePaths[0] != "cmd/nektar" {
+	if d := loadDisciplineConfig(dataDir); len(d.FreezePaths) != 1 || d.FreezePaths[0] != "cmd/nektar" {
 		t.Fatalf("expected FreezePaths=[cmd/nektar], got %+v", d)
 	}
 

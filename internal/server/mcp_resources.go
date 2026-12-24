@@ -238,8 +238,8 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://rules",
-		Name:        "Law Books Summary",
-		Description: "Compact list of local Law Books, fact/rule counts, and active PolicyDAG root (<4 KB).",
+		Name:        "Rules Summary",
+		Description: "Compact list of local Rules, fact/rule counts, and active PolicyDAG root (<4 KB).",
 		MIMEType:    "application/json",
 	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		shards, err := tb.mem.DB().ListShards()
@@ -347,8 +347,8 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://lawbook/{space}/schema",
-		Name:        "Law Book Schema",
-		Description: "Compact predicates, required input_* atoms, and visible Mangle rules for a Space's Law Book.",
+		Name:        "Rules Schema",
+		Description: "Compact predicates, required input_* atoms, and visible Mangle rules for a Space's Rules.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		shard := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(req.Params.URI, "nektar://lawbook/"), "/schema"))
@@ -368,7 +368,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://spaces/{space}/active-law",
-		Name:        "Space Active Law Gates",
+		Name:        "Space Rules",
 		Description: "Fragment-backed PreToolUse & LawBook rules mechanically enforced by nektar gate for a Space.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
@@ -410,10 +410,10 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "adjudicate_action",
-		Description: "Adjudicate a proposed action formally against a Space's Law Book returning PROVEN, DENIED, or UNPROVABLE.",
+		Description: "Adjudicate a proposed action formally against a Space's Rules returning PROVEN, DENIED, or UNPROVABLE.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "queryAtom", Description: "Ground Mangle query atom to prove or refute", Required: true},
-			{Name: "space", Description: "Optional Space name holding the Law Book (default: default)", Required: false},
+			{Name: "space", Description: "Optional Space name holding the Rules (default: default)", Required: false},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		q := req.Params.Arguments["queryAtom"]
@@ -431,9 +431,9 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "author_lawbook",
-		Description: "Author typed ground facts and stratified Mangle rules into a Space's Law Book with Public-zone prohibition safety.",
+		Description: "Author typed ground facts and stratified Mangle rules into a Space's Rules with Public-zone prohibition safety.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "space", Description: "Target Space name for the Law Book (e.g. project or finance)", Required: true},
+			{Name: "space", Description: "Target Space name for the Rules (e.g. project or finance)", Required: true},
 			{Name: "goal", Description: "Safety, budget, or governance rule to encode", Required: true},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -513,7 +513,7 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 		Name:        "prepare_pr_proof",
 		Description: "Generate and verify a secret-free PR proof block citing Memory notes and Rule checks.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "space", Description: "Space name for cited notes and optional Law Book checks", Required: false},
+			{Name: "space", Description: "Space name for cited notes and optional Rules checks", Required: false},
 			{Name: "ruleSpace", Description: "Optional separate Space name for safety/governance rules (defaults to space)", Required: false},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {

@@ -483,7 +483,7 @@ func extractExplicitCallerInputPredsFromFacts(facts []LawBookFactItem, maxPublic
 }
 
 // extractPublicRequiredInputs deterministically extracts buyer-injectable queryFact schemas from
-// public Rulebook AST clauses (Tier <= maxPublicTier).
+// public Rules AST clauses (Tier <= maxPublicTier).
 // Security invariant: ONLY positive premises (never negated `!p`) matching explicit caller-input
 // prefixes (`input_`, `req_`, `case_`) OR explicitly shard-declared `caller_input_pred("<pred>", <arity>)`
 // facts are admitted — preventing "empty ABox" privilege escalation on internal predicates like

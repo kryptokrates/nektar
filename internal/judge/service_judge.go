@@ -25,7 +25,7 @@ import (
 
 // Service is the deterministic Rules & Agent Safety Governor domain service embedding
 // the shared pure-Go verifiable substrate (*memengine.Service) from nektar-core
-// and extending it with Google Mangle Datalog PolicyDAG, Law Book adjudication,
+// and extending it with Google Mangle Datalog PolicyDAG, Rules adjudication,
 // and GGM KeyRing evaluation.
 type Service struct {
 	*memengine.Service
@@ -311,7 +311,7 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *memengine.P
 	return s.FinalizeRememberOutcome(ctx, prep, out, skipAnchor)
 }
 
-// --- PolicyDAG, Ontology & Law Book Management (Rules domain) ---
+// --- PolicyDAG, Ontology & Rules Management ---
 
 func (s *Service) PolicyCommit() *policy.PolicyCommitment {
 	s.mu.RLock()

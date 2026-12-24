@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
 // DaemonJudgeJSON sends a short-timeout loopback JSON request to the local Rules daemon (:18420).
@@ -112,4 +116,46 @@ func SaveAtomicJSON(p, tmpPattern string, v any) error {
 		return wErr
 	}
 	return nil
+}
+
+// HostGlassWallStatus reads live Glass Wall status from GET /v1/glass-wall/config.
+func HostGlassWallStatus(baseURL, token, space string) ([]map[string]any, any, bool, error) {
+	p := "/v1/glass-wall/config"
+	if s := strings.TrimSpace(space); s != "" {
+		p += "?space=" + url.QueryEscape(s)
+	}
+	var resp struct {
+		OK      bool             `json:"ok"`
+		Agents  []map[string]any `json:"agents"`
+		Learned any              `json:"learned"`
+	}
+	if !DaemonJudgeJSON(baseURL, token, http.MethodGet, p, nil, &resp) || !resp.OK {
+		return nil, []glasswall.LearnedEntry{}, false, errors.New("rules daemon unreachable (start with `nektar up`)")
+	}
+	if resp.Learned == nil {
+		resp.Learned = []glasswall.LearnedEntry{}
+	}
+	return resp.Agents, resp.Learned, false, nil
+}
+
+// HostGlassWallAction posts a Glass Wall config mutation to POST /v1/glass-wall/config.
+func HostGlassWallAction(baseURL, token string, body map[string]any) (string, error) {
+	var resp struct {
+		OK    bool   `json:"ok"`
+		Agent string `json:"agent"`
+	}
+	if !DaemonJudgeJSON(baseURL, token, http.MethodPost, "/v1/glass-wall/config", body, &resp) || !resp.OK {
+		return "", errors.New("rules daemon unreachable (start with `nektar up`)")
+	}
+	return resp.Agent, nil
+}
+
+// FetchDaemonDiscipline reads signed discipline config from GET /v1/glass-wall/discipline.
+func FetchDaemonDiscipline(baseURL, token string, dst any) bool {
+	return DaemonJudgeJSON(baseURL, token, http.MethodGet, "/v1/glass-wall/discipline", nil, dst)
+}
+
+// PostDaemonDiscipline commits signed discipline config via POST /v1/glass-wall/discipline.
+func PostDaemonDiscipline(baseURL, token string, body any) bool {
+	return DaemonJudgeJSON(baseURL, token, http.MethodPost, "/v1/glass-wall/discipline", body, nil)
 }

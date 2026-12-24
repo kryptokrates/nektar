@@ -118,7 +118,7 @@ func TestUnifiedVerify_HandlesPRMarkdownTrajectoryFaithfulnessAndWorkspaceAudit(
 		t.Fatalf("expected `nektar verify` to reject signed archive where file_edit occurred AFTER last verify_pass")
 	}
 
-	// 3. Plain `.md` file without receipts passes cleanly instead of failing as a bogus Law Book shard name.
+	// 3. Plain `.md` file without receipts passes cleanly instead of failing as a bogus Rules shard name.
 	plainMD := filepath.Join(tmp, "NOTES.md")
 	_ = os.WriteFile(plainMD, []byte("# Design Notes\n\nPlain Markdown without tokens.\n"), 0o600)
 	_ = captureOutput(t, func() {

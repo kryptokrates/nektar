@@ -37,7 +37,7 @@ type SealedLawBookRecord struct {
 	Plaintext  []byte                  `json:"plaintext,omitempty"` // ONLY honoured when Tier==0 && Envelope==nil
 }
 
-// KeylessEvalInput carries ONLY encrypted Law Book records, manifests, and the caller's signed KeyRing.
+// KeylessEvalInput carries ONLY encrypted Rules records, manifests, and the caller's signed KeyRing.
 // Crucially, it holds ZERO *Service, ZERO *lattice.Manager, and ZERO wallet/RootProvider references.
 type KeylessEvalInput struct {
 	Shard                string
@@ -388,7 +388,7 @@ func extractStrictGroundAtomsAndAssertions(plain []byte) ([]string, []core.Canon
 	return out, allAss
 }
 
-// extractStrictGroundAtomsFromPayload parses strict ground Mangle facts from either a JSON Law Book
+// extractStrictGroundAtomsFromPayload parses strict ground Mangle facts from either JSON Rules
 // envelope (`{"atoms":[...]}` / `{"assertion":...}`) or line-delimited `.mg` ground facts.
 // Free-form prose or non-ground rules inside fact records are rejected/ignored cleanly.
 func extractStrictGroundAtomsFromPayload(plain []byte) []string {

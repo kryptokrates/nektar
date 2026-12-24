@@ -117,10 +117,10 @@ func (w *gateStreamWorker) mapVerdict(ctx context.Context, act normalizedGateAct
 	case "PROVEN":
 		return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, w.targetSh), Receipt: rcptTok}
 	case "DENIED":
-		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("DENIED by Law Book %q for %s(%q)", w.targetSh, act.ToolClass, act.Target), Receipt: rcptTok}
+		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("DENIED by Rules %q for %s(%q)", w.targetSh, act.ToolClass, act.Target), Receipt: rcptTok}
 	case "UNPROVABLE":
 		if approvedOnce {
-			return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Law Book", escID), Receipt: rcptTok}
+			return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Rules", escID), Receipt: rcptTok}
 		}
 		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: w.bundle.PrincipalPubHex, Space: w.targetSh, ToolClass: act.ToolClass, Target: act.Target, TargetServer: w.targetSrv, CLIMode: w.mode, CLIExplicit: w.modeExplicit, AuthFetch: w.af})
 		action := "block"
@@ -162,15 +162,17 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 	}
 
 	var cKey string
-	gwCfg, _ := glasswall.Load(glasswall.DefaultConfigPath())
-	liveMode := glasswall.ResolveEffectiveModeForAction(gwCfg, glasswall.ActionModeRequest{
-		Agent:       act.Harness,
-		Space:       w.targetSh,
-		ToolClass:   act.ToolClass,
-		Target:      act.Target,
-		CLIFallback: w.mode,
-		CLIExplicit: w.modeExplicit,
-	})
+	liveMode := glasswall.ModeStrict
+	if gwCfg, cfgErr := cli.FetchLiveGlassWallConfig(ctx, w.targetSrv, w.af); cfgErr == nil {
+		liveMode = glasswall.ResolveEffectiveModeForAction(gwCfg, glasswall.ActionModeRequest{
+			Agent:       act.Harness,
+			Space:       w.targetSh,
+			ToolClass:   act.ToolClass,
+			Target:      act.Target,
+			CLIFallback: w.mode,
+			CLIExplicit: w.modeExplicit,
+		})
+	}
 	for _, sub := range act.SubActions {
 		if glasswall.IsCrownJewelAction(sub.ToolClass, sub.Target) {
 			liveMode = glasswall.ModeStrict

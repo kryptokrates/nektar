@@ -117,7 +117,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 		t.Fatalf("SECURITY FAILURE: VerifyAuditBundle accepted PROVEN negation derivation without ABox non-membership proof! %+v", badVer)
 	}
 
-	// 4. Adjudicate 9000 > 5000 -> UNPROVABLE (honest attestation + independent .zip Law Book replay!).
+	// 4. Adjudicate 9000 > 5000 -> UNPROVABLE (honest attestation + independent .zip Rules replay!).
 	resUnprov, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "governor",
 		QueryAtom: `can_spend("agent-1", "eur", 9000)`,
@@ -125,7 +125,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate(9000): %v", err)
 	}
-	if resUnprov.Verdict != core.VerdictUnprovable || !resUnprov.AttestationOnly || !strings.Contains(resUnprov.HonestyNote, "Law Book .zip") {
+	if resUnprov.Verdict != core.VerdictUnprovable || !resUnprov.AttestationOnly || !strings.Contains(resUnprov.HonestyNote, "Rules .zip") {
 		t.Fatalf("expected honest UNPROVABLE attestation, got verdict=%s attest=%v note=%q", resUnprov.Verdict, resUnprov.AttestationOnly, resUnprov.HonestyNote)
 	}
 	verUnprov, err := verifycore.VerifyAuditBundle(ctx, resUnprov.Bundle, verifycore.AuditVerifyOptions{OfflineStructural: true, AllowUnanchored: true})
@@ -161,7 +161,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 
 // Flagship Suite 2 — Multi-Clearance GGM KeyRing Mathematical Isolation:
 // Analyst (L0+L25, epochs [1..1], finance/public) vs Compliance Officer (L0+L25+L80, epochs [1..2], both domains)
-// evaluated against the EXACT SAME encrypted SQLite Law Book!
+// evaluated against the EXACT SAME encrypted SQLite Rules!
 func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newRobotJudgeNode(t)

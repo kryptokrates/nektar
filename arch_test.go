@@ -36,7 +36,7 @@ var packageLayer = map[string]int{
 	"judge":     3,
 	"evalsuite": 3,
 
-	// Layer 4: Formal Law Book & Live Oracle / Community Pool Store (BRC-105).
+	// Layer 4: Formal Rules & Live Oracle / Community Pool Store (BRC-105).
 	"verdictstore": 4,
 
 	// Layer 5: HTTP / MCP server transport & Cobra CLI scaffolding.
@@ -213,7 +213,7 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 		"github.com/google/go-sev-guest",
 		"github.com/odvcencio/gotreesitter",
 		"github.com/knights-analytics/hugot",
-		// Robot Judge Glass Wall purity bans (v0.4+): zero neural NLP, scraping, Markdown sync, IDE docking, or vector search.
+		// Rules Glass Wall purity bans (v0.4+): zero neural NLP, scraping, Markdown sync, IDE docking, or vector search.
 		"github.com/tsawler/prose",
 		"github.com/speakeasy-api/agenthooks",
 		"github.com/baum-ai/goredact",
@@ -234,7 +234,7 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 			p := strings.Trim(imp.Path.Value, `"`)
 			for _, bad := range forbiddenImports {
 				if p == bad || strings.HasPrefix(p, bad+"/") {
-					t.Errorf("%s: forbidden dependency %q (violates Robot Judge purity boundary)", relPath, p)
+					t.Errorf("%s: forbidden dependency %q (violates Rules purity boundary)", relPath, p)
 				}
 			}
 			// Glass Wall invariant: formal logic, policy, render, shellcanon, glasswall, ilangpack, offers, and offline verifycore packages must never make outbound HTTP calls.

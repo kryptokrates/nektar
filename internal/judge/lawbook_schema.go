@@ -12,7 +12,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// LawBookSchema is a compact, GGM-bounded structural view of a Law Book shard designed for fast
+// LawBookSchema is a compact, GGM-bounded structural view of a Rules shard designed for fast
 // LLM/MCP inspection (< 2 ms from CompiledShardCache) without computing full cryptographic
 // InstanceDAG Merkle bundles or exposing facts/rules above the caller's clearance ceiling.
 type LawBookSchema struct {

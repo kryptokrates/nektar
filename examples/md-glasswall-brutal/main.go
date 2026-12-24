@@ -55,7 +55,7 @@ type brutalRunner struct {
 }
 
 func main() {
-	judgeURL := flag.String("judge", "http://127.0.0.1:18430", "Live headless Nektar Robot Judge URL (default Testnet :18430)")
+	judgeURL := flag.String("judge", "http://127.0.0.1:18430", "Live headless Nektar Rules URL (default Testnet :18430)")
 	memoryURL := flag.String("memory", "http://127.0.0.1:18432", "Live nektar-memory companion URL (default Testnet :18432)")
 	outDir := flag.String("out", "out/md-glasswall-brutal", "Output directory for inspectable Markdown, receipts, .zip, and REPORT.md")
 	flag.Parse()
@@ -243,7 +243,7 @@ func (r *brutalRunner) test0ProseVsGlassWall() (string, string, error) {
 
 	// 0b: Formal ::FACT + iLang v5.0 rule in memory/finance.md -> deterministic compile -> PROVEN + signed .zip!
 	formalMD := strings.Join([]string{
-		"# Finance Law Book (memory/finance.md)",
+		"# Finance Rules (memory/finance.md)",
 		"",
 		"Display annotation: Alice is authorized up to 5000 sats.",
 		"::ILANG::v5.0",

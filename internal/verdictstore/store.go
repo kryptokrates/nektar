@@ -2,6 +2,7 @@ package verdictstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -12,15 +13,14 @@ import (
 )
 
 const (
-	kvUsedBRC105TxIDs         = "verdictstore:used_brc105_txids"
-	kvUsedBRC105TxMeta        = "verdictstore:used_brc105_txmeta_v1"
-	kvUsedCheckoutOrders      = "verdictstore:used_checkout_orders_v1"
-	kvBRC105PaymentExceptions = "verdictstore:brc105_exceptions_v1"
-	maxBRC105Exceptions       = 256
-	maxBRC105BodyTTL          = 15 * time.Minute
-	maxBRC105BodyCount        = 64
-	maxBRC105BodyTotalBytes   = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
-	maxBRC105SingleBodyBytes  = 1 << 20 // 1 MiB max per cached response body
+	kindBRC105UsedTxMeta    = "brc105-used-txmeta"
+	kindBRC105CheckoutOrder = "brc105-checkout-order"
+	kindBRC105PaymentEx     = "brc105-payment-exception"
+	maxBRC105Exceptions     = 256
+	maxBRC105BodyTTL        = 15 * time.Minute
+	maxBRC105BodyCount      = 64
+	maxBRC105BodyTotalBytes = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
+	maxBRC105SingleBodyBytes = 1 << 20 // 1 MiB max per cached response body
 )
 
 // BRC105PaymentException records a presented payment txid that could not be matched or settled
@@ -208,15 +208,64 @@ type SettlementSummary struct {
 	ExceptionsCount int    `json:"exceptionsCount"`
 }
 
-// SettlementStats aggregates fulfilled BRC-105 oracle queries and payment exceptions from SQLite.
+func (s *Store) replayBRC105TxMeta() map[string]brc105UsedTxMeta {
+	meta := make(map[string]brc105UsedTxMeta)
+	if s == nil || s.mem == nil {
+		return meta
+	}
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105UsedTxMeta, func(key string, payload json.RawMessage) {
+		var rec brc105UsedTxMeta
+		if json.Unmarshal(payload, &rec) != nil {
+			return
+		}
+		if rec.Status == "released" {
+			delete(meta, key)
+			return
+		}
+		meta[key] = rec
+	})
+	return meta
+}
+
+func (s *Store) replayCheckoutOrders() map[string]int64 {
+	used := make(map[string]int64)
+	if s == nil || s.mem == nil {
+		return used
+	}
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105CheckoutOrder, func(key string, payload json.RawMessage) {
+		var ts int64
+		if json.Unmarshal(payload, &ts) == nil {
+			used[key] = ts
+		}
+	})
+	return used
+}
+
+func (s *Store) replayPaymentExceptions() []BRC105PaymentException {
+	var list []BRC105PaymentException
+	if s == nil || s.mem == nil {
+		return list
+	}
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105PaymentEx, func(_ string, payload json.RawMessage) {
+		var ex BRC105PaymentException
+		if json.Unmarshal(payload, &ex) == nil {
+			list = append(list, ex)
+		}
+	})
+	if len(list) > maxBRC105Exceptions {
+		list = list[len(list)-maxBRC105Exceptions:]
+	}
+	return list
+}
+
+// SettlementStats aggregates fulfilled BRC-105 oracle queries and payment exceptions from __access__ fragments.
 func (s *Store) SettlementStats() SettlementSummary {
 	if s == nil || s.mem == nil || s.mem.DB() == nil {
 		return SettlementSummary{}
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var meta map[string]brc105UsedTxMeta
-	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &meta)
+	meta := s.replayBRC105TxMeta()
 	var out SettlementSummary
 	for _, rec := range meta {
 		if strings.EqualFold(strings.TrimSpace(rec.Status), "fulfilled") || rec.Status == "" {
@@ -224,9 +273,7 @@ func (s *Store) SettlementStats() SettlementSummary {
 			out.SettledSats += rec.PaidSats
 		}
 	}
-	var ex []BRC105PaymentException
-	_, _ = s.mem.DB().GetJSON(kvBRC105PaymentExceptions, &ex)
-	out.ExceptionsCount = len(ex)
+	out.ExceptionsCount = len(s.replayPaymentExceptions())
 	return out
 }
 

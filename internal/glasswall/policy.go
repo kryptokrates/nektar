@@ -1,37 +1,27 @@
-// Package glasswall implements Nektar's 3-Zone Default-Deny GlassWall posture switch,
+// Package glasswall implements Nektar's 3-Zone Default-Deny GlassWall posture model,
 // canonical agent ID normalization, shellcanon AST-verified prefix extraction/compilation,
-// and opt-in secret-free prefix learning. It is strictly a pure-Go Layer-1 package with
-// zero LLM calls and zero net/http imports; all authorization remains in :18420's Law Book
-// and signed brc181_escalations (arXiv:2506.13246v1 aligned).
+// and crown-jewel strict locking. It is strictly a pure-Go Layer-1 package with zero LLM
+// calls, zero net/http imports, and zero local JSON sidecar files; state is persisted as
+// signed __policies__ / __access__ fragments in :18420 (arXiv:2506.13246v1 aligned).
 package glasswall
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
-
-	"github.com/kryptokrates/nektar-core/core"
 )
 
 const (
-	// ModeGuardrail blocks DENIED/self-protection/Active Law bans while letting UNPROVABLE actions run.
+	// ModeGuardrail blocks DENIED/self-protection/Rule bans while letting UNPROVABLE actions run.
 	ModeGuardrail = "guardrail"
 	// ModeStrict fails closed on UNPROVABLE actions (default-deny), filing a pending escalation on :18420.
 	ModeStrict = "strict"
 
-	// ConfigVersion is the current schema version of ~/.nektar/glass-wall.json.
+	// ConfigVersion is the current schema version of the signed glasswall-config fragment.
 	ConfigVersion = 1
-
-	// EnvConfigPath overrides ~/.nektar/glass-wall.json (useful for isolated tests).
-	EnvConfigPath = "NEKTAR_GLASSWALL_PATH"
-	// EnvLearnedPath overrides ~/.nektar/glass-wall-learned.json (useful for isolated tests).
-	EnvLearnedPath = "NEKTAR_GLASSWALL_LEARNED_PATH"
 )
 
-// Config is the thin live posture & learning switch persisted at ~/.nektar/glass-wall.json.
+// Config is the live posture & learning switch persisted as a signed __policies__ fragment.
 // By design it stores ZERO allowlist rules and ZERO approval grants.
 type Config struct {
 	Version int                          `json:"version"`
@@ -41,7 +31,7 @@ type Config struct {
 	corrupt bool
 }
 
-// Corrupt reports whether the underlying glass-wall.json existed but failed parse/schema checks.
+// Corrupt reports whether the underlying config payload failed validation (fail closed to strict).
 func (c *Config) Corrupt() bool {
 	return c != nil && c.corrupt
 }
@@ -231,139 +221,6 @@ func (c *Config) SetLearn(agent string, enabled bool) error {
 	} else {
 		delete(c.Learn, norm)
 	}
-	return nil
-}
-
-// DefaultConfigPath returns NEKTAR_GLASSWALL_PATH or ~/.nektar/glass-wall.json.
-func DefaultConfigPath() string {
-	if ov := strings.TrimSpace(os.Getenv(EnvConfigPath)); ov != "" {
-		return filepath.Clean(ov)
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".nektar", "glass-wall.json")
-}
-
-// Load reads glass-wall.json. A missing file yields the clean 3-Zone Default.
-// Any read/JSON/schema error returns a Config marked corrupt so callers fail closed to strict.
-func Load(path string) (*Config, error) {
-	clean := strings.TrimSpace(path)
-	if clean == "" {
-		return NewDefaultConfig(), nil
-	}
-	raw, err := os.ReadFile(filepath.Clean(clean)) // #nosec G304 -- operator-controlled local glasswall config path
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return NewDefaultConfig(), nil
-		}
-		return &Config{Version: ConfigVersion, corrupt: true}, fmt.Errorf("glasswall: read %s: %w", clean, err)
-	}
-	cfg, err := parseAndValidateConfig(raw)
-	if err != nil {
-		return &Config{Version: ConfigVersion, corrupt: true}, fmt.Errorf("glasswall: invalid %s (failing closed to strict): %w", clean, err)
-	}
-	return cfg, nil
-}
-
-func parseAndValidateConfig(raw []byte) (*Config, error) {
-	var cfg Config
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
-		return nil, err
-	}
-	if cfg.Version != ConfigVersion {
-		return nil, fmt.Errorf("unsupported version %d (expected %d)", cfg.Version, ConfigVersion)
-	}
-	normAgents := make(map[string]string, len(cfg.Agents))
-	for k, v := range cfg.Agents {
-		m := strings.ToLower(strings.TrimSpace(v))
-		if !isValidMode(m) {
-			return nil, fmt.Errorf("invalid agent mode %q for %q", v, k)
-		}
-		normAgents[NormalizeAgentID(k)] = m
-	}
-	cfg.Agents = normAgents
-
-	normSpaces := make(map[string]map[string]string, len(cfg.Spaces))
-	for sp, byAgent := range cfg.Spaces {
-		cleanSp := strings.TrimSpace(sp)
-		if cleanSp == "" {
-			return nil, errors.New("empty space key")
-		}
-		dst := make(map[string]string, len(byAgent))
-		for k, v := range byAgent {
-			m := strings.ToLower(strings.TrimSpace(v))
-			if !isValidMode(m) {
-				return nil, fmt.Errorf("invalid space mode %q for (%s, %s)", v, cleanSp, k)
-			}
-			dst[NormalizeAgentID(k)] = m
-		}
-		normSpaces[cleanSp] = dst
-	}
-	cfg.Spaces = normSpaces
-
-	normLearn := make(map[string]bool, len(cfg.Learn))
-	for k, v := range cfg.Learn {
-		if v {
-			normLearn[NormalizeAgentID(k)] = true
-		}
-	}
-	cfg.Learn = normLearn
-	return &cfg, nil
-}
-
-// Save atomically persists cfg with 0600 permissions and OS ACL hardening.
-func Save(path string, cfg *Config) error {
-	clean := strings.TrimSpace(path)
-	if clean == "" {
-		return errors.New("glasswall: config path is required")
-	}
-	if cfg == nil {
-		return errors.New("glasswall: nil config")
-	}
-	if cfg.corrupt {
-		return errors.New("glasswall: refusing to overwrite corrupt config without explicit reset")
-	}
-	out := *cfg
-	out.Version = ConfigVersion
-	raw, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	if _, err := parseAndValidateConfig(raw); err != nil {
-		return err
-	}
-	dir := filepath.Dir(clean)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "glass-wall-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Chmod(tmpPath, 0o600); err != nil { // #nosec G302 -- private owner config
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, clean); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	_ = core.HardenSecretFileACL(clean)
 	return nil
 }
 

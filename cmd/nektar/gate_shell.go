@@ -133,7 +133,7 @@ func evaluateGateJudgeWithAST(
 }
 
 // canonicalLocalGateDaemonNetwork returns ("main"|"testnet", true) ONLY for the default local loopback
-// Nektar Judge daemon URLs (:18420 main / :18430 testnet). Ephemeral test ports and remote URLs return false
+// Nektar Rules daemon URLs (:18420 main / :18430 testnet). Ephemeral test ports and remote URLs return false
 // so fail-closed tests and remote Judge configurations never trigger unintended local daemon spawns.
 func canonicalLocalGateDaemonNetwork(targetServer string) (string, bool) {
 	u, err := url.Parse(strings.TrimSpace(targetServer))
@@ -174,7 +174,7 @@ func ensureLocalGateDaemonPrewarmed(ctx context.Context, targetServer string) {
 	_ = tryAutoStartLocalGateDaemon(ctx, targetServer)
 }
 
-// tryAutoStartLocalGateDaemon transparently revives the local loopback Judge daemon when a host harness
+// tryAutoStartLocalGateDaemon transparently revives the local loopback Rules daemon when a host harness
 // (e.g. Hermes, Claude Code, Cursor) hits `Judge unreachable` after a reboot or daemon exit.
 // Still fails closed if the local daemon cannot start or authenticate.
 func tryAutoStartLocalGateDaemon(ctx context.Context, targetServer string) bool {

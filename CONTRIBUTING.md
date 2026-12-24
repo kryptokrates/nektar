@@ -18,7 +18,7 @@ Bug fixes, AI client hooking improvements, deterministic Rules, LightBSV overlay
 ## Areas Where Contributions Matter Most
 
 - Memory (`nektar-memory`) hooking, `[!LOCK]` secret vaulting, drift checks, and zero-LLM importers
-- Deterministic Rules, Law Books, and offline receipt verification (`internal/judge`, `internal/reasoning`, `internal/policy`, `internal/verifycore`)
+- Deterministic Rules and offline receipt verification (`internal/judge`, `internal/reasoning`, `internal/policy`, `internal/verifycore`)
 - Pre-tool-call safety gates across Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw (`cmd/nektar/gate_cmd.go`)
 - Embedded LightBSV Overlay Hub & 0-sat BRC-104 Sponsored Notarization (`internal/hub`, BRC-223 topics, `ls_nektar`, GASP sync)
 - Optional creator Live Pay-Per-Answer `BRC-105` Oracles & 3-payer anti-poisoning Community Pools (`internal/verdictstore`, `internal/offers`)

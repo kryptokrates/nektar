@@ -69,7 +69,7 @@ func TestProtectZeroDatalogPacksPlainEnglishRulesAndNonDestructiveHooks(t *testi
 		t.Fatal(err)
 	}
 
-	// 1. Arm baseline Safety Shield (`soul_baseline`) in one command.
+	// 1. Arm baseline Rules (`soul_baseline`) in one command.
 	protectOut := captureOutput(t, func() {
 		if err := cmdProtect([]string{
 			"-data-dir", dataDir,
@@ -270,26 +270,26 @@ func TestProtectDisciplineFlagsPersistAndResetOnOff(t *testing.T) {
 	if !sum.RequireVerify || !sum.TDD || len(sum.FreezePaths) != 2 {
 		t.Fatalf("expected RequireVerify=true, TDD=true, FreezePaths=2, got %+v", sum)
 	}
-	disc := loadLocalDisciplineConfig(fakeHome)
+	disc := loadDisciplineConfig(dataDir)
 	if !disc.RequireVerify || !disc.TDD || len(disc.FreezePaths) != 2 {
-		t.Fatalf("expected persisted discipline.json to hold true/true/2, got %+v", disc)
+		t.Fatalf("expected persisted __policies__ discipline fragment to hold true/true/2, got %+v", disc)
 	}
 
 	_ = captureOutput(t, func() {
-		if err := cmdProtect([]string{"--unfreeze", "-home", fakeHome}); err != nil {
+		if err := cmdProtect([]string{"--unfreeze", "-home", fakeHome, "-data-dir", dataDir}); err != nil {
 			t.Fatalf("cmdProtect --unfreeze failed: %v", err)
 		}
 	})
-	if got := loadLocalDisciplineConfig(fakeHome); len(got.FreezePaths) != 0 || !got.RequireVerify {
+	if got := loadDisciplineConfig(dataDir); len(got.FreezePaths) != 0 || !got.RequireVerify {
 		t.Fatalf("expected --unfreeze to clear only FreezePaths while keeping RequireVerify, got %+v", got)
 	}
 
 	_ = captureOutput(t, func() {
-		if err := cmdProtect([]string{"--off", "-home", fakeHome}); err != nil {
+		if err := cmdProtect([]string{"--off", "-home", fakeHome, "-data-dir", dataDir}); err != nil {
 			t.Fatalf("cmdProtect --off failed: %v", err)
 		}
 	})
-	discAfter := loadLocalDisciplineConfig(fakeHome)
+	discAfter := loadDisciplineConfig(dataDir)
 	if discAfter.RequireVerify || discAfter.TDD {
 		t.Fatalf("expected --off to clear discipline gates, got %+v", discAfter)
 	}
@@ -397,7 +397,7 @@ func TestProtectHermesIntegrationAndGateFreezeEnforcement(t *testing.T) {
 		t.Fatalf("expected 0 armed clients after --off, got %v", after)
 	}
 
-	// Verify self-protection fence blocks agents from disarming Safety Shield or tampering with nektar.json / discipline.json.
+	// Verify self-protection fence blocks agents from disarming Rules or tampering with nektar.json / discipline.json.
 	for _, cmdStr := range []string{"nektar protect --off", "nektar.exe protect -unfreeze", "nektar service stop"} {
 		actSabotage := normalizeGatePayload("hermes", gateHookPayload{
 			HookEventName: "pre_tool_call",

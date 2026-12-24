@@ -33,8 +33,8 @@ func cmdRules(args []string) error {
 		fs.PrintDefaults()
 	}
 
-	shard := bindLedgerFlag(fs, "Rulebook shard to inspect")
-	listPacks := fs.Bool("packs", false, "List built-in zero-Datalog safety packs")
+	shard := bindLedgerFlag(fs, "Rules shard to inspect")
+	listPacks := fs.Bool("packs", false, "List built-in zero-Datalog rule packs")
 	showAll := fs.Bool("all", false, "Show every expanded tier/jurisdiction PolicyDAG clause")
 	rawMangle := fs.Bool("raw", false, "Also show underlying Mangle Horn clauses")
 	showTriggers := fs.Bool("triggers", false, "Show local guardrail trigger summary (allowed vs blocked counts by rule category)")
@@ -121,7 +121,7 @@ func cmdRules(args []string) error {
 
 	if !*rawMangle && !*showAll {
 		consolidated := consolidatePlainRules(policyExpl, shardExpl)
-		disc := loadLocalDisciplineConfig("")
+		disc := loadDisciplineConfig("")
 		if disc.RequireVerify {
 			consolidated = append(consolidated, plainConsolidatedRule{
 				badge:    "[GATE]",
@@ -185,7 +185,7 @@ func cmdRules(args []string) error {
 	}
 
 	printExplainedList("Unbreakable Base Safety Boundaries (Public zone)", policyExpl, 12)
-	printExplainedList("Rulebook Logic ("+shardVal+")", shardExpl, 12)
+	printExplainedList("Rules Logic ("+shardVal+")", shardExpl, 12)
 	if !*rawMangle {
 		fmt.Println("  Tip: pass `--all` to show every tier clause, or `--raw` to audit compiled Mangle.")
 	}
@@ -361,7 +361,7 @@ func printBuiltinSafetyPacks(lang string, asJSON bool) error {
 	if asJSON {
 		return printJSON(map[string]any{"ok": true, "count": len(packs), "packs": packs})
 	}
-	fmt.Println("Built-in Zero-Datalog Safety Packs (activate with `nektar protect`):")
+	fmt.Println("Built-in Zero-Datalog Rule Packs (activate with `nektar protect`):")
 	fmt.Println()
 	cmdHint := map[string]string{
 		"soul_baseline":       "nektar protect",

@@ -562,7 +562,7 @@ func queryGateJudge(
 	}
 	if strings.EqualFold(adj.Verdict, "DENIED") {
 		if srcFrag := extractLawSourceFragmentRef(adj.Proof); srcFrag != "" {
-			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Active Law from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), false
+			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Rule from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), false
 		}
 	}
 	if strings.EqualFold(adj.Verdict, "UNPROVABLE") && adj.OperatorApprovedOnce && adj.EscalationID != "" {
@@ -598,7 +598,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	credPath := fs.String("credential", os.Getenv("NEKTAR_CREDENTIAL"), "Path to self-custodied agent .cred.json (recommended: ~/.config/nektar/creds/<agent>.cred.json)")
 	identityOverride := fs.String("identity", os.Getenv("NEKTAR_AGENT_IDENTITY"), "Optional override path to agent.identity.json")
 	serverOverride := fs.String("server", os.Getenv("NEKTAR_SERVER_URL"), "Judge server URL override")
-	ledgerOverride := fs.String("space", "", "Space name override (holds the Law Book rules)")
+	ledgerOverride := fs.String("space", "", "Space name override (holds the Rules)")
 	fs.StringVar(ledgerOverride, "ledger", "", "Alias for -space")
 	fs.StringVar(ledgerOverride, "shard", "", "Alias for -space")
 	modeFlag := fs.String("mode", "strict", "Enforcement mode on UNPROVABLE: strict (default fail-closed) | guardrail (block DENIED only)")
@@ -693,10 +693,10 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	case "PROVEN":
 		return emitGateDecision(act.Harness, true, fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, targetShard), res.receiptToken, stdout, stderr)
 	case "DENIED":
-		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Law Book %q for %s(%q)", targetShard, res.effAct.ToolClass, res.effAct.Target), res.receiptToken, stdout, stderr)
+		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Rules %q for %s(%q)", targetShard, res.effAct.ToolClass, res.effAct.Target), res.receiptToken, stdout, stderr)
 	case "UNPROVABLE":
 		if res.approvedOnce {
-			return emitGateDecision(act.Harness, true, fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Law Book", res.errMsg), res.receiptToken, stdout, stderr)
+			return emitGateDecision(act.Harness, true, fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Rules", res.errMsg), res.receiptToken, stdout, stderr)
 		}
 		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: bundle.PrincipalPubHex, Space: targetShard, ToolClass: res.effAct.ToolClass, Target: res.effAct.Target, TargetServer: targetServer, CLIMode: mode, CLIExplicit: modeExplicit, AuthFetch: af})
 		return emitGateDecision(act.Harness, allow, msg, res.receiptToken, stdout, stderr)

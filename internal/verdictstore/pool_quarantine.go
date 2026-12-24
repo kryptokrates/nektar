@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -22,14 +23,42 @@ import (
 
 const (
 	CommunityPoolShard            = "community-md-pool"
-	kvPoolSubmissions             = "verdictstore:pool:submissions:v1"
-	kvPoolUsedEndorseTxIDs        = "verdictstore:pool:used_txids:v1"
+	kindPoolSubmissionMeta        = "pool-submission-meta"
+	kindPoolUsedEndorseTxID       = "pool-used-endorse-txid"
 	DefaultPoolMinUniquePayers    = 3
 	DefaultPoolMinSettledSats     = 75
 	DefaultPoolMinEndorsementSats = 25
 	MainnetPoolMinEndorsementSats = 1_000
 	MainnetPoolMinSettledSats     = 3_000
 )
+
+func (s *Store) replayPoolSubmissions() map[string]CommunityPoolSubmission {
+	subs := make(map[string]CommunityPoolSubmission)
+	if s == nil || s.mem == nil {
+		return subs
+	}
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindPoolSubmissionMeta, func(key string, payload json.RawMessage) {
+		var sub CommunityPoolSubmission
+		if json.Unmarshal(payload, &sub) == nil && key != "" {
+			subs[key] = sub
+		}
+	})
+	return subs
+}
+
+func (s *Store) replayPoolUsedEndorseTxIDs() map[string]string {
+	used := make(map[string]string)
+	if s == nil || s.mem == nil {
+		return used
+	}
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindPoolUsedEndorseTxID, func(key string, payload json.RawMessage) {
+		var subID string
+		if json.Unmarshal(payload, &subID) == nil && key != "" {
+			used[key] = subID
+		}
+	})
+	return used
+}
 
 var poolBasePublicBans = []string{
 	`forbid_ingest_md(F) :- poison_flagged(F).`,
@@ -211,7 +240,7 @@ func scanCommunityMarkdownForPoison(md string) []string {
 }
 
 // SubmitCommunityNote quarantines an incoming Markdown note in memory/imports/, runs deterministic Public-zone
-// secret & prompt-injection scans, and commits base facts to the community-md-pool Law Book.
+// secret & prompt-injection scans, and commits base facts to the community-md-pool Rules.
 func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput) (*CommunityPoolSubmission, error) {
 	if err := s.ensureCommunityPoolInitialized(ctx); err != nil {
 		return nil, err
@@ -229,11 +258,7 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 
 	contentSHA := hex.EncodeToString(core.SHA256([]byte(in.Markdown)))
 	s.mu.Lock()
-	var existingSubs map[string]CommunityPoolSubmission
-	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &existingSubs); gErr != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
-	}
+	existingSubs := s.replayPoolSubmissions()
 	if prev, dup := existingSubs[id]; dup {
 		s.mu.Unlock()
 		if prev.ContentSHA256 != contentSHA {
@@ -292,14 +317,7 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 	}
 
 	s.mu.Lock()
-	var subs map[string]CommunityPoolSubmission
-	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &subs); gErr != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
-	}
-	if subs == nil {
-		subs = make(map[string]CommunityPoolSubmission)
-	}
+	subs := s.replayPoolSubmissions()
 	if prev, dup := subs[id]; dup {
 		s.mu.Unlock()
 		if prev.ContentSHA256 != contentSHA {
@@ -310,8 +328,7 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 	}
 	metaOnly := sub
 	metaOnly.Markdown = "" // authoritative Markdown payload lives in CommunityPoolShard fragment
-	subs[id] = metaOnly
-	err = s.mem.DB().SetJSON(kvPoolSubmissions, subs)
+	err = s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindPoolSubmissionMeta, id, metaOnly)
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -377,24 +394,13 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 	}
 
 	s.mu.Lock()
-	var subs map[string]CommunityPoolSubmission
-	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &subs); gErr != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
-	}
+	subs := s.replayPoolSubmissions()
 	sub, exists := subs[id]
 	if !exists {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("verdictstore: submission %q not found", id)
 	}
-	var usedTx map[string]string
-	if _, gErr := s.mem.DB().GetJSON(kvPoolUsedEndorseTxIDs, &usedTx); gErr != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("verdictstore: read used endorsement txids: %w", gErr)
-	}
-	if usedTx == nil {
-		usedTx = make(map[string]string)
-	}
+	usedTx := s.replayPoolUsedEndorseTxIDs()
 	if _, replay := usedTx[pv.TxID]; replay {
 		s.mu.Unlock()
 		return nil, ErrBRC105PaymentReplayed
@@ -463,13 +469,11 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 			return nil, aErr
 		}
 	}
-	usedTx[pv.TxID] = id
-	if sErr := s.mem.DB().SetJSON(kvPoolUsedEndorseTxIDs, usedTx); sErr != nil {
+	if sErr := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindPoolUsedEndorseTxID, pv.TxID, id); sErr != nil {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("verdictstore: persist endorsement txid: %w", sErr)
 	}
-	subs[id] = sub
-	if sErr := s.mem.DB().SetJSON(kvPoolSubmissions, subs); sErr != nil {
+	if sErr := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindPoolSubmissionMeta, id, sub); sErr != nil {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("verdictstore: persist pool submission: %w", sErr)
 	}
@@ -503,9 +507,7 @@ func (s *Store) EvaluateAndPromoteCommunityNote(ctx context.Context, agentID, su
 		ag = "local-agent"
 	}
 	s.mu.RLock()
-	var subs map[string]CommunityPoolSubmission
-	_, _ = s.mem.DB().GetJSON(kvPoolSubmissions, &subs)
-	sub, ok := subs[id]
+	sub, ok := s.replayPoolSubmissions()[id]
 	s.mu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("verdictstore: submission %q not found", id)
@@ -531,14 +533,7 @@ func (s *Store) EvaluateAndPromoteCommunityNote(ctx context.Context, agentID, su
 	}
 
 	s.mu.Lock()
-	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &subs); gErr != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
-	}
-	if subs == nil {
-		subs = make(map[string]CommunityPoolSubmission)
-	}
-	latest := subs[id]
+	latest := s.replayPoolSubmissions()[id]
 	latest.LastVerdict = verdict
 	latest.ReceiptToken = adj.ReceiptToken
 	switch verdict {
@@ -547,8 +542,7 @@ func (s *Store) EvaluateAndPromoteCommunityNote(ctx context.Context, agentID, su
 	case "DENIED":
 		latest.Status = "blocked"
 	}
-	subs[id] = latest
-	if sErr := s.mem.DB().SetJSON(kvPoolSubmissions, subs); sErr != nil {
+	if sErr := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindPoolSubmissionMeta, id, latest); sErr != nil {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("verdictstore: persist pool evaluation: %w", sErr)
 	}
@@ -579,8 +573,7 @@ func (s *Store) EvaluateAndPromoteCommunityNote(ctx context.Context, agentID, su
 func (s *Store) ListCommunityNotes() []CommunityPoolSubmission {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var subs map[string]CommunityPoolSubmission
-	_, _ = s.mem.DB().GetJSON(kvPoolSubmissions, &subs)
+	subs := s.replayPoolSubmissions()
 	out := make([]CommunityPoolSubmission, 0, len(subs))
 	for _, sub := range subs {
 		out = append(out, sub)

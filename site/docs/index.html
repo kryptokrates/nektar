@@ -141,7 +141,7 @@ curl -fsSL https://nektar.run/install.sh | sh
 # Windows PowerShell
 irm https://nektar.run/install.ps1 | iex
 
-# Start local engines (:18420 + :18422), connect agents, arm safety shield
+# Start local engines (:18420 + :18422), connect agents, arm Rules
 nektar setup
 
 # 60-second demo: Agent A saves a fix -> Agent B reuses it -> force-push blocked
@@ -163,7 +163,7 @@ nektar demo -open</pre>
             <summary>How it fits together: two tiny headless daemons (~22 MB RAM)</summary>
             <ul>
               <li><strong>Memory (<code>nektar-memory</code>, <code>:18422</code>):</strong> Encrypted Git-versioned notes, &lt;5 ms search, &lt;2 ms code-drift checks, <code>[!LOCK]</code> isolation, Secret Doors, Proof Cards, and 6 MCP tools.</li>
-              <li><strong>Rules (<code>nektar</code>, <code>:18420</code>):</strong> Deterministic rule engine, pre-tool Safety Shield, protected system rules, scoped Handoff Keys, offline verifier, and 3 MCP tools.</li>
+              <li><strong>Rules (<code>nektar</code>, <code>:18420</code>):</strong> Deterministic rule engine, pre-tool Rules, protected system rules, scoped Handoff Keys, offline verifier, and 3 MCP tools.</li>
             </ul>
             <p><code>nektar mcp</code> combines both into one <strong>9-tool</strong> MCP server over stdio. Keeping storage and rules in separate processes prevents untrusted chat notes from modifying your safety rules.</p>
           </details>
@@ -249,7 +249,7 @@ nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only</p
             System prompts are polite requests, not boundaries. <code>nektar</code> evaluates every protected write and risky tool call <strong>outside the AI</strong> with pure deterministic logic (zero LLM calls inside the trust boundary).
           </p>
 
-          <h3 id="protect">One-command safety packs</h3>
+          <h3 id="protect">One-command rule packs</h3>
           <div class="docs-code">
             <pre class="mono">nektar protect --autopilot --web-shield
 nektar protect --test "git push --force origin main"
@@ -336,7 +336,7 @@ nektar pr verify</pre>
           <div class="callout">
             <div class="callout-title">What a receipt proves</div>
             <p>
-              A receipt uses cryptographic selective disclosure — revealing only the cited records and their proof paths — to verify that data was <strong>saved, unaltered afterward, and derived from your written rules</strong>. It never certifies that an external claim is true in the real world. Short <code>UNPROVABLE</code> receipts are signed attestations from the node operator; independent third-party replay uses a full exported Law Book snapshot.
+              A receipt uses cryptographic selective disclosure — revealing only the cited records and their proof paths — to verify that data was <strong>saved, unaltered afterward, and derived from your written rules</strong>. It never certifies that an external claim is true in the real world. Short <code>UNPROVABLE</code> receipts are signed attestations from the node operator; independent third-party replay uses a full exported Rules snapshot.
             </p>
           </div>
         </section>
@@ -367,10 +367,10 @@ nektar pr verify</pre>
           <div class="callout" id="mcp-security">
             <div class="callout-title">Local agent permissions &amp; protected rules</div>
             <p>
-              Connected local editors and assistants authenticate with a per-client token and can read/write <code>Public</code> and <code>Working Memory</code>, manage project Law Book rules, run checks, and verify receipts out of the box.
+              Connected local editors and assistants authenticate with a per-client token and can read/write <code>Public</code> and <code>Working Memory</code>, manage project Rules, run checks, and verify receipts out of the box.
             </p>
             <p>
-              Even under prompt injection, agents cannot modify protected system Law Books (<code>governance</code>, <code>safety</code>, <code>default-shield</code>, <code>__*</code>), global safety policies, <code>Locked Vault</code> secrets, arbitrary host files, or trigger on-chain spend.
+              Even under prompt injection, agents cannot modify protected system Rules (<code>governance</code>, <code>safety</code>, <code>default-shield</code>, <code>__*</code>), global safety policies, <code>Locked Vault</code> secrets, arbitrary host files, or trigger on-chain spend.
             </p>
           </div>
 
@@ -383,7 +383,7 @@ nektar pr verify</pre>
               <tr><td><code>nektar://welcome</code></td><td>Starter quickstart notes and active Access Zone names.</td></tr>
               <tr><td><code>nektar://spaces</code></td><td>Compact overview of Memory Spaces and branch heads.</td></tr>
               <tr><td><code>nektar://hygiene</code></td><td>Workspace drift, stale notes, contradictions, and Locked Vault isolation summary.</td></tr>
-              <tr><td><code>nektar://rules</code></td><td>Local Law Books, fact/rule counts, protected-rule status, and active policy root.</td></tr>
+              <tr><td><code>nektar://rules</code></td><td>Local Rules, fact/rule counts, protected-rule status, and active policy root.</td></tr>
             </tbody>
           </table>
           <p>
@@ -506,7 +506,7 @@ nektar doctor --mainnet --hub</pre>
             <tbody>
               <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Memory notes and its Rules.</td></tr>
               <tr><td><strong>Access Zones</strong></td><td>Three privacy levels: <code>Public</code> (safe to share &amp; base safety bans), <code>Working Memory</code> (local agents), and <code>Locked Vault</code> (<code>[!LOCK]</code> secrets).</td></tr>
-              <tr><td><strong>Law Book</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
+              <tr><td><strong>Rules</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
               <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
               <tr><td><strong>Proof Card</strong></td><td>Self-contained <code>.proof.html</code> file anyone can open and verify offline.</td></tr>
               <tr><td><strong>Receipt</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) linking a verdict or grounded note to exact cited records.</td></tr>
@@ -606,7 +606,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'handoff',
             title: 'PR Proofs & Session Handoff',
             badge: ['open', 'Open-world'],
-            desc: 'Create PR proof blocks, share/adopt Proof Cards, build boot/paste packets, promote facts to Law Books, and issue scoped Handoff Keys.',
+            desc: 'Create PR proof blocks, share/adopt Proof Cards, build boot/paste packets, promote facts to Rules, and issue scoped Handoff Keys.',
             params: 'action* (pr_proof|share|adopt|boot_packet|paste_packet|handoff_review|promote_to_judge|issue_keyring|rotate_epoch|export_zip|import_zip), space, zone, cardSource, targetSpace, expectedIssuerPubHex, zipBase64'
           }
         ];
@@ -614,9 +614,9 @@ nektar doctor --mainnet --hub</pre>
         const MCP_IMMUNE = [
           {
             name: 'rules',
-            title: 'Law Books',
+            title: 'Rules',
             badge: ['write', 'Write · RO in strict'],
-            desc: 'List and inspect Law Books by <code>space</code>, author facts and deterministic rules across Access Zones, or export signed snapshots.',
+            desc: 'List and inspect Rules by <code>space</code>, author facts and deterministic rules across Access Zones, or export signed snapshots.',
             params: 'action (list|status|schema|state|transitions|add_facts|add_rules|export_zip), space, zone, maxZone, atoms, rules, entries, includeRules, includeTransitions'
           },
           {
@@ -630,7 +630,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'verify',
             title: 'Verify Receipt or Proof',
             badge: ['ro', 'Read-only'],
-            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> tokens (both Memory &amp; Law Books), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
+            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> tokens (both Memory &amp; Rules), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
             params: 'action (token|pr_proof|bundle|lawbook|instance_dag), token, tokens[], markdown, bundle, zipBase64, queryAtom'
           }
         ];
@@ -651,7 +651,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'protect / rules / gate',
             roleText: 'Rules & shield',
             keywords: 'protect autopilot web-shield rules gate pretooluse proxy strict',
-            desc: 'Arm safety packs, read active rules in plain English, test blocked commands, or run the fail-closed PreToolUse hook / HTTP proof proxy.',
+            desc: 'Arm rule packs, read active rules in plain English, test blocked commands, or run the fail-closed PreToolUse hook / HTTP proof proxy.',
             example: 'nektar protect --autopilot --web-shield\nnektar protect --test "git push --force origin main"\nnektar rules'
           },
           {
@@ -742,7 +742,7 @@ nektar doctor --mainnet --hub</pre>
           ['POST /mcp', 'Streamable HTTP MCP endpoint (:18420 Rules, :18422 Memory; unified via nektar mcp).'],
           ['GET /v1/spaces, /v1/hygiene/summary, POST /v1/remember, /v1/recall', 'Memory Spaces, drift hygiene, search, and notes (:18422).'],
           ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Proof Cards and automatic work-proof promotion (:18422).'],
-          ['GET|POST /v1/lawbook/{space}/*, POST /v1/adjudicate', 'Law Book state, facts/rules, scoped snapshot exports, and deterministic verdicts (:18420).'],
+          ['GET|POST /v1/lawbook/{space}/*, POST /v1/adjudicate', 'Rules state, facts/rules, scoped snapshot exports, and deterministic verdicts (:18420).'],
           ['POST /v1/verify/*, GET /v1/verify/{token}', 'Stateless offline verification for tokens, .receipt.json bundles, and signed snapshots.'],
           ['GET /v1/sync/status, POST /v1/sync/now', 'Check paired device sync state or trigger sync across already-paired devices (:18420).'],
           ['POST /v1/brain/*, GET|POST /v1/doors/{space}/*', 'Note consolidation, signed handoffs, and Secret Door status (:18422).']

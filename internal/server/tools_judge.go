@@ -30,7 +30,7 @@ type MCPAssertFactEntry struct {
 	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 }
 type MCPAssertFactInput struct {
-	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
@@ -61,7 +61,7 @@ type MCPCommitRuleEntry struct {
 	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 }
 type MCPCommitRuleInput struct {
-	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
@@ -82,7 +82,7 @@ type MCPCommitRuleInput struct {
 type MCPAdjudicateQuery struct {
 	QueryAtom            string                   `json:"queryAtom" jsonschema:"Strict ground Mangle query atom to prove or refute"`
 	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
-	QueryFacts           []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated alongside the Rulebook without mutating it"`
+	QueryFacts           []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated alongside the Rules without mutating them"`
 	PolicyAction         string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
 	PolicyResource       *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
 	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional per-query PolicyDAG context attributes"`
@@ -92,16 +92,16 @@ type MCPAdjudicateQuery struct {
 }
 
 type MCPAdjudicateInput struct {
-	Space                string                   `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Space                string                   `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
 	Ledger               string                   `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard                string                   `json:"shard,omitempty" jsonschema:"Alias for space"`
-	HubURL               string                   `json:"hubUrl,omitempty" jsonschema:"External paid Rulebook mode: Hub URL hosting the provider's signed Capability Manifest"`
-	OfferID              string                   `json:"offerId,omitempty" jsonschema:"External paid Rulebook mode: Offer ID discovered on hubUrl; pays via BRC-105 HTTP 402 and verifies AuditBundle + RulesRoot offline"`
-	MaxPriceSats         uint64                   `json:"maxPriceSats,omitempty" jsonschema:"External paid Rulebook mode: buyer maximum satoshis willing to pay per check (default: 100)"`
+	HubURL               string                   `json:"hubUrl,omitempty" jsonschema:"External paid Rules mode: Hub URL hosting the provider's signed Capability Manifest"`
+	OfferID              string                   `json:"offerId,omitempty" jsonschema:"External paid Rules mode: Offer ID discovered on hubUrl; pays via BRC-105 HTTP 402 and verifies AuditBundle + RulesRoot offline"`
+	MaxPriceSats         uint64                   `json:"maxPriceSats,omitempty" jsonschema:"External paid Rules mode: buyer maximum satoshis willing to pay per check (default: 100)"`
 	QueryAtom            string                   `json:"queryAtom,omitempty" jsonschema:"Strict ground Mangle query atom to prove or refute (omit when using queries[])"`
 	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
 	QueryFacts           []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated without persisting them"`
-	Queries              []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Law Book snapshot (or paid external Hub offer)"`
+	Queries              []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Rules snapshot (or paid external Hub offer)"`
 	KeyRing              map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
 	MaxZone              string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Zone ceiling: public | working_memory | locked_vault"`
 	MaxTier              *int                     `json:"maxTier,omitempty" jsonschema:"Optional operator-only CLKA tier ceiling (e.g. 25 excludes Tier 80 secrets via a real GGM KeyRing); rejected for delegated agents"`
@@ -121,7 +121,7 @@ type MCPAdjudicateInput struct {
 
 type MCPLedgerInput struct {
 	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|list_mounts|ask_mounted_oracle"`
-	Space              string                       `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Space              string                       `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for space"`
 	MaxTier            *int                         `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
@@ -129,7 +129,7 @@ type MCPLedgerInput struct {
 	HubURL             string                       `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
 	OfferID            string                       `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, revoke_offer, or deploy_rulebook"`
 	Title              string                       `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer or deploy_rulebook"`
-	Summary            string                       `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rulebook validates (publish_offer or deploy_rulebook)"`
+	Summary            string                       `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rules validate (publish_offer or deploy_rulebook)"`
 	Category           string                       `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
 	AdjudicateURL      string                       `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
 	Tunnel             bool                         `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
@@ -154,7 +154,7 @@ type MCPLedgerInput struct {
 	QueryAtom          string                       `json:"queryAtom,omitempty" jsonschema:"For action=ask_mounted_oracle: optional formal ground query atom"`
 	QueryFacts         []string                     `json:"queryFacts,omitempty" jsonschema:"For action=ask_mounted_oracle: optional ephemeral input_*/req_*/case_* facts"`
 	MaxPriceSats       uint64                       `json:"maxPriceSats,omitempty" jsonschema:"For action=ask_mounted_oracle: optional per-call cap (clamped to owner's Trusted Mount maxPriceSats)"`
-	AllowPublicMemory  bool                         `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Level-0 Public Markdown recall alongside Rulebook checks"`
+	AllowPublicMemory  bool                         `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Public Markdown recall alongside Rules checks"`
 	MemorySpace        string                       `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Memory Space name for Public recall"`
 }
 
@@ -166,10 +166,10 @@ type MCPVerifyJudgeInput struct {
 	Bundle               json.RawMessage `json:"bundle,omitempty" jsonschema:"Standalone .receipt.json AuditBundle JSON object"`
 	InstanceDAG          json.RawMessage `json:"instanceDag,omitempty" jsonschema:"Signed §17 InstanceDAGBundle JSON object"`
 	DisclosureKeyRing    json.RawMessage `json:"disclosureKeyRing,omitempty" jsonschema:"Optional higher-tier GGM KeyRing JSON to decrypt redacted SealedEnvelopes offline"`
-	ZipBase64            string          `json:"zipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Law Book archive"`
+	ZipBase64            string          `json:"zipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Rules archive"`
 	LawBookZipBase64     string          `json:"lawBookZipBase64,omitempty" jsonschema:"Alias for zipBase64"`
-	LawBookZipPath       string          `json:"lawBookZipPath,omitempty" jsonschema:"Local file path to a signed .zip Law Book archive (preferred over base64 for local offline verification)"`
-	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline .zip Law Book replay"`
+	LawBookZipPath       string          `json:"lawBookZipPath,omitempty" jsonschema:"Local file path to a signed .zip Rules archive (preferred over base64 for local offline verification)"`
+	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline .zip Rules replay"`
 	ExpectedIssuerPubHex string          `json:"expectedIssuerPubHex,omitempty" jsonschema:"Optional pinned issuer pubkey hex"`
 	OfflineStructural    bool            `json:"offlineStructural,omitempty" jsonschema:"Verify SPV structure offline without network tracker"`
 	AllowUnanchored      bool            `json:"allowUnanchored,omitempty" jsonschema:"Accept signed unanchored draft bundles"`

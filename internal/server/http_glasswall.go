@@ -53,6 +53,16 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 		saved, ag, err := a.mem.ApplyGlassWallAction(r.Context(), req)
 		return http.StatusOK, map[string]any{"ok": true, "agent": ag, "config": saved}, err
 	})
+	reg("POST /v1/glass-wall/learned", true, func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var e glasswall.LearnedEntry
+		if err := dec(w, r, &e); err != nil {
+			return http.StatusBadRequest, nil, err
+		}
+		if err := a.mem.RecordGlassWallLearned(r.Context(), e); err != nil {
+			return http.StatusInternalServerError, nil, err
+		}
+		return http.StatusAccepted, map[string]any{"ok": true}, nil
+	})
 	reg("GET /v1/glass-wall/discipline", true, func(_ http.ResponseWriter, _ *http.Request) (int, any, error) {
 		return http.StatusOK, map[string]any{"ok": true, "discipline": a.mem.LoadDisciplineConfig()}, nil
 	})
@@ -99,7 +109,7 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 		}
 		out := map[string]any{"ok": true, "rule": c}
 		if escID := strings.TrimSpace(req.EscalationID); escID != "" {
-			if _, dErr := a.mem.DecideBRC181Escalation(r.Context(), escID, true, "promoted to Law Book rule "+c.RuleID); dErr != nil {
+			if _, dErr := a.mem.DecideBRC181Escalation(r.Context(), escID, true, "promoted to Rules "+c.RuleID); dErr != nil {
 				out["escalationError"] = dErr.Error()
 			}
 		}

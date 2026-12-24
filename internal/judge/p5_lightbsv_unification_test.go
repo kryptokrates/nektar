@@ -56,7 +56,7 @@ func TestP5_OfflineBfingerSPVKeyRingVaultsBorgRotationAndReplication(t *testing.
 		t.Fatal("SECURITY FAILURE: tampered bfinger handle verified offline!")
 	}
 
-	// 2. Assert Law Book facts/rules, adjudicate, and verify embedded offline bfinger proof in .receipt.json & .zip!
+	// 2. Assert Rules facts/clauses, adjudicate, and verify embedded offline bfinger proof in .receipt.json & .zip!
 	if _, err := judgeSvc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "compliance", Tier: 25,
 		Atoms: []string{`approved_vendor("acme")`, `invoice_ok("inv-1", "acme", 4200)`},
@@ -167,7 +167,7 @@ func TestP5_OfflineBfingerSPVKeyRingVaultsBorgRotationAndReplication(t *testing.
 	if err != nil || batchRes == nil || anchorRes == nil {
 		t.Fatalf("AppendAuditEvent (blogs blb/bla): batch=%+v anchor=%+v err=%v", batchRes, anchorRes, err)
 	}
-	// Build a >64 KiB payload (padded Law Book .zip buffer) to exercise multi-chunk beefcat SPV streaming!
+	// Build a >64 KiB payload (padded Rules .zip buffer) to exercise multi-chunk beefcat SPV streaming!
 	largePayload := append(append([]byte(nil), zipBytes...), bytes.Repeat([]byte("nektar-lawbook-pad-"), 4096)...)
 	bstoreHash, err := judgeSvc.StoreArtifactInBstore(largePayload)
 	if err != nil {

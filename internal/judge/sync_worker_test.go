@@ -40,7 +40,7 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 	svcA, _ := newTestMemoryService(t)
 	svcB, _ := newTestMemoryService(t)
 
-	// Laptop A creates a 3-tier Law Book (L0 hard prohibition, L25 standard, L80 secret emergency budget).
+	// Laptop A creates 3-tier Rules (L0 hard prohibition, L25 standard, L80 secret emergency budget).
 	if _, err := svcA.AssertFact(ctx, AssertFactInput{
 		Shard: "semir-trail",
 		Tier:  0,
@@ -134,7 +134,7 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 		t.Fatalf("GetLawBookState B: %v", err)
 	}
 	if stateB.ABoxRoot != stateA.ABoxRoot || stateB.RulesRoot != stateA.RulesRoot {
-		t.Fatalf("Law Book roots diverged!\nA: abox=%s rules=%s\nB: abox=%s rules=%s",
+		t.Fatalf("Rules roots diverged!\nA: abox=%s rules=%s\nB: abox=%s rules=%s",
 			stateA.ABoxRoot, stateA.RulesRoot, stateB.ABoxRoot, stateB.RulesRoot)
 	}
 
@@ -251,7 +251,7 @@ func TestSyncWorkerZeroHubDirectP2PLawBookSync(t *testing.T) {
 	svcA, _ := newTestMemoryService(t)
 	svcB, _ := newTestMemoryService(t)
 
-	// Laptop A creates a 3-tier Law Book (Tier 0 hard prohibition, Tier 25 standard, Tier 80 secret).
+	// Laptop A creates 3-tier Rules (Tier 0 hard prohibition, Tier 25 standard, Tier 80 secret).
 	if _, err := svcA.AssertFact(ctx, AssertFactInput{
 		Shard: "alpine-p2p",
 		Tier:  0,
@@ -431,7 +431,7 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	svcB, _ := newTestMemoryService(t)
 	svcC, _ := newTestMemoryService(t)
 
-	// Device A creates a 3-tier Law Book.
+	// Device A creates 3-tier Rules.
 	if _, err := svcA.AssertFact(ctx, AssertFactInput{
 		Shard: "roam-book", Tier: 0,
 		Atoms: []string{`buyer("semir")`, `banned_item("doping")`},
@@ -456,7 +456,7 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Run a real Robot Judge adjudication BEFORE syncing so roam-book carries a signed v2
+	// Run a real Rules adjudication BEFORE syncing so roam-book carries a signed v2
 	// adjudication_checkpoint trace fragment — guarding against trace capsule verification regressions.
 	krA, err := svcA.IssueOwnerKeyRing(ctx, "roam-book", 0, 0, []int{0, 25}, nil)
 	if err != nil {
@@ -724,7 +724,7 @@ func TestSyncWorkerLargeOfflineDeltaChunkedHubAndP2P(t *testing.T) {
 	swB.mu.Unlock()
 	swB.Stop()
 
-	// Build a large Law Book (>350 KiB compressed .zip -> >=3 uniform 160 KiB chunks, well past the old 180 KiB cliff!)
+	// Build large Rules archive (>350 KiB compressed .zip -> >=3 uniform 160 KiB chunks, well past the old 180 KiB cliff!)
 	if _, err := svcA.AssertFact(ctx, AssertFactInput{
 		Shard: "big-book", Tier: 0,
 		Atoms: []string{`buyer("semir")`, `banned_item("doping")`},

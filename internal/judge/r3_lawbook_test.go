@@ -118,7 +118,7 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 		t.Fatalf("TOCTOU FAILURE: expected exactly 1 concurrent conflicting write to commit and 1 to reject, got succeeded=%d errs=%v", succeeded, errs)
 	}
 
-	// 5. Export signed .zip Law Book and verify + replay offline via verifycore!
+	// 5. Export signed .zip Rules archive and verify + replay offline via verifycore!
 	zipBytes, man, err := svc.ExportLawBookZip(ctx, "compliance", nil)
 	if err != nil {
 		t.Fatalf("ExportLawBookZip: %v", err)

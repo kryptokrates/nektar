@@ -127,7 +127,7 @@ type PaidMeterAuditRecord struct {
 }
 
 const (
-	kvPaidMeterAudit    = "verdictstore:paid_meter_audit:v1"
+	kindPaidMeterAudit  = "paid-meter-audit"
 	maxPaidMeterRecords = 2048
 )
 
@@ -153,24 +153,21 @@ func (s *Service) recordPaidMeterAudit(shard, normQuery string, queryFacts []str
 		PaidSats:         paidSats,
 		TimestampMS:      tr.TimestampMS,
 	}
-	unlock := s.lockShard("__paid_meter__")
-	defer unlock()
+	_ = s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindPaidMeterAudit, tr.ID, rec)
+}
+
+// ListPaidMeterAuditRecords replays hash-only metering records from __access__ fragments.
+func (s *Service) ListPaidMeterAuditRecords() []PaidMeterAuditRecord {
 	var list []PaidMeterAuditRecord
-	_, _ = s.db.GetJSON(kvPaidMeterAudit, &list)
-	list = append(list, rec)
+	s.replayStateFrags(AccessLogShard, kindPaidMeterAudit, func(_ string, payload json.RawMessage) {
+		var rec PaidMeterAuditRecord
+		if json.Unmarshal(payload, &rec) == nil {
+			list = append(list, rec)
+		}
+	})
 	if len(list) > maxPaidMeterRecords {
 		list = list[len(list)-maxPaidMeterRecords:]
 	}
-	_ = s.db.SetJSON(kvPaidMeterAudit, list)
-}
-
-// ListPaidMeterAuditRecords returns hash-only metering records persisted under Zero-Retention Paid Mode.
-func (s *Service) ListPaidMeterAuditRecords() []PaidMeterAuditRecord {
-	if s == nil || s.db == nil {
-		return nil
-	}
-	var list []PaidMeterAuditRecord
-	_, _ = s.db.GetJSON(kvPaidMeterAudit, &list)
 	return list
 }
 

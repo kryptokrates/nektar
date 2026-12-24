@@ -79,7 +79,7 @@ func parseMangleLines(raw []byte) []string {
 	return out
 }
 
-// VerifyLawBookZip performs 100% pure offline cryptographic verification of a `.zip` Law Book archive
+// VerifyLawBookZip performs 100% pure offline cryptographic verification of a `.zip` Rules archive
 // (zero SQLite, zero daemon, WASM-compatible). It recomputes ABoxRoot, RulesRoot, and PolicyRoot
 // straight from the human-readable `.mg` files and verifies the ECDSA manifest signature.
 func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZipVerifyResult, error) {
@@ -269,7 +269,7 @@ func verifyLawBookPolicyRoot(manifest LawBookArchiveManifest, polRules []string)
 	return nil
 }
 
-// IsLawBookZip reports whether zipBytes is a standard Nektar Law Book `.zip` archive (`nektar-lawbook-archive/v2`).
+// IsLawBookZip reports whether zipBytes is a standard Nektar Rules `.zip` archive (`nektar-lawbook-archive/v2`).
 func IsLawBookZip(zipBytes []byte) bool {
 	files, err := readLawBookZipEntries(zipBytes)
 	if err != nil {
@@ -299,7 +299,7 @@ func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBo
 	}
 	pubHex := strings.TrimSpace(manifest.IssuerPub)
 	if pubHex == "" || strings.TrimSpace(proof.IssuerSig) == "" {
-		return false, errors.New("lawbook_zip: signed Law Book requires non-empty issuerPub and issuerSig")
+		return false, errors.New("lawbook_zip: signed Rules archive requires non-empty issuerPub and issuerSig")
 	}
 	if len(proof.RotationChain) > 0 {
 		genPub := strings.TrimSpace(proof.GenesisIssuerPub)
@@ -342,7 +342,7 @@ func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBo
 	return true, nil
 }
 
-// ReplayQueryAgainstLawBookZip verifies a complete signed `.zip` Law Book snapshot offline and
+// ReplayQueryAgainstLawBookZip verifies a complete signed `.zip` Rules snapshot offline and
 // independently evaluates `queryAtom` under canonical mangle-go (including BuiltinLawBookRules).
 // Enables 100% independent third-party verification of `UNPROVABLE` verdicts in CLI and verifycore.wasm.
 func ReplayQueryAgainstLawBookZip(zipBytes []byte, queryAtom, expectedIssuerPubHex string) (*LawBookReplayResult, error) {

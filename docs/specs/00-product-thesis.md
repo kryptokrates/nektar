@@ -68,7 +68,7 @@ Active users hit **Memory** (`remember` / `recall`) ~50× a day and hit a `DENIE
 
 Drop *"How much money did I make selling my fragments?"* everywhere: 98% of users never arrive to monetize notes, front-door monetization triggers fear **A1**, and Nektar intentionally removed static fragment/`.zip` sales (which suffer instant copy-piracy). For the ~2% running **Live Oracles** or **Community Pools**, questions fire in this order:
 
-1. **C1 — Private Memory & IP non-exposure:** *"Can outside agents pay per check (`BRC-105` HTTP 402) without my raw notes, full rulebook, or **Locked Vault** ever leaving my machine?"* (Selective-disclosure `nektarr1.*` receipts default to `Public` ceiling; **Locked Vault** is always rejected.)
+1. **C1 — Private Memory & IP non-exposure:** *"Can outside agents pay per check (`BRC-105` HTTP 402) without my raw notes, full Rules, or **Locked Vault** ever leaving my machine?"* (Selective-disclosure `nektarr1.*` receipts default to `Public` ceiling; **Locked Vault** is always rejected.)
 2. **C2 — Unmet buyer demand (`UNPROVABLE` gap signal):** *"Which paid queries returned `UNPROVABLE` this week so I know what high-value facts or rules to add next?"*
 3. **C3 — Settled queries, satoshi earnings & node health:** *"How many paid checks settled, what did my Live Oracle earn net of fees under `SpendGuard`, and are my `--tunnel` and wallet healthy?"*
 
@@ -87,7 +87,7 @@ Running `nektar` on desktop (or double-clicking `nektar.exe`) opens a single cal
 - **Instant warm start, background tray & `cwd` Space pinning:** Auto-starts local daemons quietly, hides to the system tray on `[×]` so connected AI agents stay protected in the background, and auto-pins to the current directory's `Space` (**Q3**). Header badges show `[OFFLINE]` or `[TESTNET]` only when non-default — never a permanent `MAIN` chain badge. On headless hosts without a desktop display, `nektar` prints the plain-text `nektar status` summary.
 - **One calm main screen + focused slide-over sheets:**
   1. **Control Panel (default):** `Protection` (`Guardrail | Strict`), `Memory` (active note count, drifted count, sealed **Locked Vault** count **Q4**), `Agents` (live hook freshness **Q1** + per-agent Space scope), `Needs You` (pending approvals, 5-minute `undo` countdowns, `[DRIFTED]` alerts **Q2**, smart `Wallet low` only when paid `Trusted Mounts` or spending exist), `Todos` (shared Space checklists + signature-safe `::PROGRESS` overrides in `nektar-memory/internal/todos/todos.go`), and `Live Pulse` (last 5 events).
-  2. **Focused slide-over sheets on demand:** `Memory` (smart-grouped Spaces, Markdown reader, `[PAUSED]` toggle, RAM-only **Locked Vault** reveal, Scoped Handoff Key export), `Rules` (1-click Safety Packs syncing IDE hooks, 3-step zero-Datalog rule builder, live tester), `Sell Space & Market` (secret-scanned `[Public]` promotion checklist, `Trusted Mount` buyer allowlist, sats-only ledger), `Agents & Health` (`/v1/dock/grants` Space permissions, Doctor, Sync), and `Receipts & Verify` (`.proof.html` export, offline `nektarr1.*` / `.zip` verification **Q7**).
+  2. **Focused slide-over sheets on demand:** `Memory` (smart-grouped Spaces, Markdown reader, `[PAUSED]` toggle, RAM-only **Locked Vault** reveal, Scoped Handoff Key export), `Rules` (1-click Rule Packs syncing IDE hooks, 3-step zero-Datalog rule builder, live tester), `Sell Space & Market` (secret-scanned `[Public]` promotion checklist, `Trusted Mount` buyer allowlist, sats-only ledger), `Agents & Health` (`/v1/dock/grants` Space permissions, Doctor, Sync), and `Receipts & Verify` (`.proof.html` export, offline `nektarr1.*` / `.zip` verification **Q7**).
 - **100% free-default honesty + CLI parity:** Free local users see zero crypto/wallet banners on the main Control Panel (`$0` default). Non-interactive `nektar status`, `--line`, `-p`, and `--help` remain 100% headless and scriptable, while `nektar store status` owns **C1–C3** on the CLI for optional **Live Oracle** creators.
 
 ## 3. What Nektar Does — The Wedge
@@ -116,14 +116,14 @@ Supporting features, not the headline:
 
 - **Local mode is \$0 and MIT-licensed forever:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in encrypted **Device sync**, and Hub-sponsored **Timestamping** require zero account, zero subscription, and zero wallet. Wallets/satoshis only ever enter if you choose to self-host an on-chain Hub (`nektar hub up`) or buy/sell specialist answers on the optional Creator Exchange (`nektar store`).
 - **Plain-Markdown exit in one command:** Encrypted local fragments never trap your notes. `nektar materialize ~/Notes -format md` (or `-format obsidian`, plus `-unseal` when you explicitly want **Locked Vault** blocks written out in plaintext) reconstructs clean folders with `[[wikilinks]]` and `#tags` requiring zero Nektar plugins.
-- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.proof.html` **Proof Cards**, `.receipt.json` bundles, and `.zip` **Law Book** snapshots continue to verify 100% offline forever via the standalone MIT-licensed pure-Go/WASM `nektar verify` engine.
+- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.proof.html` **Proof Cards**, `.receipt.json` bundles, and `.zip` **Rules** snapshots continue to verify 100% offline forever via the standalone MIT-licensed pure-Go/WASM `nektar verify` engine.
 
 ### Spec Card Map
 
 | Card | Group | Covers |
 |---|---|---|
 | [`01`](01-living-memory-and-drift.md) | Pillar 1 | Memory writes, `[!LOCK]` siphon, drift check |
-| [`02`](02-immune-system-and-zip-proof.md) | Pillar 2 | Law Book rules, offline proof replay |
+| [`02`](02-immune-system-and-zip-proof.md) | Pillar 2 | Rules, offline proof replay |
 | [`03`](03-scoped-handoff-keyrings.md) | Pillar 3 | Scoped Handoff Keys (`KeyRing`) |
 | [`04`](04-bsv-brain-pack-exchange.md) | Pillar 4 (expansion) | Live Oracles, Community Pools |
 | [`05`](05-hooks-secret-doors-and-shellcanon.md) | Enforcement hooks | Pre-tool gating, Secret Doors, shell canonicalization |
@@ -135,7 +135,7 @@ Supporting features, not the headline:
 | Alternative | What it's good at | What it leaves open (and Nektar covers) |
 |---|---|---|
 | **Built-in tool memory** (Claude, Cursor, ChatGPT memories) | Zero setup inside one tool | Locked to one vendor; nothing shared across your other agents; no drift check; the model decides what to write. |
-| **Cloud memory APIs** (mem0, Zep, Letta) | Hosted retrieval for app builders | Your memory lives on someone else's server; retrieval is probabilistic; no hard rule layer outside the model. |
+| **Cloud memory APIs** (mem0, Zep, Letta) | Hosted retrieval for app builders | Your memory lives on someone else's server; retrieval is probabilistic; no deterministic rule layer outside the model. |
 | **Plain `MEMORY.md` in git / Obsidian** | Simple, readable, versioned | Manual curation; no staleness detection; any agent with file access can be tricked into rewriting it; secrets sit in plaintext. |
 | **Guardrail & eval tools** (Lakera, Promptfoo, model evals) | Choosing and testing *which model* to trust | They score the model; they don't protect the memory it runs on. **Complementary:** evals pick the model, Nektar protects the memory. |
 
@@ -160,14 +160,14 @@ Only measurable, reproducible claims belong here.
 
 ## 7. Honesty Invariants
 
-- **Recorded, not omniscient:** Proofs establish *recorded + unaltered + consistent with the locked rulebook*, never external real-world truth.
+- **Recorded, not omniscient:** Proofs establish *recorded + unaltered + consistent with the locked Rules*, never external real-world truth.
 - **Event accountability, not mind-reading:** Receipts and Proof Cards prove what inputs, tool outputs, deterministic verdicts, and human approvals were recorded (and when) — never that an LLM's prose explanation reflects its internal computation.
 - **Selective disclosure, not ZK-SNARKs:** Proofs reveal cited committed facts and their Merkle paths.
 - **Three outcomes only:** every rule check ends in `PROVEN`, `DENIED`, or `UNPROVABLE` — never a guess.
 
 ## 8. Glossary (All Specs, MCP Tools, CLI, Docs & Comments Must Use Exactly These Names)
 
-Two orthogonal axes govern everything in Nektar: **Space** (*where* — project namespace holding both Memory notes and Law Book rules) and **Access Zone** (*who may read* — `public` / `working_memory` / `locked_vault`). Never mix them, and never overload the word "vault" outside **Locked Vault** (or explicit "Obsidian vault").
+Two orthogonal axes govern everything in Nektar: **Space** (*where* — project namespace holding both Memory notes and Rules) and **Access Zone** (*who may read* — `public` / `working_memory` / `locked_vault`). Never mix them, and never overload the word "vault" outside **Locked Vault** (or explicit "Obsidian vault").
 
 | Term | Plain English |
 |---|---|
@@ -175,16 +175,15 @@ Two orthogonal axes govern everything in Nektar: **Space** (*where* — project 
 | **Fragment (`space#seq`)** | The single immutable, hash-addressed unit of truth (identified by `space#seq` and content digest `HDP`, linked via append-only `Refines`/`Supersedes`/`Contradicts`/`DerivedFrom` DAG edges). Files are strictly optional read-only projections. |
 | **HDP** | The cryptographic fragment digest committing payload + signed provenance (recomputed offline to detect any tampering). |
 | **Read-Only Projection** | A one-way `materialize` export (`.md`, Obsidian folder with `readOnlyChmod`, `.proof.html`, `.zip`) written to a separate directory — never authoritative over fragments. |
-| **Rules** | Deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
-| **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Memory notes and its Law Book *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
+| **Rules** | The signed set of facts and deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
+| **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Memory notes and its Rules *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
 | **Domain** | A topic inside a Space (e.g. `"billing"`). |
 | **Access Zones** | `Public` (`public`) / `Working Memory` (`working_memory`) / `Locked Vault` (`locked_vault`) — who may read a note or rule. Wire numbers (`0`/`25`/`80`) never appear in user copy. |
 | **Drift check** | The `<2 ms` comparison of a recalled note against your live files. |
 | **Handoff Key** | An expiring key that opens one Space + Domain + Access Zone + epoch window (internally: `KeyRing`). |
 | **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder (`bsecret://`); the real value stays encrypted on your machine. **Locked Vault** holds passages *you* mark with `> [!LOCK]`; **Secret Doors** catch keys you forgot to mark (never call a Secret Door a "vault"). |
 | **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs 20 seconds after edits so history can't be quietly rewritten (`--offline` / `NEKTAR_OFFLINE=1` turns it off). |
-| **Device sync** | Opt-in, end-to-end encrypted sync of your Law Book rules, facts, and note summaries between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
-| **Law Book** | The signed set of facts and rules enforced inside a Space. |
+| **Device sync** | Opt-in, end-to-end encrypted sync of your Rules, facts, and note summaries between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
 | **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
 | **Memory-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |
 | **Live Oracle** | Specialist memory that stays on its owner's machine and answers paid questions (Pillar 4). |

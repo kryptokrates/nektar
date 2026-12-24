@@ -47,7 +47,7 @@ func printOpsUsage() {
 Subcommands:
   nektar ops backup          Encrypted WAL-safe backups (create|now|verify|restore|status)
   nektar ops service         Cross-platform OS daemon supervision (install|start|stop|restart|status|uninstall)
-  nektar ops seed            Seed demo or starter Law Book fixtures
+  nektar ops seed            Seed demo or starter Rules fixtures
   nektar ops version         Print build version
   nektar ops upgrade         Check for and apply signed binary updates
   nektar ops compact-traces  Prune old compressed trace side-payloads while keeping hash chains intact`)

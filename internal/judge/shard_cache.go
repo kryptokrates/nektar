@@ -154,7 +154,7 @@ func (c *compiledShardCache) stats() (hits, misses uint64, size int) {
 	return c.hits.Load(), c.misses.Load(), size
 }
 
-// InvalidateCompiledShardCache evicts cached compiled Law Book snapshots for shard (all shards when shard == "").
+// InvalidateCompiledShardCache evicts cached compiled Rules snapshots for shard (all shards when shard == "").
 func (s *Service) InvalidateCompiledShardCache(shard string) {
 	if s == nil {
 		return

@@ -121,7 +121,7 @@ func TestSecurityCSRFAndLargeLawBookGuards(t *testing.T) {
 		}
 	}
 
-	// 2. Large >8 MiB binary Law Book upload MUST NOT be rejected with 413/415 on /v1/verify/lawbook.
+	// 2. Large >8 MiB binary Rules upload MUST NOT be rejected with 413/415 on /v1/verify/lawbook.
 	bigPayload := bytes.Repeat([]byte("a"), 9<<20)
 	reqBig := httptest.NewRequest(http.MethodPost, "/v1/verify/lawbook", bytes.NewReader(bigPayload))
 	reqBig.Header.Set("Content-Type", "application/zip")
@@ -191,7 +191,7 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		t.Fatalf("operator seed locked_vault fact: %v", err)
 	}
 
-	// 1. Docked local agent CAN list Law Books, author user facts/rules in Public & Working Memory,
+	// 1. Docked local agent CAN list Rules, author user facts/rules in Public & Working Memory,
 	//    adjudicate without an explicit KeyRing (automatically capped at Working Memory), and export scoped .zip!
 	if _, err := tb.ExecRules(dockCtx, MCPRulesInput{Action: "list"}); err != nil {
 		t.Fatalf("docked rules(list) failed: %v", err)

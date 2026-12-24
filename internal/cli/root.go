@@ -276,7 +276,7 @@ Core Commands:
 
 Workspace Groups:
   memory      Memory notes, Spaces, undo, handoff, ingest & plain-Markdown exit
-  rules       Plain-English Rules, 1-click safety packs, live tester & pre-tool gate
+  rules       Plain-English Rules, 1-click rule packs, live tester & pre-tool gate
   system      Sync, doctor, backups, OS service & shell completion
 
 Inside 'nektar': 1-3 views (Now · Memory · Rules) · ↑↓ select · J/K scroll · c handoff · p proof · t test · / search · Shift+Tab mode · q quit.
@@ -307,13 +307,13 @@ Rules, Proof Cards & Agent Workflows:
 
 Deterministic Rules & PreToolUse Gate:
   serve       Run headless Nektar MCP & HTTP server in foreground (127.0.0.1:18420; --testnet :18430)
-  assert      Save typed ground facts into an encrypted Law Book
-  rule        Add deterministic allow/deny Mangle Datalog rules into a tiered Law Book
+  assert      Save typed ground facts into encrypted Rules
+  rule        Add deterministic allow/deny Mangle Datalog rules into tiered Rules
   policy      Commit a base Public-zone safety blocklist with conflict detection
   clearance   Mint a scoped, expiring Handoff Key (Space, Domain, Access Zone, date window)
   adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
   gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
-  ledger      Inspect Law Book history, decision logs, timestamps, or export signed .zip snapshots
+  ledger      Inspect Rules history, decision logs, timestamps, or export signed .zip snapshots
   eval        Run reproducible offline memory-poisoning & exfiltration eval suite (`+"`nektar eval poison`"+`)
   retract     Inspect or retract a single anchored artifact via its witness UTXO (REFUSED-RETRACTED)
 

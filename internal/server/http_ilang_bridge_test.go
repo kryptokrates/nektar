@@ -62,7 +62,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 		return resp.StatusCode, raw
 	}
 
-	// Seed a basic Law Book rule where agent-1 can spend <= 5000 EUR.
+	// Seed basic Rules where agent-1 can spend <= 5000 EUR.
 	code, raw := postJSON("/v1/lawbook/finance/facts", judge.AssertFactInput{
 		Tier: 25,
 		Atoms: []string{

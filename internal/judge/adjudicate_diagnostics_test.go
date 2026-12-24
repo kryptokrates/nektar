@@ -43,7 +43,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("empty shard adjudicate: %v", err)
 	}
-	if emptyRes.Verdict != core.VerdictUnprovable || !strings.Contains(emptyRes.DiagnosticHint, "is empty") {
+	if emptyRes.Verdict != core.VerdictUnprovable || !strings.Contains(emptyRes.DiagnosticHint, "empty") {
 		t.Fatalf("expected empty-ledger diagnostic hint, got verdict=%s hint=%q", emptyRes.Verdict, emptyRes.DiagnosticHint)
 	}
 
@@ -69,7 +69,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 		t.Fatalf("expected range-restriction hint from CommitRules, got %v", err)
 	}
 
-	// Commit valid Law Book facts and rules.
+	// Commit valid Rules facts and clauses.
 	if _, err := svc.AssertFact(ctx, AssertFactInput{
 		Shard: "finance",
 		Tier:  0,

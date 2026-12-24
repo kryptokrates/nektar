@@ -238,7 +238,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 		t.Fatalf("VerifyInstanceDAGSigned failed: vertices=%d err=%v", len(instBundle.Vertices), err)
 	}
 
-	// 8. Offline KeyRing-scoped Law Book .zip audit replay!
+	// 8. Offline KeyRing-scoped Rules .zip audit replay!
 	zipBytes, man, err := svc.ExportLawBookZip(ctx, "treasury", krRestored)
 	if err != nil || man == nil {
 		t.Fatalf("ExportLawBookZip: man=%+v err=%v", man, err)

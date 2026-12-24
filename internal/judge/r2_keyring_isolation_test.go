@@ -65,7 +65,7 @@ func TestR2KeylessKeyRingMathematicalIsolationAndMonotonicity(t *testing.T) {
 		t.Fatal("expected lattice monotonicity to reject sealing revoked(...) at L80")
 	}
 
-	// Build ONE shared encrypted Law Book across tiers L0, L25, L80 and epochs 1, 2, 3
+	// Build ONE shared encrypted Rules shard across tiers L0, L25, L80 and epochs 1, 2, 3
 	// (respecting monotonically advancing lattice epochs: 1 -> 2 -> 3).
 	factL0Ep1 := sealRecord("finance", 1, 1, 0, "default", false, `revoked("agent-bad")`)
 	factL25Ep2a := sealRecord("finance", 2, 2, 25, "finance/public", false, `entity_role("alice", "analyst")`)

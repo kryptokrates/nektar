@@ -128,7 +128,7 @@ func parseAccessZonesCSV(raw string) ([]int, error) {
 
 func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	tier := fs.Int("tier", 25, "Legacy alias for -zone")
 	zone := fs.String("zone", "", "Access Zone: public | working_memory | locked_vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
@@ -192,7 +192,7 @@ func cmdAssert(args []string) error {
 
 func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	tier := fs.Int("tier", 25, "Legacy alias for -zone")
 	zone := fs.String("zone", "", "Access Zone: public | working_memory | locked_vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
@@ -312,14 +312,14 @@ func cmdClearance(args []string) error {
 		}
 	}
 	fs := flag.NewFlagSet("clearance", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
 	minEp := fs.Uint64("min-epoch", 1, "Minimum GGM epoch bound (inclusive)")
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
 	zonesStr := fs.String("zones", "public,working_memory", "Comma-separated allowed Access Zones (public,working_memory)")
 	tiersStr := fs.String("tiers", "", "Legacy numeric alias for -zones")
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed topics (Domains)")
-	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Space Law Book (e.g. finance>finance/eu)")
+	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Space Rules (e.g. finance>finance/eu)")
 	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
 	outPath := bindOutputFlag(fs, "Optional output file path for signed Handoff Key JSON (subcommands: keygen | import-sealed)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
@@ -407,7 +407,7 @@ func cmdClearance(args []string) error {
 
 func cmdAdjudicate(args []string) error {
 	fs := flag.NewFlagSet("adjudicate", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	queryFlag := fs.String("query", "", "Formal ground query atom (positional '<query_atom>' also accepted)")
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
 	keyringPath := fs.String("keyring", "", "Optional path to signed Handoff Key JSON file")
@@ -543,10 +543,10 @@ func cmdLedger(args []string) error {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("ledger "+sub, flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	predsStr := fs.String("predicates", "", "Optional comma-separated predicate filter for ledger instance")
 	outPath := bindOutputFlag(fs, "Output path for export/export-zip or instance")
-	zipPath := fs.String("zip", "", "Path to signed .zip Law Book for offline verify-zip")
+	zipPath := fs.String("zip", "", "Path to signed .zip Rules archive for offline verify-zip")
 	queryAtom := fs.String("query", "", "Optional query atom for offline verify-zip replay")
 	expectedPub := fs.String("issuer-pub", "", "Optional expected issuer compressed pubkey hex")
 	dataDir := fs.String("data-dir", "", "Override data directory")

@@ -34,7 +34,6 @@ type gwTestHarness struct {
 	agentPub string
 	idPath   string
 	credPath string
-	gwPath   string
 	mem      *judge.Service
 	app      *server.App
 	ts       *httptest.Server
@@ -46,10 +45,6 @@ func newGWTestHarness(t *testing.T) *gwTestHarness {
 	t.Helper()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	gwPath := filepath.Join(tmp, "glass-wall.json")
-	learnPath := filepath.Join(tmp, "glass-wall-learned.json")
-	t.Setenv(glasswall.EnvConfigPath, gwPath)
-	t.Setenv(glasswall.EnvLearnedPath, learnPath)
 	t.Setenv("NEKTAR_NO_AUTOSTART", "1")
 	t.Setenv("NEKTAR_NO_MEMORY", "1")
 
@@ -122,7 +117,6 @@ func newGWTestHarness(t *testing.T) *gwTestHarness {
 		agentPub: agentPub,
 		idPath:   idPath,
 		credPath: credPath,
-		gwPath:   gwPath,
 		mem:      mem,
 		app:      app,
 		ts:       ts,
@@ -161,11 +155,11 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 	if err := cfg.SetMode("claude", "", glasswall.ModeStrict); err != nil {
 		t.Fatal(err)
 	}
-	if err := glasswall.Save(h.gwPath, cfg); err != nil {
+	if _, err := h.mem.SaveGlassWallConfig(h.ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	// Commit Allow Always via operator HTTP route (never glass-wall.json!).
+	// Commit Allow Always via operator HTTP route (stored strictly in Rules fragments).
 	code, raw := h.opReq(t, http.MethodPost, "/v1/glass-wall/allow", map[string]any{
 		"agent":           "claude-code",
 		"principalPubHex": h.agentPub,
@@ -183,10 +177,9 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify glass-wall.json stayed pure (zero allowlist rules).
-	gwRaw, _ := os.ReadFile(h.gwPath)
-	if strings.Contains(string(gwRaw), "go test") {
-		t.Fatalf("glass-wall.json must NOT store allow rules: %s", string(gwRaw))
+	// Verify signed glasswall-config fragment stayed pure (zero allowlist rules).
+	if gwRaw, _ := json.Marshal(h.mem.LoadGlassWallConfig()); strings.Contains(string(gwRaw), "go test") {
+		t.Fatalf("glasswall-config fragment must NOT store allow rules: %s", string(gwRaw))
 	}
 
 	// Adjudicate returns real PROVEN with replayable nektarr1.* receipt.
@@ -200,7 +193,7 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 	if err != nil || res.Verdict != core.VerdictProven || !strings.HasPrefix(res.ReceiptToken, "nektarr1.") {
 		t.Fatalf("expected PROVEN + nektarr1.* receipt, got res=%+v err=%v", res, err)
 	}
-	// Verify receipt offline using verifycore + Law Book zip export (zero split-brain!).
+	// Verify receipt offline using verifycore + Rules zip export (zero split-brain!).
 	zipBytes, _, err := h.mem.ExportLawBookZip(h.ctx, "proj-gw", h.kr)
 	if err != nil {
 		t.Fatalf("ExportLawBookZip: %v", err)
@@ -241,7 +234,7 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 	}
 	list, err := h.mem.ListGlassWallAllowRules(h.ctx, "proj-gw")
 	if err != nil || len(list) == 0 || !list[0].Revoked {
-		t.Fatalf("expected revoked entry preserved append-only in Law Book, got %+v err=%v", list, err)
+		t.Fatalf("expected revoked entry preserved append-only in Rules, got %+v err=%v", list, err)
 	}
 }
 
@@ -249,7 +242,7 @@ func TestGlassWallAllowOnceViaSignedEscalationSingleUse(t *testing.T) {
 	h := newGWTestHarness(t)
 	cfg := glasswall.NewDefaultConfig()
 	_ = cfg.SetMode("claude", "", glasswall.ModeStrict)
-	if err := glasswall.Save(h.gwPath, cfg); err != nil {
+	if _, err := h.mem.SaveGlassWallConfig(h.ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 
@@ -280,7 +273,7 @@ func TestGlassWallAllowOnceViaSignedEscalationSingleUse(t *testing.T) {
 		t.Fatalf("decide status=%d body=%s", code, string(raw))
 	}
 
-	// 3. Exactly ONE call now succeeds honestly as Allow Once (UNPROVABLE under Law Book) + receipt.
+	// 3. Exactly ONE call now succeeds honestly as Allow Once (UNPROVABLE under Rules) + receipt.
 	out, err = runOne()
 	if err != nil || !strings.Contains(out, `"permissionDecision":"allow"`) || !strings.Contains(out, "Allowed once by operator approval") || !strings.Contains(out, escs[0].ID) || !strings.Contains(out, "UNPROVABLE") || !strings.Contains(out, "nektarr1.") {
 		t.Fatalf("expected honest single-use Allow Once (UNPROVABLE) + receipt, got err=%v out=%s", err, out)
@@ -379,10 +372,14 @@ func TestGlassWallLiveFlipOneShotAndStream(t *testing.T) {
 		t.Fatalf("expected stream allow before flip, got %s", lines[0])
 	}
 
-	cfg := glasswall.NewDefaultConfig()
-	_ = cfg.SetMode("claude", "", glasswall.ModeStrict)
-	if err := glasswall.Save(h.gwPath, cfg); err != nil {
-		t.Fatal(err)
+	// Flip live posture strictly via operator HTTP route (__policies__ fragment, zero glass-wall.json!).
+	code, raw := h.opReq(t, http.MethodPost, "/v1/glass-wall/config", map[string]any{
+		"action": "mode",
+		"agent":  "claude",
+		"mode":   glasswall.ModeStrict,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST /v1/glass-wall/config mode=strict status=%d body=%s", code, string(raw))
 	}
 	_, _ = io.WriteString(pw, line+"\n")
 	lines = waitForLines(2)

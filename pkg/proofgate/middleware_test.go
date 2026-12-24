@@ -55,7 +55,7 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 	judgeSvc, judgePub := newTestJudge(t)
 	rogueJudge, _ := newTestJudge(t)
 
-	// Seed legitimate Judge Law Book with payout rule + unrelated favourite_phone fact.
+	// Seed legitimate Rules with payout rule + unrelated favourite_phone fact.
 	if _, err := judgeSvc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,

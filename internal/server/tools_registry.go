@@ -186,7 +186,7 @@ func (tb *Toolbox) EnforceLedgerActionAllowed(act string) error {
 	return nil
 }
 
-// SetVerdictStore attaches the lean Formal Law Book & Paid Verdict Store to Toolbox.
+// SetVerdictStore attaches the lean Formal Rules & Paid Verdict Store to Toolbox.
 func (tb *Toolbox) SetVerdictStore(vs *verdictstore.Store) {
 	tb.mu.Lock()
 	tb.verdictStore = vs
@@ -239,14 +239,14 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 // (`judge` = 3 Rules tools default; `strict-readonly` = 3; `operator` = 7).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	judgeReadOnly := []ToolSpec{
-		{Name: "rules", Profile: "strict-readonly", Description: "Read-only Law Book list, schema, state, transition audit history, and scoped .zip snapshot export."},
+		{Name: "rules", Profile: "strict-readonly", Description: "Read-only Rules list, schema, state, transition audit history, and scoped .zip snapshot export."},
 		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
-		{Name: "verify", Profile: "strict-readonly", Description: "Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, .receipt.json AuditBundles, or signed .zip Law Book archives offline."},
+		{Name: "verify", Profile: "strict-readonly", Description: "Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, .receipt.json AuditBundles, or signed .zip Rules archives offline."},
 	}
 	judgeCore := []ToolSpec{
-		{Name: "rules", Profile: "judge", Description: "List and inspect Law Books, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
+		{Name: "rules", Profile: "judge", Description: "List and inspect Rules, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
 		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE with an offline-verifiable receiptToken."},
-		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Law Books and Memory spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
+		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Rules and Memory spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
 	}
 	extended := []ToolSpec{
 		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},

@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.kryptokrates/nektar",
-  "title": "nektar — Robot Judge & Agent Safety Governor",
+  "title": "nektar — Memory & Rules for AI Agents",
   "description": "Pure deterministic proof-carrying Google Mangle Datalog Merkle Automaton anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 2-of-2 Spend Vaults, stateless PreToolUse gating, and offline .receipt.json bundles.",
   "repository": {
     "url": "https://github.com/kryptokrates/nektar",

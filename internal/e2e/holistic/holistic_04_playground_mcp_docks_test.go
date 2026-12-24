@@ -34,7 +34,7 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 		toolProfile:   "judge",
 	})
 
-	// 3. "operator" profile (9 Robot Judge tools: 5 judge + store + network + node + security).
+	// 3. "operator" profile (7 Rules tools: 3 judge + store + network + node + security).
 	opNode := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-04-operator",
 		operatorToken: "op-prof-tok",

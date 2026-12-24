@@ -19,16 +19,16 @@ import (
 )
 
 // cmdSetup is the single 1-command onboarding front door for Nektar:
-//  1. Starts the unified background engine (Judge :18420 + Memory companion :18422)
+//  1. Starts the unified background engine (Rules :18420 + Memory companion :18422)
 //  2. Connects Claude Code, Cursor, Codex, OpenBot & Gemini with automatic work-proof memory hooks
-//  3. Arms the baseline Pre-Tool Safety Shield (`soul_baseline`) unless `--no-protect` is passed
+//  3. Arms the baseline Pre-Tool Rules (`soul_baseline`) unless `--no-protect` is passed
 func cmdSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: nektar setup [flags] [claude|cursor|codex|openbot|hermes|gemini]
 
 One-command setup: starts Nektar in the background, connects your coding agents for
-automatic reusable memory, and arms the baseline pre-tool Safety Shield.
+automatic reusable memory, and arms the baseline pre-tool Rules.
 
 Flags:
 `)
@@ -36,7 +36,7 @@ Flags:
 	}
 	dryRun := fs.Bool("dry-run", false, "Preview detected coding agents without modifying files")
 	noDaemon := fs.Bool("no-daemon", false, "Wire hooks and rules without starting background services")
-	noProtect := fs.Bool("no-protect", false, "Skip arming the baseline pre-tool Safety Shield")
+	noProtect := fs.Bool("no-protect", false, "Skip arming the baseline pre-tool Rules")
 	homeFlag := fs.String("home", "", "Home directory override for IDE hook discovery")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON")

@@ -18,7 +18,7 @@ import (
 )
 
 func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
-	// Law Book CRUD + Schema + Export + Import + Epoch Rotation
+	// Rules CRUD + Schema + Export + Import + Epoch Rotation
 	mux.Handle("GET /v1/lawbooks", a.withAuth(http.HandlerFunc(a.handleListLawBooks)))
 	mux.Handle("GET /v1/lawbook/{shard}/schema", a.withAuth(http.HandlerFunc(a.handleLawBookSchema)))
 	mux.Handle("GET /v1/lawbook/{shard}/state", a.withAuth(http.HandlerFunc(a.handleLawBookState)))
@@ -69,7 +69,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	a.registerDoorGateRoutes(mux)
 	a.registerJudgeEventsRoute(mux)
 
-	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
+	// Offline Rules .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
 	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)
 	mux.HandleFunc("OPTIONS /v1/verify/lawbook", a.handleVerifyLawBookZip)
 	mux.HandleFunc("POST /v1/verify/instance", a.handleVerifyInstanceDAG)

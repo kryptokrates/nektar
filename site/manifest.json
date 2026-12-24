@@ -30,7 +30,7 @@
       "description": "Permissions Nektar needs to sign rules, receipts, and optional on-chain checkpoints",
       "spendingAuthorization": {
         "amount": 5000,
-        "description": "Optional on-chain Law Book checkpoints and creator Live Oracle / Community Pool activity"
+        "description": "Optional on-chain Rules checkpoints and creator Live Oracle / Community Pool activity"
       },
       "protocolPermissions": [
         {
@@ -39,19 +39,19 @@
         },
         {
           "protocolID": [1, "nektar provenance"],
-          "description": "Sign rulebook facts, decision transitions, and offline receipts"
+          "description": "Sign rule facts, decision transitions, and offline receipts"
         },
         {
           "protocolID": [1, "nektar lattice"],
-          "description": "Derive encrypted clearance keys for private rulebook tiers"
+          "description": "Derive encrypted clearance keys for private rule tiers"
         },
         {
           "protocolID": [1, "nektar repo"],
-          "description": "Derive deterministic rulebook repository keys"
+          "description": "Derive deterministic Rules repository keys"
         },
         {
           "protocolID": [1, "nektar storage"],
-          "description": "Encrypt local rulebook records at rest"
+          "description": "Encrypt local Rules records at rest"
         },
         {
           "protocolID": [1, "authz decision"],
@@ -65,7 +65,7 @@
       "basketAccess": [
         {
           "basket": "nektar anchors",
-          "description": "Track live Law Book anchor checkpoints"
+          "description": "Track live Rules anchor checkpoints"
         },
         {
           "basket": "nektar record funding",
@@ -86,19 +86,19 @@
       },
       {
         "protocolID": [1, "nektar provenance"],
-        "description": "Sign rulebook facts, decision transitions, and offline receipts"
+        "description": "Sign rule facts, decision transitions, and offline receipts"
       },
       {
         "protocolID": [1, "nektar lattice"],
-        "description": "Derive encrypted clearance keys for private rulebook tiers"
+        "description": "Derive encrypted clearance keys for private rule tiers"
       },
       {
         "protocolID": [1, "nektar repo"],
-        "description": "Derive deterministic rulebook repository keys"
+        "description": "Derive deterministic Rules repository keys"
       },
       {
         "protocolID": [1, "nektar storage"],
-        "description": "Encrypt local rulebook records at rest"
+        "description": "Encrypt local Rules records at rest"
       },
       {
         "protocolID": [1, "authz decision"],
@@ -112,7 +112,7 @@
     "basketPermissions": [
       {
         "basket": "nektar anchors",
-        "description": "Track live Law Book anchor checkpoints"
+        "description": "Track live Rules anchor checkpoints"
       },
       {
         "basket": "nektar record funding",

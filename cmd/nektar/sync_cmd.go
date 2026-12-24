@@ -84,14 +84,14 @@ func printSyncHelp() {
 	fmt.Println(`Usage: nektar sync <subcommand> [flags]
 
 Real-time E2E-encrypted multi-device P2P GASP sync (direct LAN/WAN QUIC at 0 sats, optional Hub fallback):
-  status                      Show paired devices, direct P2P paths, and synced rulebooks
+  status                      Show paired devices, direct P2P paths, and synced Spaces
   pair [--label ...]          Generate a 10-minute one-time pairing code (nektarsync1.*)
-  join <nektarsync1...>       Pair this laptop and pull all synced rulebooks immediately
+  join <nektarsync1...>       Pair this laptop and pull all synced Rules immediately
   now                         Trigger an immediate push/pull + P2P digest catch-up cycle
   devices                     List paired & revoked devices
   revoke <device-id|pubkey>   Revoke a lost/stolen device and rotate the sync epoch key
-  exclude <rulebook>          Keep a rulebook local-only (opt out of sync)
-  include <rulebook>          Re-enable sync for an excluded rulebook
+  exclude <space>             Keep a Space local-only (opt out of sync)
+  include <space>             Re-enable sync for an excluded Space
   mode <auto|p2p|ring|blogs>  Switch sync transport (default: auto = direct P2P first, Hub fallback)`)
 }
 
@@ -182,12 +182,12 @@ func runSyncViaDaemon(ctx context.Context, info server.DaemonInfo, req syncCLIRe
 		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/revoke", map[string]any{"target": req.pos[0]})
 	case "exclude":
 		if len(req.pos) == 0 {
-			return errors.New("usage: nektar sync exclude <rulebook>")
+			return errors.New("usage: nektar sync exclude <space>")
 		}
 		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/config", map[string]any{"excludeShard": req.pos[0]})
 	case "include":
 		if len(req.pos) == 0 {
-			return errors.New("usage: nektar sync include <rulebook>")
+			return errors.New("usage: nektar sync include <space>")
 		}
 		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/config", map[string]any{"includeShard": req.pos[0]})
 	case "mode":
@@ -281,12 +281,12 @@ func applyDirectSyncConfig(sw *judge.SyncWorker, req syncCLIReq) error {
 	switch req.sub {
 	case "exclude":
 		if len(req.pos) == 0 {
-			return errors.New("usage: nektar sync exclude <rulebook>")
+			return errors.New("usage: nektar sync exclude <space>")
 		}
 		return sw.ExcludeShard(req.pos[0])
 	case "include":
 		if len(req.pos) == 0 {
-			return errors.New("usage: nektar sync include <rulebook>")
+			return errors.New("usage: nektar sync include <space>")
 		}
 		return sw.IncludeShard(req.pos[0])
 	default:
@@ -342,11 +342,11 @@ func printSyncHuman(sub string, raw []byte) {
 	case "join":
 		fmt.Printf("Paired with sync group %s (epoch %d, transport=%s).\n", st.GroupID, st.Epoch, st.Transport)
 		if env.Result != nil {
-			fmt.Printf("Pulled %d frame(s), synced %d rulebook(s): %s\n", env.Result.PulledFrames, len(env.Result.AppliedShards), strings.Join(env.Result.AppliedShards, ", "))
+			fmt.Printf("Pulled %d frame(s), synced %d Space(s): %s\n", env.Result.PulledFrames, len(env.Result.AppliedShards), strings.Join(env.Result.AppliedShards, ", "))
 		}
 	case "now":
 		if env.Result != nil {
-			fmt.Printf("Sync complete via %s: pushed %d rulebook(s), pulled %d frame(s), applied %d rulebook(s).\n",
+			fmt.Printf("Sync complete via %s: pushed %d Space(s), pulled %d frame(s), applied %d Space(s).\n",
 				env.Result.ActiveHub, env.Result.PushedShards, env.Result.PulledFrames, len(env.Result.AppliedShards))
 		}
 	case "revoke":
@@ -389,7 +389,7 @@ func printSyncHuman(sub string, raw []byte) {
 			zonePolicy = "Public + Working Memory + Locked Vault [!LOCK] (Secret Doors stay device-local)"
 		}
 		fmt.Printf("Access Zones: %s\n", zonePolicy)
-		fmt.Printf("Synced rulebooks: %d | Memory spaces: %d | Devices: %d\n", st.SyncedShards, st.SyncedMemorySpaces, len(st.Devices))
+		fmt.Printf("Synced Spaces: %d | Memory spaces: %d | Devices: %d\n", st.SyncedShards, st.SyncedMemorySpaces, len(st.Devices))
 		for _, d := range st.Devices {
 			tag := "active"
 			if d.RevokedAt > 0 {

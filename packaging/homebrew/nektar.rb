@@ -35,7 +35,7 @@ class Nektar < Formula
   def caveats
     <<~EOS
       Quickstart (zero Docker, starts in <50ms on http://127.0.0.1:18420):
-        nektar setup                                # connect AI agents, start :18420/:18422, enable Safety Shield
+        nektar setup                                # connect AI agents, start :18420/:18422, enable Rules
         nektar gate -client auto -mode strict       # fail-closed PreToolUse agent safety guardrail
         nektar rules                                # inspect active Rules
         nektar hub up --domain overlay.example.com  # optional bare-origin LightBSV Overlay Hub

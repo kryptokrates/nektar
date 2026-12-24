@@ -71,7 +71,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		return resp.StatusCode, raw
 	}
 
-	// 1. List and apply canonical Hermes-first .ilang safety packs.
+	// 1. List and apply canonical Hermes-first .ilang rule packs.
 	code, raw := doReq(http.MethodGet, "/v1/ilang/packs", nil)
 	if code != http.StatusOK || !strings.Contains(string(raw), `"soul_baseline"`) || !strings.Contains(string(raw), `"wallet_spend_guard"`) || !strings.Contains(string(raw), `"community_md_pool"`) {
 		t.Fatalf("GET /v1/ilang/packs HTTP %d: %s", code, raw)
@@ -81,7 +81,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		t.Fatalf("apply soul_baseline HTTP %d: %s", code, raw)
 	}
 
-	// 2. Commit Law Book facts and rules authored purely in canonical iLang v5.0.
+	// 2. Commit Rules facts and clauses authored purely in canonical iLang v5.0.
 	ilangFacts := strings.Join([]string{
 		"::ILANG::v5.0",
 		`::FACT{subject:agent-1|predicate:entity_role|object:trader|type:role}`,
@@ -136,7 +136,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		t.Fatalf("offline VerifyAuditBundle failed on compiled iLang derivation: err=%v rep=%+v", vErr, vRep)
 	}
 
-	// Trap 2 Drift Binding: Export .zip Law Book and verify signed ILangBindings + CompilerVersion offline!
+	// Trap 2 Drift Binding: Export .zip Rules archive and verify signed ILangBindings + CompilerVersion offline!
 	zipBytes, zipManifest, zErr := mem.ExportLawBookZip(ctx, "finance", nil)
 	if zErr != nil {
 		t.Fatalf("ExportLawBookZip: %v", zErr)

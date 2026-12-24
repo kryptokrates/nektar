@@ -338,7 +338,7 @@ func (s *Service) commitLawBookIncrementalLocked(
 		}
 		if rep != nil && !rep.Consistent {
 			reasons := append(append([]string(nil), rep.Conflicts...), rep.DeonticViolations...)
-			return nil, nil, fmt.Errorf("memory: Law Book consistency gate rejected commit: %s", strings.Join(reasons, "; "))
+			return nil, nil, fmt.Errorf("memory: Rules consistency gate rejected commit: %s", strings.Join(reasons, "; "))
 		}
 		nextConsProg, err = buildConsistencyCompiledProgram(nextRulesByTier, globalRules)
 		if err != nil {
@@ -356,7 +356,7 @@ func (s *Service) commitLawBookIncrementalLocked(
 		}
 		if rep != nil && !rep.Consistent {
 			reasons := append(append([]string(nil), rep.Conflicts...), rep.DeonticViolations...)
-			return nil, nil, fmt.Errorf("memory: Law Book consistency gate rejected commit: %s", strings.Join(reasons, "; "))
+			return nil, nil, fmt.Errorf("memory: Rules consistency gate rejected commit: %s", strings.Join(reasons, "; "))
 		}
 	}
 

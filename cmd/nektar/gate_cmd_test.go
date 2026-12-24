@@ -53,7 +53,7 @@ func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Commit Law Book rules: allow git status, L0 forbid rm -rf & .env writes!
+	// Commit Rules: allow git status, L0 forbid rm -rf & .env writes!
 	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "dev-ops",
 		Tier:   25,

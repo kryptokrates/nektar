@@ -38,7 +38,7 @@ func activeGateFreezeScopes() []string {
 	if raw, exists := os.LookupEnv("NEKTAR_FREEZE_PATHS"); exists {
 		return parseLocalFreezePaths(raw)
 	}
-	return loadLocalDisciplineConfig("").FreezePaths
+	return loadDisciplineConfig("").FreezePaths
 }
 
 func findNearestGitRoot(startDir string) string {
@@ -229,7 +229,7 @@ func selfProtectedDaemonShellCommand(cmdLower string) string {
 	if strings.Contains(joined, "nektar protect") || strings.Contains(joined, "nektar.exe protect") {
 		for _, disarmFlag := range []string{"--off", "-off", "--unfreeze", "-unfreeze"} {
 			if strings.Contains(joined, " "+disarmFlag) {
-				return fmt.Sprintf("self-protection fence blocked Safety Shield disarm/unfreeze command (%s)", disarmFlag)
+				return fmt.Sprintf("self-protection fence blocked Rules disarm/unfreeze command (%s)", disarmFlag)
 			}
 		}
 	}

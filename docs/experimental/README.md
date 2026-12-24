@@ -6,7 +6,7 @@ The default local Nektar Rules path (`assert → rule → adjudicate → verify`
 
 ## Index
 
-- [MARKET.md](MARKET.md) — Formal Law Book & Live Oracle / Community Pool architecture (`internal/verdictstore`, `BRC-105`; commercial `.zip` / `DisclosureSale` retired).
+- [MARKET.md](MARKET.md) — Formal Rules & Live Oracle / Community Pool architecture (`internal/verdictstore`, `BRC-105`; commercial `.zip` / `DisclosureSale` retired).
 - [MARKET-WIRE.md](MARKET-WIRE.md) — Canonical CBOR wire format (`[1, "nektar"]`, `nkw\x01`/`nko\x01`/`nka\x01`/`nkr\x01`/`nkb\x01`).
 - [RUNBOOK-MULTI-HUB.md](RUNBOOK-MULTI-HUB.md) — Multi-Hub deployment, BRC-88 GASP peering, and failover runbook.
 - [BSV-CAPABILITIES-SPEC.md](BSV-CAPABILITIES-SPEC.md) — BSV & LightBSV BRC capabilities matrix.

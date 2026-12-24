@@ -45,7 +45,7 @@ func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
 	}
 	t.Cleanup(func() { app.Close() })
 
-	// Seed a Law Book with Tier 0 prohibition, Tier 25 rule, and Tier 80 secret.
+	// Seed Rules with Tier 0 prohibition, Tier 25 rule, and Tier 80 secret.
 	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "clinic-test",
 		Tier:  80,

@@ -22,4 +22,4 @@
 
 ## Formal Store, Hubs & Protocol Specs
 
-- [experimental/README.md](experimental/README.md) — Formal Law Book & Paid Verdict Store (`internal/verdictstore`), LightBSV Overlay Hubs, multi-Hub runbooks, protocol RFCs, and TLA+ formal models.
+- [experimental/README.md](experimental/README.md) — Formal Rules & Paid Verdict Store (`internal/verdictstore`), LightBSV Overlay Hubs, multi-Hub runbooks, protocol RFCs, and TLA+ formal models.

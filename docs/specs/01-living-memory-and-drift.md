@@ -7,7 +7,7 @@ updated: 2026-12-22
 
 # Pillar 1: Memory & Drift Check — Intent & 3am Spec Card
 
-*Product terms (Memory, Access Zones, Space, Drift check, Law Book): `00` §8 glossary.*
+*Product terms (Memory, Access Zones, Space, Drift check, Rules): `00` §8 glossary.*
 
 ## User Story (Why You'd Care)
 
@@ -48,7 +48,7 @@ Capture institutional and operational memory as encrypted, reversible Git-DAG fr
 
 ## Supporting Feature: Device Sync (Opt-In)
 
-- **What:** Syncs Law Book rules, facts, and 200-rune note summaries across your own machines — `nektar sync pair` prints a `nektarsync1...` token, `nektar sync join <token>` joins from the second machine (`cmd/nektar/sync_cmd.go:320`); raw Markdown Space sync via `nektar-memory remote-install` / `git push nektar main`.
+- **What:** Syncs Rules, facts, and 200-rune note summaries across your own machines — `nektar sync pair` prints a `nektarsync1...` token, `nektar sync join <token>` joins from the second machine (`cmd/nektar/sync_cmd.go:320`); raw Markdown Space sync via `nektar-memory remote-install` / `git push nektar main`.
 - **How:** `SyncWorker` pushes end-to-end encrypted envelopes through the Timestamping Hubs, woken by scoped SSE (`internal/judge/sync_worker.go:72`); concurrent offline edits land on a separate conflict branch instead of overwriting.
 - **Boundary:** Off until paired; costs 0 sats; Hubs only ever see ciphertext.
 

@@ -55,7 +55,7 @@ func TestPromotedFragmentMechanicallyBlocksDisobeyingGateToolCall(t *testing.T) 
 	t.Cleanup(func() { mem.Close() })
 
 	// Working Memory (Tier 25) tries to allow all shell commands, while a promoted Memory Fragment
-	// (`project/nektar#42`) commits a base Public-zone (Tier 0) Active Law prohibition rule.
+	// (`project/nektar#42`) commits a base Public-zone (Tier 0) Rule prohibition.
 	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "safety",
 		Tier:   25,
@@ -85,7 +85,7 @@ func TestPromotedFragmentMechanicallyBlocksDisobeyingGateToolCall(t *testing.T) 
 			`forbid_tool(P, "shell", T) :- req_tool(P, "shell", T), law_source_fragment("project/nektar", 42, "hdp42"), :string:contains(T, "terraform destroy").`,
 		},
 	}); err != nil {
-		t.Fatalf("CommitRules Active Law forbid_tool: %v", err)
+		t.Fatalf("CommitRules forbid_tool: %v", err)
 	}
 
 	app, err := server.NewApp(mem, server.Config{
@@ -154,18 +154,18 @@ func TestPromotedFragmentMechanicallyBlocksDisobeyingGateToolCall(t *testing.T) 
 	)
 	var exitErr cliExitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
-		t.Fatalf("expected cliExitError Code 2 on Active Law violation, got err=%v out=%s", err, denyOut.String())
+		t.Fatalf("expected cliExitError Code 2 on Rule violation, got err=%v out=%s", err, denyOut.String())
 	}
 	outStr := denyOut.String()
 	if !strings.Contains(outStr, `"permissionDecision":"deny"`) {
 		t.Fatalf("expected permissionDecision:deny in gate stdout, got: %s", outStr)
 	}
-	if !strings.Contains(outStr, "DENIED by Active Law from fragment project/nektar#42") {
+	if !strings.Contains(outStr, "DENIED by Rule from fragment project/nektar#42") {
 		t.Fatalf("expected rejection to cite fragment project/nektar#42, got: %s", outStr)
 	}
 	tok := reGateReceiptToken.FindString(outStr)
 	if tok == "" {
-		t.Fatalf("expected signed nektarr1.* receipt token in Active Law rejection, got: %s", outStr)
+		t.Fatalf("expected signed nektarr1.* receipt token in Rule rejection, got: %s", outStr)
 	}
 	vr, vErr := mem.VerifyReceipt(ctx, tok)
 	if vErr != nil || vr == nil || !vr.OK || vr.DerivationsVerified < 1 || vr.TruthNote == "" {

@@ -194,7 +194,7 @@ func TestSkillsTriggerRoutingEvalMatrix(t *testing.T) {
 		{"Save this root cause in encrypted [!LOCK] memory and arm --require-verify before completion", "nektar"},
 		{"Enable smart --tdd and --freeze pre-tool gates with nektar setup and nektar protect", "nektar"},
 		{"Verify this shared fix.proof.html Proof Card and verdict.receipt.json 100% offline for tampering", "nektar-verify"},
-		{"Check if this nektarr1. receipt token and signed Law Book .zip archive pass offline SPV verification", "nektar-verify"},
+		{"Check if this nektarr1. receipt token and signed Rules .zip archive pass offline SPV verification", "nektar-verify"},
 		{"Inspect whether the visible HTML text in latest.proof.html matches its signed SHA-256 archive", "nektar-verify"},
 		{"Run a trust-boundary security audit on our webhook auth, refute false-positives, and lock any exploit forever", "nektar-audit"},
 		{"Audit shell and RPC inputs for command injection vulnerabilities and commit a Mangle prohibition rule", "nektar-audit"},

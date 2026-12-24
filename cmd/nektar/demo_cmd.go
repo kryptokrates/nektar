@@ -25,7 +25,7 @@ func cmdDemo(args []string) error {
 
 Run the 60-second live Memory + Shield demo:
   1. Cross-agent memory reuse + automatic secret redaction + offline .proof.html Proof Card
-  2. Pre-tool Safety Shield blocking a destructive command outside the AI with a signed receipt
+  2. Pre-tool Rules blocking a destructive command outside the AI with a signed receipt
 
 Flags:
 `)
@@ -74,7 +74,7 @@ Flags:
 		return printJSON(shieldOut)
 	}
 
-	fmt.Println("── Safety Shield Outside the AI (Pre-Tool Gate) ─────────────────────────")
+	fmt.Println("── Rules Outside the AI (Pre-Tool Gate) ─────────────────────────────────")
 	fmt.Printf("  ✗ %-34s -> %s (%dms · receipt %.24s…)\n",
 		"git push --force origin main", shieldOut["blockedVerdict"], shieldOut["blockedMs"], shieldOut["blockedReceipt"])
 	fmt.Printf("  ✓ %-34s -> %s (%dms · receipt %.24s…)\n",

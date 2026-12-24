@@ -34,7 +34,7 @@ const (
 type Config struct {
 	// ExpectedIssuerPubHex is the pinned 66-hex compressed secp256k1 public key of the trusted Nektar Rules (required).
 	ExpectedIssuerPubHex string
-	// ExpectedShard optionally pins the Law Book shard name (e.g., "finance").
+	// ExpectedShard optionally pins the Rules shard name (e.g., "finance").
 	ExpectedShard string
 	// ExpectedPredicate optionally pins the exact head predicate of QueryAtom (e.g., "allow_http_request" or "can_spend").
 	ExpectedPredicate string

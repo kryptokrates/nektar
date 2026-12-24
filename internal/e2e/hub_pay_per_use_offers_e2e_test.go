@@ -76,7 +76,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	providerMem, _, providerSrv := newE2EAgentNode(t, shared, 25, "provider-op-secret")
 	buyerMem, _, _ := newE2EAgentNode(t, shared, 0, "buyer-op-secret")
 
-	// 3. Provider A creates a proprietary compliance Rulebook (mica-oracle) + hidden Tier-80 secret
+	// 3. Provider A creates proprietary compliance Rules (mica-oracle) + hidden Tier-80 secret
 	//    AND a private unlisted shard (internal-hr) that external paid callers must NEVER access!
 	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "mica-oracle", Tier: 25,

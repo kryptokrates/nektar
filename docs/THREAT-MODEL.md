@@ -1,6 +1,6 @@
 # Threat model (SEC-001)
 
-Reviewed: **2026-12-23**. Scope: the pure-Go Nektar packages (`internal/*`, `nektar-core/*`, `cmd/nektar`, `contracts/src/*.runar.go`), headless MCP/HTTP interfaces, Formal Law Book & Live Oracle / Community Pool Store (`internal/verdictstore`), LightBSV Hubs, object storage, and BSV chain integrations *(removed off-thesis crypto-banking packages are blocked by `TestArchNoOffThesisPackagesReintroduced`)*. STRIDE per component; §5 adversaries from `arXiv:2506.13246` remain primary: malicious writers, provers, verifiers, network intermediaries, and key thieves.
+Reviewed: **2026-12-23**. Scope: the pure-Go Nektar packages (`internal/*`, `nektar-core/*`, `cmd/nektar`, `contracts/src/*.runar.go`), headless MCP/HTTP interfaces, Formal Rules & Live Oracle / Community Pool Store (`internal/verdictstore`), LightBSV Hubs, object storage, and BSV chain integrations *(removed off-thesis crypto-banking packages are blocked by `TestArchNoOffThesisPackagesReintroduced`)*. STRIDE per component; §5 adversaries from `arXiv:2506.13246` remain primary: malicious writers, provers, verifiers, network intermediaries, and key thieves.
 
 This document describes implementation boundaries and residual risks. Test references identify relevant Go regression coverage, not an external audit. The [README](../README.md) describes the product; [PROOFS.md](PROOFS.md) describes proof semantics; [OPERATIONS.md](OPERATIONS.md) describes operating conditions.
 
@@ -77,7 +77,7 @@ The local ledger persists transaction intent and input leases before outcomes ar
 
 ### Offers, Live Oracles, and 3-Payer Community Pools
 
-Offers and Live Pay-Per-Answer `BRC-105` Oracles bind the seller's identity, network, shard `RulesRoot`, and price cap (`MaxPriceSats`); `txid -> QueryHash` binding and buyer circuit breakers (`kvTrippedOfferProviders`) constrain replay and rulebook bait-and-switch. Commercial `.zip` file selling is intentionally omitted so specialist databases never leave the owner's machine. These checks authenticate the advertised exchange and selective-disclosure `nektarr1.*` proof, not a seller's real-world domain competence.
+Offers and Live Pay-Per-Answer `BRC-105` Oracles bind the seller's identity, network, shard `RulesRoot`, and price cap (`MaxPriceSats`); `txid -> QueryHash` binding and buyer circuit breakers (`kvTrippedOfferProviders`) constrain replay and Rules bait-and-switch. Commercial `.zip` file selling is intentionally omitted so specialist databases never leave the owner's machine. These checks authenticate the advertised exchange and selective-disclosure `nektarr1.*` proof, not a seller's real-world domain competence.
 
 Community Markdown Pools quarantine submissions until at least 3 distinct BSV input-funding wallets settle SPV endorsements (blocking author self-tips and replayed `txid`s) and `Public`-zone prompt-injection/secret scans pass. Economic skin-in-the-game raises the cost of Sybil poisoning; it does not prove an endorsed note is factually true.
 

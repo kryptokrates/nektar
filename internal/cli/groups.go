@@ -95,7 +95,7 @@ func buildRulesGroup(h Handlers) *cobra.Command {
 	var o rulesFlagOpts
 	grp := &cobra.Command{
 		Use:     "rules",
-		Short:   "Plain-English Rules, 1-click packs, triggers, Law Book & pre-tool gate",
+		Short:   "Plain-English Rules, 1-click packs, triggers & pre-tool gate",
 		GroupID: groupWorkspace,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			if h.Rules == nil {
@@ -105,7 +105,7 @@ func buildRulesGroup(h Handlers) *cobra.Command {
 		},
 	}
 	f := grp.Flags()
-	f.BoolVar(&o.packs, "packs", false, "List built-in zero-Datalog safety packs")
+	f.BoolVar(&o.packs, "packs", false, "List built-in zero-Datalog rule packs")
 	f.BoolVar(&o.raw, "raw", false, "Include underlying Mangle Horn clauses & Merkle roots")
 	f.BoolVar(&o.triggers, "triggers", false, "Show local guardrail trigger summary")
 	f.BoolVar(&o.showAll, "all", false, "Show every expanded PolicyDAG clause")
@@ -124,8 +124,8 @@ func buildRulesGroup(h Handlers) *cobra.Command {
 		legacyLeaf("protect", "Arm deterministic Rules (soul protection, rm -rf/force-push/secret blocks)", h.Protect),
 		prefixedLegacyLeaf("packs", "List built-in zero-Datalog protection packs", []string{"--packs"}, h.Rules),
 		prefixedLegacyLeaf("triggers", "Show allowed vs blocked guardrail trigger counts", []string{"--triggers"}, h.Rules),
-		legacyLeaf("assert", "Save typed ground facts into an encrypted Law Book", h.Assert),
-		legacyLeaf("add", "Add deterministic allow/deny Mangle rules into a Law Book", h.Rule),
+		legacyLeaf("assert", "Save typed ground facts into encrypted Rules", h.Assert),
+		legacyLeaf("add", "Add deterministic allow/deny Mangle rules into Rules", h.Rule),
 		legacyLeaf("policy", "Commit a base Public-zone safety blocklist", h.Policy),
 		legacyLeaf("adjudicate", "Evaluate an action (PROVEN, DENIED, UNPROVABLE) and export receipt", h.Adjudicate),
 		legacyLeaf("gate", "PreToolUse harness hook or proof-gated HTTP proxy", h.Gate),
@@ -177,7 +177,7 @@ func buildReceiptsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
 		Use:     "receipts",
 		Aliases: []string{"receipt"},
-		Short:   "Offline verification, HTML receipts, PR proofs, traces & Law Book ledger",
+		Short:   "Offline verification, HTML receipts, PR proofs, traces & Rules ledger",
 		Hidden:  true,
 	}
 	grp.AddCommand(
@@ -188,7 +188,7 @@ func buildReceiptsGroup(h Handlers) *cobra.Command {
 		legacyLeaf("pr", "Attach or verify a secret-safe Agent Work Proof on a GitHub PR", h.PR),
 		legacyLeaf("retract", "Inspect or retract an anchored artifact via its witness UTXO", h.Retract),
 		legacyLeaf("traces", "Inspect hash-chained transition records and lineage", h.Trace),
-		legacyLeaf("ledger", "Inspect Law Book history, decision logs, or export signed .zip", h.Ledger),
+		legacyLeaf("ledger", "Inspect Rules history, decision logs, or export signed .zip", h.Ledger),
 	)
 	return grp
 }
@@ -208,7 +208,7 @@ func buildHiddenProofsGroup(h Handlers) *cobra.Command {
 		legacyLeaf("pr", "GitHub PR proof", h.PR),
 		legacyLeaf("retract", "Retract anchored artifact", h.Retract),
 		legacyLeaf("traces", "Inspect hash-chained transition records", h.Trace),
-		legacyLeaf("ledger", "Inspect Law Book history or export signed .zip", h.Ledger),
+		legacyLeaf("ledger", "Inspect Rules history or export signed .zip", h.Ledger),
 	)
 	return grp
 }
@@ -221,7 +221,7 @@ func buildHiddenHistoryGroup(h Handlers) *cobra.Command {
 	}
 	grp.AddCommand(
 		legacyLeaf("traces", "Inspect hash-chained transition records", h.Trace),
-		legacyLeaf("ledger", "Inspect Law Book history or export signed .zip", h.Ledger),
+		legacyLeaf("ledger", "Inspect Rules history or export signed .zip", h.Ledger),
 	)
 	return grp
 }
@@ -316,13 +316,13 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 		{"adopt", "Verify & adopt a .proof.html or .zip fix", h.Adopt},
 		{"undo", "Cancel a recent auto-saved memory inside 5-min window", h.Undo},
 		{"serve", "Run headless Nektar server in foreground", h.Serve},
-		{"assert", "Save typed ground facts into a Law Book", h.Assert},
-		{"rule", "Add deterministic Mangle rules into a Law Book", h.Rule},
+		{"assert", "Save typed ground facts into Rules", h.Assert},
+		{"rule", "Add deterministic Mangle rules into Rules", h.Rule},
 		{"policy", "Commit a base Public-zone safety blocklist", h.Policy},
 		{"clearance", "Mint a scoped, expiring Handoff Key", h.Clearance},
 		{"adjudicate", "Evaluate an action and export .receipt.json", h.Adjudicate},
 		{"gate", "PreToolUse harness hook or proof-gated HTTP proxy", h.Gate},
-		{"ledger", "Inspect Law Book history or export signed .zip", h.Ledger},
+		{"ledger", "Inspect Rules history or export signed .zip", h.Ledger},
 		{"eval", "Run offline memory-poisoning & exfiltration eval suite", h.Eval},
 		{"retract", "Inspect or retract an anchored artifact", h.Retract},
 		{"wallet", "Optional BSV wallet status", h.Wallet},

@@ -39,7 +39,7 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	}
 	if len(f.factRecs) == 0 && userRuleRecords == 0 && len(extraFacts) == 0 {
 		return fmt.Sprintf(
-			"space %q Law Book is empty (0 committed facts, 0 user rules); add facts via rules(action=\"add_facts\") / 'nektar assert' and rules via rules(action=\"add_rules\") / 'nektar rule'",
+			"space %q Rules are empty (0 committed facts, 0 user rules); add facts via rules(action=\"add_facts\") / 'nektar assert' and rules via rules(action=\"add_rules\") / 'nektar rule'",
 			f.shard,
 		)
 	}

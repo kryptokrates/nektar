@@ -135,7 +135,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		defense24h = fetchCompanionDefenseSummary(ctx, netStr)
 		cancel()
 	}
-	disc := loadLocalDisciplineConfig("")
+	disc := loadDisciplineConfig("")
 	mode := "Guardrail"
 	switch {
 	case len(disc.FreezePaths) > 0:

@@ -26,8 +26,8 @@ type MCPRulesEntry struct {
 	Annotation string   `json:"annotation,omitempty"`
 }
 
-// MCPRulesInput is the unified Memory-first Law Book tool input (`rules`).
-// It consolidates Law Book inspection (`list|schema|state|transitions|export_zip`) and authoring
+// MCPRulesInput is the unified Memory-first Rules tool input (`rules`).
+// It consolidates Rules inspection (`list|schema|state|transitions|export_zip`) and authoring
 // (`add_facts|add_rules`) under plain-English `zone` ("public" | "working_memory" | "locked_vault").
 type MCPRulesInput struct {
 	Action             string            `json:"action"`
@@ -80,7 +80,7 @@ func isDockedWorkingMemoryCaller(auth CallerAuth) bool {
 	return auth.IsDockedApp && !auth.IsOperator && !auth.IsCapabilityBearer
 }
 
-// isProtectedBootShieldShard identifies Rules guardrail Law Books that docked agents may read/adjudicate
+// isProtectedBootShieldShard identifies Rules guardrail shards that docked agents may read/adjudicate
 // but never overwrite via MCP (preventing prompt-injected agents from weakening their own guardrails).
 func isProtectedBootShieldShard(rawShard string) bool {
 	s := strings.ToLower(strings.TrimSpace(rawShard))
@@ -133,7 +133,7 @@ func resolveJudgeMaxZoneCap(ctx context.Context, rawMaxZone string, explicitMaxT
 	return tierPtr, nil
 }
 
-// enforceJudgeWriteAccess is the single chokepoint governing Law Book mutations across `rules`.
+// enforceJudgeWriteAccess is the single chokepoint governing Rules mutations across `rules`.
 func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier int, kind string, anchorSpend bool) error {
 	auth, hasAuth := CallerAuthFromContext(ctx)
 	if !hasAuth || auth.IsOperator {
@@ -150,7 +150,7 @@ func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier 
 		effShard = "default"
 	}
 	if isProtectedBootShieldShard(effShard) {
-		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Space %q is a protected Rules boot-shield Law Book (hint: author project/budget rules in a user Space such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
+		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Space %q is a protected Rules boot-shield shard (hint: author project/budget rules in a user Space such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
 	}
 	if tier >= 80 || tier < 0 {
 		return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents may write Public or Working Memory rules/facts (zone=\"public\" or \"working_memory\"), never Locked Vault")
@@ -182,7 +182,7 @@ func validateDockedKeyRingNoVault(kr *lattice.KeyRing) error {
 
 func (tb *Toolbox) issueDockedWorkingMemoryExportKeyRing(ctx context.Context, shard string) (*lattice.KeyRing, error) {
 	if tb == nil || tb.mem == nil || tb.mem.Chain() == nil {
-		return nil, errors.New("law book chain identity unavailable for scoped export")
+		return nil, errors.New("rules chain identity unavailable for scoped export")
 	}
 	now := time.Now().Unix()
 	return tb.mem.IssueKeyRing(ctx, lattice.KeyRingRequest{

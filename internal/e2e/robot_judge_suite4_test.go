@@ -21,7 +21,7 @@ import (
 )
 
 // Flagship Suite 4 — Typed CanonicalAssertions, Output-as-a-Compiler Tamper Rejection,
-// and Lean Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369 + BRC-105).
+// and Lean Formal Rules & Paid Verdict Store (DisclosureSale + BRC-369 + BRC-105).
 func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	ctx := context.Background()
 	svc, pubHex := newRobotJudgeNode(t)

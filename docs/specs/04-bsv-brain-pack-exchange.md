@@ -59,4 +59,4 @@ Let `Hermes`, `OpenClaw`, and developer agents safely query and monetize verifie
 |Symptom|First Place to Look|Safe Mitigation|
 |---|---|---|
 |Buyer gets `409 ERR_PAYMENT_REPLAYED` on network retry|`store.go:48` & `store_brc105.go:135` (`QueryHash` changed between retries)|Ensure client retries send byte-identical request body for the same `x-bsv-payment` `txid`|
-|External oracle tripped (`ERR_OFFER_PROVIDER_TRIPPED`)|`offers.go:22, 31` (`kvTrippedOfferProviders` in SQLite KV)|Provider rotated rulebook without republishing Hub offer; inspect mismatch before clearing breaker|
+|External oracle tripped (`ERR_OFFER_PROVIDER_TRIPPED`)|`offers.go:22, 31` (`kvTrippedOfferProviders` in SQLite KV)|Provider rotated Rules without republishing Hub offer; inspect mismatch before clearing breaker|

@@ -56,7 +56,7 @@ func cmdClearanceKeygen(args []string) error {
 		"ok":              true,
 		"identityFile":    absOut,
 		"principalPubHex": pubHex,
-		"note":            "Give ONLY principalPubHex to the Law Book principal to mint a holder-bound Access Pass. Never share the identity file.",
+		"note":            "Give ONLY principalPubHex to the Rules principal to mint a holder-bound Access Pass. Never share the identity file.",
 	})
 }
 
@@ -65,9 +65,9 @@ func cmdClearanceImportSealed(args []string) error {
 	identityPath := fs.String("identity", defaultOutOfWorkspaceCredPath("agent-identity"), "Path to agent's own identity file (outside workspace)")
 	credIn := fs.String("in", "", "Optional downloaded .cred.json file containing sealedEnvelopeHex + issuerPubHex")
 	sealedArg := fs.String("sealed", "", "Hex-encoded BRC-169/78 sealed KeyRing envelope (or @file path)")
-	issuerPub := fs.String("issuer", "", "Law Book issuer compressed secp256k1 pubkey hex")
+	issuerPub := fs.String("issuer", "", "Rules issuer compressed secp256k1 pubkey hex")
 	serverURL := fs.String("server", "", "Judge server base URL (e.g. http://127.0.0.1:18420 or https://judge.example)")
-	shard := fs.String("space", "", "Default Space name (holds the Law Book rules)")
+	shard := fs.String("space", "", "Default Space name (holds the Rules)")
 	fs.StringVar(shard, "ledger", "", "Alias for -space")
 	fs.StringVar(shard, "shard", "", "Alias for -space")
 	outPath := fs.String("o", defaultOutOfWorkspaceCredPath("agent"), "Output path for portable self-custodied credential bundle (0600, outside workspace)")

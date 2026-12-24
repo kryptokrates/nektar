@@ -169,7 +169,7 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	out, err = runCLI(15*time.Second, append([]string{"doctor"}, baseFlags...)...)
 	require.NoError(t, err, "nektar doctor while daemon UP:\n%s", out)
 
-	// Live daemon Robot Judge loop (HTTP assert -> rule -> adjudicate -> export .zip) + CLI `nektar verify`!
+	// Live daemon Rules loop (HTTP assert -> rule -> adjudicate -> export .zip) + CLI `nektar verify`!
 	postLiveJSON := func(path string, payload map[string]any) []byte {
 		rawBody, mErr := json.Marshal(payload)
 		require.NoError(t, mErr)
@@ -298,7 +298,7 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	require.True(t, ok, "stdio tools/list result missing: %+v", toolsRPC)
 	toolsSlice, ok := resMap["tools"].([]any)
 	require.True(t, ok)
-	require.Len(t, toolsSlice, 3, "stdio nektar mcp against default standalone Judge daemon must expose 3 tools (rules, adjudicate, verify)")
+	require.Len(t, toolsSlice, 3, "stdio nektar mcp against default standalone Rules daemon must expose 3 tools (rules, adjudicate, verify)")
 
 	remRPC := sendRPC(map[string]any{
 		"jsonrpc": "2.0",

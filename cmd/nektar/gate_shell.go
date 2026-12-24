@@ -86,31 +86,36 @@ func enrichShellGateActionWithAST(act *normalizedGateAction) {
 
 // evaluateGateJudgeWithAST evaluates the primary action and every AST-extracted sub-action
 // (compound commands, pipeline stages, redirects, file reads, inline script payloads).
-// Primary action governs PROVEN vs UNPROVABLE; ANY DENIED sub-action immediately blocks fail-closed.
+// Strictest outcome governs: error > DENIED > unapproved UNPROVABLE > Allow Once UNPROVABLE > PROVEN.
 func evaluateGateJudgeWithAST(
 	ctx context.Context,
 	bundle *AgentCredentialBundle,
 	af *authhttp.AuthFetch,
 	targetServer, targetShard string,
 	act normalizedGateAction,
-) (verdict, receiptToken, errMsg string) {
-	verdict, receiptToken, errMsg = queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
-	if errMsg != "" || verdict == "DENIED" {
-		return verdict, receiptToken, errMsg
+) (verdict, receiptToken, errMsg string, approvedOnce bool) {
+	verdict, receiptToken, errMsg, approvedOnce = queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
+	if (!approvedOnce && errMsg != "") || verdict == "DENIED" {
+		return verdict, receiptToken, errMsg, false
 	}
 	for _, sub := range act.SubActions {
 		if sub.ToolClass == act.ToolClass && sub.Target == act.Target {
 			continue
 		}
-		subVerdict, subRcpt, subErr := queryGateJudge(ctx, bundle, af, targetServer, targetShard, sub)
-		if subErr != "" {
-			return "", "", subErr
+		subVerdict, subRcpt, subErr, subOnce := queryGateJudge(ctx, bundle, af, targetServer, targetShard, sub)
+		if !subOnce && subErr != "" {
+			return subVerdict, subRcpt, subErr, false
 		}
 		if subVerdict == "DENIED" {
-			return "DENIED", subRcpt, ""
+			return "DENIED", subRcpt, subErr, false
+		}
+		if subVerdict == "UNPROVABLE" && !subOnce {
+			verdict, receiptToken, errMsg, approvedOnce = "UNPROVABLE", subRcpt, "", false
+		} else if verdict == "PROVEN" && subVerdict == "UNPROVABLE" && subOnce {
+			verdict, receiptToken, errMsg, approvedOnce = "UNPROVABLE", subRcpt, subErr, true
 		}
 	}
-	return verdict, receiptToken, ""
+	return verdict, receiptToken, errMsg, approvedOnce
 }
 
 // canonicalLocalGateDaemonNetwork returns ("main"|"testnet", true) ONLY for the default local loopback

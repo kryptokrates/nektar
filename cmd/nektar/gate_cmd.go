@@ -491,7 +491,7 @@ func queryGateJudge(
 	af *authhttp.AuthFetch,
 	targetServer, targetShard string,
 	act normalizedGateAction,
-) (verdict, receiptToken, errMsg string) {
+) (verdict, receiptToken, errMsg string, approvedOnce bool) {
 	atomTarget := sanitizeGateAtomTarget(act.Target)
 	qP := reasoning.QuoteMangleString(bundle.PrincipalPubHex)
 	qC := reasoning.QuoteMangleString(act.ToolClass)
@@ -535,36 +535,40 @@ func queryGateJudge(
 		Body:    reqBody,
 	})
 	if err != nil {
-		return "", "", fmt.Sprintf("Judge unreachable (fail-closed): %v", err)
+		return "", "", fmt.Sprintf("Judge unreachable (fail-closed): %v", err), false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
 		bodyStr := strings.TrimSpace(string(body))
 		if strings.Contains(bodyStr, "KeyRing issuer pubkey mismatch") {
-			return "", "", fmt.Sprintf("Judge rejected credential (HTTP %d: issuer pubkey mismatch with running daemon wallet — restart 'nektar up' to auto-reconcile local credentials or re-issue with 'nektar clearance'): %s", resp.StatusCode, bodyStr)
+			return "", "", fmt.Sprintf("Judge rejected credential (HTTP %d: issuer pubkey mismatch with running daemon wallet — restart 'nektar up' to auto-reconcile local credentials or re-issue with 'nektar clearance'): %s", resp.StatusCode, bodyStr), false
 		}
-		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr)
+		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr), false
 	}
 	var adj struct {
-		Verdict        string                    `json:"verdict"`
-		ReceiptToken   string                    `json:"receiptToken"`
-		ILangEscalated bool                      `json:"ilangEscalated"`
-		EscalationID   string                    `json:"escalationId"`
-		Proof          *reasoning.DerivationStep `json:"proof"`
+		Verdict              string                    `json:"verdict"`
+		ReceiptToken         string                    `json:"receiptToken"`
+		ILangEscalated       bool                      `json:"ilangEscalated"`
+		OperatorApprovedOnce bool                      `json:"operatorApprovedOnce"`
+		EscalationID         string                    `json:"escalationId"`
+		Proof                *reasoning.DerivationStep `json:"proof"`
 	}
 	if err := json.Unmarshal(body, &adj); err != nil {
-		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err)
+		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err), false
 	}
 	if adj.ILangEscalated && adj.EscalationID != "" {
-		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID)
+		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID), false
 	}
 	if strings.EqualFold(adj.Verdict, "DENIED") {
 		if srcFrag := extractLawSourceFragmentRef(adj.Proof); srcFrag != "" {
-			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Active Law from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target)
+			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Active Law from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), false
 		}
 	}
-	return adj.Verdict, adj.ReceiptToken, ""
+	if strings.EqualFold(adj.Verdict, "UNPROVABLE") && adj.OperatorApprovedOnce && adj.EscalationID != "" {
+		return adj.Verdict, adj.ReceiptToken, adj.EscalationID, true
+	}
+	return adj.Verdict, adj.ReceiptToken, "", false
 }
 
 func extractLawSourceFragmentRef(step *reasoning.DerivationStep) string {
@@ -677,12 +681,12 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 
 	hc := &http.Client{Timeout: 15 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
-	verdict, rcptTok, errMsg := evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
-	if errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") && tryAutoStartLocalGateDaemon(ctx, targetServer) {
+	verdict, rcptTok, errMsg, approvedOnce := evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
+	if !approvedOnce && errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") && tryAutoStartLocalGateDaemon(ctx, targetServer) {
 		af = authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
-		verdict, rcptTok, errMsg = evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
+		verdict, rcptTok, errMsg, approvedOnce = evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
 	}
-	if errMsg != "" {
+	if !approvedOnce && errMsg != "" {
 		return emitGateDecision(act.Harness, false, errMsg, rcptTok, stdout, stderr)
 	}
 	switch verdict {
@@ -691,6 +695,9 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	case "DENIED":
 		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Law Book %q for %s(%q)", targetShard, act.ToolClass, act.Target), rcptTok, stdout, stderr)
 	case "UNPROVABLE":
+		if approvedOnce {
+			return emitGateDecision(act.Harness, true, fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Law Book", errMsg), rcptTok, stdout, stderr)
+		}
 		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: bundle.PrincipalPubHex, Space: targetShard, ToolClass: act.ToolClass, Target: act.Target, TargetServer: targetServer, CLIMode: mode, CLIExplicit: modeExplicit, AuthFetch: af})
 		return emitGateDecision(act.Harness, allow, msg, rcptTok, stdout, stderr)
 	default:

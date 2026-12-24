@@ -97,6 +97,7 @@ type AdjudicateResult struct {
 	ILangVerdict         *ilangcore.FV5Verdict       `json:"ilangVerdict,omitempty"`
 	ILangForged          bool                        `json:"ilangForged,omitempty"`
 	ILangEscalated       bool                        `json:"ilangEscalated,omitempty"`
+	OperatorApprovedOnce bool                        `json:"operatorApprovedOnce,omitempty"`
 	EscalationID         string                      `json:"escalationId,omitempty"`
 	Failure              *core.FailurePresentation   `json:"failure,omitempty"`
 	Receipt              reasoning.Receipt           `json:"receipt"`
@@ -371,6 +372,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		}
 	}
 
+	var operatorApprovedOnce bool
 	if !in.selfTestNoRecord && !in.skipGateEscalationCheck && !polDenied && verdict == core.VerdictUnprovable && !ilangcore.RequiresHardStop(effectiveILangMode) {
 		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
 		effSMTRoot := p.pinnedSMTRoot
@@ -378,9 +380,9 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 			effSMTRoot = s.RevocationSMTRoot()
 		}
 		if gr, approved := s.consumeApprovedGateEscalation(gateGrantLookup{shard: shard, actorPub: actorPub, normQuery: normQuery, polRoot: polRoot, rulesRoot: evalRes.RulesDAG.RootHex(), revSMTRoot: effSMTRoot, nowUnix: p.nowUnix}); approved {
-			verdict = core.VerdictProven
-			sum := sha256.Sum256([]byte("nektar:gate-escalation-proven:v1\x00" + shard + "\x00" + gr.EscalationID + "\x00" + normQuery))
-			derivDigest = hex.EncodeToString(sum[:])
+			// Option A (arXiv:2506.13246v1 §18 honesty): keep formal verdict UNPROVABLE because no
+			// Law Book Mangle derivation exists; mark explicitly as a single-use operator attestation.
+			operatorApprovedOnce = true
 			ilangEscID = gr.EscalationID
 			if in.ContextAttrs == nil {
 				in.ContextAttrs = make(map[string]string, 1)
@@ -443,7 +445,12 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	res.ILangVerdict = ilangVerdict
 	res.ILangForged = ilangForged
 	res.ILangEscalated = ilangEscalated
+	res.OperatorApprovedOnce = operatorApprovedOnce
 	res.EscalationID = ilangEscID
+	if operatorApprovedOnce {
+		res.AttestationOnly = true
+		res.HonestyNote = fmt.Sprintf("Single-use operator Allow Once override (%s) — action permitted once outside Law Book derivation. %s", ilangEscID, verifycore.UnprovableAttestationHonestyNote)
+	}
 	res.Failure = ilangFailure
 	return res, nil
 }

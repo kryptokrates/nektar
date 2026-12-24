@@ -280,10 +280,10 @@ func TestGlassWallAllowOnceViaSignedEscalationSingleUse(t *testing.T) {
 		t.Fatalf("decide status=%d body=%s", code, string(raw))
 	}
 
-	// 3. Exactly ONE call now succeeds with PROVEN + receipt.
+	// 3. Exactly ONE call now succeeds honestly as Allow Once (UNPROVABLE under Law Book) + receipt.
 	out, err = runOne()
-	if err != nil || !strings.Contains(out, "PROVEN") || !strings.Contains(out, "nektarr1.") {
-		t.Fatalf("expected single-use PROVEN allow, got err=%v out=%s", err, out)
+	if err != nil || !strings.Contains(out, `"permissionDecision":"allow"`) || !strings.Contains(out, "Allowed once by operator approval") || !strings.Contains(out, escs[0].ID) || !strings.Contains(out, "UNPROVABLE") || !strings.Contains(out, "nektarr1.") {
+		t.Fatalf("expected honest single-use Allow Once (UNPROVABLE) + receipt, got err=%v out=%s", err, out)
 	}
 
 	// 4. Second call is blocked again (single-use grant consumed!).

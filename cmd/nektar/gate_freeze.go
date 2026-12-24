@@ -6,6 +6,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
 func extractFirstStringSliceKey(m map[string]any, keys ...string) string {
@@ -158,45 +160,7 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 	if len(candidates) == 0 {
 		return false, ""
 	}
-	protectedPatterns := []string{
-		"/.config/nektar/creds",
-		"/.nektar/main/daemon.json",
-		"/.nektar/test/daemon.json",
-		"/.nektar/active-daemon.json",
-		"/.nektar/discipline.json",
-		"/.nektar/glass-wall.json",
-		"/.nektar/glass-wall-learned.json",
-		"/.nektar/main/wallet/",
-		"/.nektar/test/wallet/",
-		"/wallet/identity.json",
-		"/wallet/wallet.sqlite",
-		"/.nektar/main/operator-token",
-		"/.nektar/test/operator-token",
-		"/.nektar/main/api-token",
-		"/.nektar/test/api-token",
-		"/.nektar/main/http-token",
-		"/.nektar/test/http-token",
-		"/.nektar/main/dock-token",
-		"/.nektar/test/dock-token",
-		"/.nektar-memory/main/http-token",
-		"/.nektar-memory/test/http-token",
-		"/.nektar-memory/main/operator-token",
-		"/.nektar-memory/test/operator-token",
-		".claude/settings.json",
-		".cursor/hooks.json",
-		".codex/hooks.json",
-		".gemini/settings.json",
-		".hermes/.env",
-		"/hermes/.env",
-		".hermes/browser_vault",
-		"/hermes/browser_vault",
-		".hermes/config.yaml",
-		"/hermes/config.yaml",
-		".hermes/nektar.json",
-		"/hermes/nektar.json",
-		"/hermes/plugins/nektar",
-		"/hermes/plugins/nektar-memory",
-	}
+	protectedPatterns := glasswall.ProtectedStatePatterns()
 	for _, p := range []string{credPath, identityPath} {
 		for _, c := range []string{canonicalizeGatePath(p), cleanGatePathNoSymlinks(p)} {
 			if c != "" {

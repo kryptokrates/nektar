@@ -115,12 +115,31 @@ func IsCrownJewelAction(toolClass, target string) bool {
 	if tc == "wallet_spend" || tc == "export" || tc == "authority" || tc == "locked_vault" {
 		return true
 	}
-	for _, marker := range []string{"[!lock]", "locked vault", "/wallet/", "wallet.sqlite", "identity.json", "bsecret://"} {
+	for _, marker := range []string{"[!lock]", "locked vault", "/wallet/", "wallet.sqlite", "nektar.sqlite", "nektar-memory.sqlite", "/.nektar-memory/", "identity.json", "bsecret://"} {
 		if strings.Contains(low, marker) {
 			return true
 		}
 	}
 	return false
+}
+
+// ActionModeRequest describes a single tool call evaluated for effective Glass Wall posture.
+type ActionModeRequest struct {
+	Agent       string
+	Space       string
+	ToolClass   string
+	Target      string
+	CLIFallback string
+	CLIExplicit bool
+}
+
+// ResolveEffectiveModeForAction applies crown-jewel fail-closed locking on top of ResolveEffectiveMode:
+// crown-jewel actions always remain strict regardless of agent overrides or explicit -mode guardrail.
+func ResolveEffectiveModeForAction(cfg *Config, req ActionModeRequest) string {
+	if IsCrownJewelAction(req.ToolClass, req.Target) {
+		return ModeStrict
+	}
+	return ResolveEffectiveMode(cfg, req.Agent, req.Space, req.CLIFallback, req.CLIExplicit)
 }
 
 // ResolveEffectiveMode determines the live posture for an UNPROVABLE action.

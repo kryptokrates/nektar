@@ -38,7 +38,15 @@ type GateStrictBlockInfo struct {
 // On strict it files a secret-free gate_strict escalation on :18420 and returns exit-2 guidance.
 func ResolveGateUnprovable(ctx context.Context, info GateStrictBlockInfo) (bool, string) {
 	cfg, _ := glasswall.Load(glasswall.DefaultConfigPath())
-	mode := glasswall.ResolveEffectiveMode(cfg, info.Agent, info.Space, info.CLIMode, info.CLIExplicit)
+	crownJewel := glasswall.IsCrownJewelAction(info.ToolClass, info.Target)
+	mode := glasswall.ResolveEffectiveModeForAction(cfg, glasswall.ActionModeRequest{
+		Agent:       info.Agent,
+		Space:       info.Space,
+		ToolClass:   info.ToolClass,
+		Target:      info.Target,
+		CLIFallback: info.CLIMode,
+		CLIExplicit: info.CLIExplicit,
+	})
 	if mode == glasswall.ModeGuardrail {
 		if cfg.IsLearnEnabled(info.Agent) {
 			_, _ = glasswall.RecordLearnedPrefix(glasswall.DefaultLearnedPath(), info.Agent, info.Space, info.ToolClass, info.Target)
@@ -46,10 +54,14 @@ func ResolveGateUnprovable(ctx context.Context, info GateStrictBlockInfo) (bool,
 		return true, fmt.Sprintf("UNPROVABLE allowed in guardrail mode (%s)", info.Space)
 	}
 	escID := fileGateStrictEscalation(ctx, info)
-	if escID != "" {
-		return false, fmt.Sprintf("UNPROVABLE blocked in strict fail-closed mode (%s) — escalation %s; approve: nektar rules glass-wall allow-once %s", info.Space, escID, escID)
+	prefix := "UNPROVABLE blocked in strict fail-closed mode"
+	if crownJewel {
+		prefix = "UNPROVABLE blocked — crown-jewel resource always enforces strict mode"
 	}
-	return false, fmt.Sprintf("UNPROVABLE blocked in strict fail-closed mode (%s)", info.Space)
+	if escID != "" {
+		return false, fmt.Sprintf("%s (%s) — escalation %s; approve: nektar rules glass-wall allow-once %s", prefix, info.Space, escID, escID)
+	}
+	return false, fmt.Sprintf("%s (%s)", prefix, info.Space)
 }
 
 func fileGateStrictEscalation(ctx context.Context, info GateStrictBlockInfo) string {

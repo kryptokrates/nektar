@@ -112,13 +112,16 @@ func (w *gateStreamWorker) ensureSession(ctx context.Context, forceReload bool) 
 	return nil
 }
 
-func (w *gateStreamWorker) mapVerdict(ctx context.Context, act normalizedGateAction, verdict, rcptTok string) gateStreamDecision {
+func (w *gateStreamWorker) mapVerdict(ctx context.Context, act normalizedGateAction, verdict, rcptTok, escID string, approvedOnce bool) gateStreamDecision {
 	switch verdict {
 	case "PROVEN":
 		return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, w.targetSh), Receipt: rcptTok}
 	case "DENIED":
 		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("DENIED by Law Book %q for %s(%q)", w.targetSh, act.ToolClass, act.Target), Receipt: rcptTok}
 	case "UNPROVABLE":
+		if approvedOnce {
+			return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Law Book", escID), Receipt: rcptTok}
+		}
 		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: w.bundle.PrincipalPubHex, Space: w.targetSh, ToolClass: act.ToolClass, Target: act.Target, TargetServer: w.targetSrv, CLIMode: w.mode, CLIExplicit: w.modeExplicit, AuthFetch: w.af})
 		action := "block"
 		if allow {
@@ -160,7 +163,14 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 
 	var cKey string
 	gwCfg, _ := glasswall.Load(glasswall.DefaultConfigPath())
-	liveMode := glasswall.ResolveEffectiveMode(gwCfg, act.Harness, w.targetSh, w.mode, w.modeExplicit)
+	liveMode := glasswall.ResolveEffectiveModeForAction(gwCfg, glasswall.ActionModeRequest{
+		Agent:       act.Harness,
+		Space:       w.targetSh,
+		ToolClass:   act.ToolClass,
+		Target:      act.Target,
+		CLIFallback: w.mode,
+		CLIExplicit: w.modeExplicit,
+	})
 	if w.cacheTTL > 0 && w.cache != nil {
 		cKey = gateStreamCacheKey(w.credModSec, w.targetSrv, w.targetSh, liveMode, act)
 		if hit, ok := w.cache.Get(cKey); ok && time.Now().Before(hit.expiresAt) {
@@ -170,19 +180,19 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 		}
 	}
 
-	verdict, rcptTok, errMsg := evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
-	if errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") {
+	verdict, rcptTok, errMsg, approvedOnce := evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
+	if !approvedOnce && errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") {
 		_ = tryAutoStartLocalGateDaemon(ctx, w.targetSrv)
 		if rErr := w.ensureSession(ctx, true); rErr == nil {
-			verdict, rcptTok, errMsg = evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
+			verdict, rcptTok, errMsg, approvedOnce = evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
 		}
 	}
-	if errMsg != "" {
+	if !approvedOnce && errMsg != "" {
 		return gateStreamDecision{Action: "block", Message: errMsg}
 	}
 
-	dec := w.mapVerdict(ctx, act, verdict, rcptTok)
-	if w.cacheTTL > 0 && w.cache != nil && cKey != "" {
+	dec := w.mapVerdict(ctx, act, verdict, rcptTok, errMsg, approvedOnce)
+	if !approvedOnce && w.cacheTTL > 0 && w.cache != nil && cKey != "" {
 		w.cache.Add(cKey, cachedGateDecision{dec: dec, expiresAt: time.Now().Add(w.cacheTTL)})
 	}
 	return dec

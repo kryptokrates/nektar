@@ -1,0 +1,53 @@
+package glasswall
+
+// ProtectedStatePatterns returns the normalized lowercase path fragments that are
+// unconditionally blocked pre-network by `nektar gate`'s self-protection fence.
+// Includes credentials, tokens, harness hook configs, Glass Wall posture files,
+// and main Nektar / Nektar Memory SQLite databases (+ -wal/-shm/-journal sidecars).
+func ProtectedStatePatterns() []string {
+	return []string{
+		"/.config/nektar/creds",
+		"/.nektar/main/daemon.json",
+		"/.nektar/test/daemon.json",
+		"/.nektar/active-daemon.json",
+		"/.nektar/discipline.json",
+		"/.nektar/glass-wall.json",
+		"/.nektar/glass-wall-learned.json",
+		"/.nektar/main/nektar.sqlite",
+		"/.nektar/test/nektar.sqlite",
+		"/.nektar/main/wallet/",
+		"/.nektar/test/wallet/",
+		"/wallet/identity.json",
+		"/wallet/wallet.sqlite",
+		"/.nektar/main/operator-token",
+		"/.nektar/test/operator-token",
+		"/.nektar/main/api-token",
+		"/.nektar/test/api-token",
+		"/.nektar/main/http-token",
+		"/.nektar/test/http-token",
+		"/.nektar/main/dock-token",
+		"/.nektar/test/dock-token",
+		"/.nektar-memory/main/nektar-memory.sqlite",
+		"/.nektar-memory/test/nektar-memory.sqlite",
+		"/.nektar-memory/main/vault/",
+		"/.nektar-memory/test/vault/",
+		"/.nektar-memory/main/http-token",
+		"/.nektar-memory/test/http-token",
+		"/.nektar-memory/main/operator-token",
+		"/.nektar-memory/test/operator-token",
+		".claude/settings.json",
+		".cursor/hooks.json",
+		".codex/hooks.json",
+		".gemini/settings.json",
+		".hermes/.env",
+		"/hermes/.env",
+		".hermes/browser_vault",
+		"/hermes/browser_vault",
+		".hermes/config.yaml",
+		"/hermes/config.yaml",
+		".hermes/nektar.json",
+		"/hermes/nektar.json",
+		"/hermes/plugins/nektar",
+		"/hermes/plugins/nektar-memory",
+	}
+}

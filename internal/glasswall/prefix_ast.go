@@ -241,11 +241,12 @@ func CompileAllowToolRule(spec AllowRuleSpec) (*CompiledAllowRule, error) {
 	var clauses []string
 	if tc == "shell" {
 		qPrefSpace := reasoning.QuoteMangleString(prefix + " ")
+		guards := buildShellAllowMangleGuards()
 		clauses = []string{
 			fmt.Sprintf(`allow_tool(%s, "shell", %s) :- req_tool(%s, "shell", %s), %s(%s, %s, "shell", %s), !%s(%s).`,
 				pTerm, qPref, pTerm, qPref, AllowPredicateFact, qID, qAgent, qPref, RevokedPredicateFact, qID),
-			fmt.Sprintf(`allow_tool(%s, "shell", T) :- req_tool(%s, "shell", T), %s(%s, %s, "shell", %s), !%s(%s), :string:starts_with(T, %s), !:string:contains(T, ";"), !:string:contains(T, "&&"), !:string:contains(T, "||"), !:string:contains(T, "|"), !:string:contains(T, "$("), !:string:contains(T, "`+"`"+`"), !:string:contains(T, "-exec"), !:string:contains(T, "--upload-pack"), !:string:contains(T, "--config"), !:string:contains(T, " -c "), !:string:contains(T, " -e "), !:string:contains(T, "--eval"), !:string:contains(T, "*").`,
-				pTerm, pTerm, AllowPredicateFact, qID, qAgent, qPref, RevokedPredicateFact, qID, qPrefSpace),
+			fmt.Sprintf(`allow_tool(%s, "shell", T) :- req_tool(%s, "shell", T), %s(%s, %s, "shell", %s), !%s(%s), :string:starts_with(T, %s), %s.`,
+				pTerm, pTerm, AllowPredicateFact, qID, qAgent, qPref, RevokedPredicateFact, qID, qPrefSpace, guards),
 		}
 	} else {
 		clauses = []string{
@@ -272,4 +273,25 @@ func CompileRevokeFact(ruleID string) (string, error) {
 		return "", fmt.Errorf("glasswall: invalid rule id %q", ruleID)
 	}
 	return fmt.Sprintf(`%s(%s)`, RevokedPredicateFact, reasoning.QuoteMangleString(id)), nil
+}
+
+// buildShellAllowMangleGuards embeds all shell bypass prohibitions directly inside the compiled
+// Horn clause so direct /v1/adjudicate callers cannot bypass gate_cmd.go's Go AST pre-checks.
+func buildShellAllowMangleGuards() string {
+	forbidden := []string{
+		";", "&&", "||", "|", "$(", "`", "\n", "\r", "(", ")", "<", ">", "*",
+		"-exec", "-execdir", "--upload-pack", "--receive-pack", "--config",
+		"--ext-diff", "--git-dir", "--work-tree", "--force",
+		" -c ", " -c=", " -e ", " -e=", "--eval",
+		"core.pager=", "core.sshcommand=", "core.fsmonitor=", "core.hookspath=",
+	}
+	parts := make([]string, 0, len(forbidden))
+	for _, tok := range forbidden {
+		quoted := reasoning.QuoteMangleString(tok)
+		// mangle-go's ast.String.String() escapes \n but leaves literal CR (0x0d) unescaped;
+		// mangle-go's lexer rejects \r, so emit the supported \x0d byte escape.
+		quoted = strings.ReplaceAll(quoted, "\r", `\x0d`)
+		parts = append(parts, fmt.Sprintf(`!:string:contains(T, %s)`, quoted))
+	}
+	return strings.Join(parts, ", ")
 }

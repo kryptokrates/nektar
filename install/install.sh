@@ -42,11 +42,10 @@ while [ "$#" -gt 0 ]; do
     --install-service) INSTALL_SERVICE=1 ;;
     --no-service) INSTALL_SERVICE=0 ;;
     -h|--help)
-      printf 'Usage: install.sh [--no-up] [--no-service] [--no-memory] [--no-tui] [--no-setup] [--testnet] [--mainnet]\n'
-      printf '  default:           downloads verified nektar + nektar-memory + nektar-tui binaries, connects detected coding editors, and starts background daemons\n'
+      printf 'Usage: install.sh [--no-up] [--no-service] [--no-memory] [--no-setup] [--testnet] [--mainnet]\n'
+      printf '  default:           downloads verified nektar + nektar-memory binaries, connects detected coding editors, and starts background daemons\n'
       printf '  --no-service:      do not register login autostart service (launchd / systemd --user)\n'
       printf '  --no-memory:       skip installing the nektar-memory companion and git-remote-nektar helpers\n'
-      printf '  --no-tui:          skip installing the nektar-tui interactive terminal workspace binary\n'
       printf '  --no-setup:        skip running `nektar-memory setup` to auto-wire detected editors\n'
       printf '  --no-up:           install the binary only without starting the daemon\n'
       printf '  --testnet:         boot on BSV Testnet (:18430, isolated ~/.nektar/test)\n'
@@ -261,45 +260,6 @@ if [ "$WITH_MEMORY" = "1" ]; then
   fi
 fi
 
-if [ "$WITH_TUI" = "1" ]; then
-  case "${os}-${arch}" in
-    linux-x86_64|linux-amd64) tui_arc="nektar-tui-linux-amd64.tar.gz" ;;
-    linux-aarch64|linux-arm64) tui_arc="nektar-tui-linux-arm64.tar.gz" ;;
-    darwin-arm64|darwin-aarch64) tui_arc="nektar-tui-darwin-arm64.tar.gz" ;;
-    darwin-x86_64|darwin-amd64) tui_arc="nektar-tui-darwin-amd64.tar.gz" ;;
-    *) tui_arc="" ;;
-  esac
-  if [ -n "$tui_arc" ]; then
-    tui_base_dl="${NEKTAR_TUI_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar-tui/releases/latest/download}"
-    tui_url="${tui_base_dl}/${tui_arc}"
-    tui_sums_url="${tui_base_dl}/SHA256SUMS"
-    if curl -fsSL "$tui_url" -o "$tmp/$tui_arc" 2>/dev/null; then
-      if ! curl -fsSL "$tui_sums_url" -o "$tmp/nektar-tui-SHA256SUMS"; then
-        printf 'ERROR: failed to download nektar-tui SHA256SUMS — refusing unverified companion binary\n' >&2
-        exit 1
-      fi
-      tui_want="$(awk -v f="$tui_arc" '$2 == f || $2 == ("*" f) { print $1; exit }' "$tmp/nektar-tui-SHA256SUMS")"
-      if [ -z "$tui_want" ]; then
-        printf 'ERROR: %s missing from nektar-tui SHA256SUMS — refusing unverified companion binary\n' "$tui_arc" >&2
-        exit 1
-      fi
-      if command -v sha256sum >/dev/null 2>&1; then
-        tui_got="$(sha256sum "$tmp/$tui_arc" | awk '{print $1}')"
-      else
-        tui_got="$(shasum -a 256 "$tmp/$tui_arc" | awk '{print $1}')"
-      fi
-      if [ "$tui_got" != "$tui_want" ]; then
-        printf 'ERROR: SHA-256 mismatch for %s (got %s, want %s)\n' "$tui_arc" "$tui_got" "$tui_want" >&2
-        exit 1
-      fi
-      printf '✓ verified SHA-256 checksum for %s\n' "$tui_arc"
-      tar -xzf "$tmp/$tui_arc" -C "$tmp" nektar-tui
-      install -m 755 "$tmp/nektar-tui" "$BIN_DIR/nektar-tui"
-      printf '✓ installed companion nektar-tui → %s/nektar-tui\n' "$BIN_DIR"
-    fi
-  fi
-fi
-
 if [ "$DO_UP" = "1" ]; then
   set -- up
   if [ -n "$TARGET_NET" ]; then
@@ -317,7 +277,7 @@ if [ "$DO_UP" = "1" ]; then
   fi
 else
   printf '\nNext:\n'
-  printf '  nektar               # open interactive terminal workspace (Brain · Rules · Receipts · History · Agents · Settings)\n'
+  printf '  nektar               # open local Control Panel (or print status on headless hosts)\n'
   printf '  nektar setup         # connect Claude Code, Cursor, Codex, Gemini, OpenClaw & Hermes + arm baseline Rules\n'
   printf '  nektar demo -open    # run the 60-second Brain + Rules live showcase\n\n'
 fi
@@ -325,9 +285,6 @@ fi
 if [ "$PATH_UPDATED" = "1" ]; then
   if [ -d /usr/local/bin ] && [ -w /usr/local/bin ] && [ "$BIN_DIR" != "/usr/local/bin" ]; then
     ln -sf "$BIN_DIR/nektar" /usr/local/bin/nektar 2>/dev/null && PATH_UPDATED=0 || true
-    if [ -x "$BIN_DIR/nektar-tui" ]; then
-      ln -sf "$BIN_DIR/nektar-tui" /usr/local/bin/nektar-tui 2>/dev/null || true
-    fi
   fi
 fi
 

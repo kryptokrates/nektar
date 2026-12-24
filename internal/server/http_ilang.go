@@ -27,6 +27,7 @@ func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /v1/offers/revoke", a.withOperatorAuth(http.HandlerFunc(a.handleHubOfferRevoke)))
 	mux.Handle("GET /v1/offers/discover", a.withAuth(http.HandlerFunc(a.handleHubOffersDiscover)))
 	mux.Handle("POST /v1/offers/query", a.withOperatorAuth(http.HandlerFunc(a.handleHubOfferQueryPaid)))
+	a.registerOfferMountRoutes(mux)
 	mux.Handle("POST /v1/lawbook/{shard}/sync-ilang", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSyncVerifiedILang)))
 }
 
@@ -397,6 +398,7 @@ func (a *App) handleHubOfferQueryPaid(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err)
 		return
 	}
+	recordOutgoingOfferPaymentDB(a.mem, res)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": res,

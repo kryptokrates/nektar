@@ -38,6 +38,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adjCtx := r.Context()
+	var paidOfferSpace string
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 		// External pay-per-use BRC-105 (or checkout-token) caller: strictly require verified payment + published-shard allowlist
 		// + server-forced MaxTier + ZeroRetention detached mode + 2s CPU budget (never leaking private shards or hoarding PII).
@@ -56,6 +57,22 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 				"code":  "ERR_OFFER_SHARD_NOT_PUBLISHED",
 			})
 			return
+		}
+		if strings.TrimSpace(in.PublicQuery) != "" {
+			if !pol.AllowPublicMemory {
+				writeJSON(w, http.StatusForbidden, map[string]string{
+					"error": "public memory recall is not enabled on this offer",
+					"code":  "ERR_OFFER_PUBLIC_MEMORY_DISABLED",
+				})
+				return
+			}
+			paidOfferSpace = strings.TrimSpace(pol.MemorySpace)
+			if paidOfferSpace == "" {
+				paidOfferSpace = in.Shard
+			}
+			if strings.TrimSpace(in.QueryAtom) == "" {
+				in.QueryAtom = fmt.Sprintf("public_oracle_space(%q)", in.Shard)
+			}
 		}
 		maxT := pol.MaxPublicTier
 		exportTrue := true
@@ -97,6 +114,17 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		}
 		writeCapabilityAuthErr(w, err)
 		return
+	}
+	if strings.TrimSpace(in.PublicQuery) != "" {
+		targetSpace := paidOfferSpace
+		if targetSpace == "" {
+			if auth, hasAuth := CallerAuthFromContext(r.Context()); !hasAuth || auth.IsOperator {
+				targetSpace = in.Shard
+			}
+		}
+		if targetSpace != "" {
+			res.PublicSnippets = a.recallPublicSpaceFromCompanion(adjCtx, targetSpace, in.PublicQuery)
+		}
 	}
 	a.recordAnswerPayment(r.Context(), in.Shard, in.PaidTxID, in.PaidSats)
 	writeJSON(w, http.StatusOK, res)

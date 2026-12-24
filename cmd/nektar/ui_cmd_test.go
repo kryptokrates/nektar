@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-tui/tui"
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/localapp"
 )
 
 func TestInteractiveHomeRefusesNonTTYWithoutHanging(t *testing.T) {
@@ -22,25 +22,24 @@ func TestInteractiveHomeRefusesNonTTYWithoutHanging(t *testing.T) {
 	}
 }
 
-func TestEmbeddedTUIConfigEnablesSilentAutoBootAndRequiresZeroExternalBinary(t *testing.T) {
-	t.Setenv("NEKTAR_TUI_BIN", "none")
-	cfg := buildTUIConfig(cli.RootOptions{Network: "memory", DataDir: t.TempDir(), Tab: "rules"}, true)
+func TestLocalAppConfigEnablesSilentAutoBootAndRequiresZeroExternalBinary(t *testing.T) {
+	cfg := buildLocalAppConfig(cli.RootOptions{Network: "memory", DataDir: t.TempDir(), Tab: "rules"}, true)
 	if !cfg.AutoStartEngines {
-		t.Fatal("expected bare nektar cockpit config to enable silent AutoStartEngines")
+		t.Fatal("expected bare nektar control panel config to enable silent AutoStartEngines")
 	}
-	if cfg.InitialTab != tui.TabRules {
-		t.Fatalf("expected InitialTab=TabRules, got %v", cfg.InitialTab)
+	if cfg.InitialSheet != "rules" {
+		t.Fatalf("expected InitialSheet=rules, got %q", cfg.InitialSheet)
 	}
-	if cfg.StartEngines == nil || cfg.ConnectAgent == nil || cfg.SetMode == nil || cfg.TestRule == nil ||
+	if cfg.StartEngines == nil || cfg.StopEngines == nil || cfg.ConnectAgent == nil || cfg.SetMode == nil || cfg.TestRule == nil ||
 		cfg.OpenProofCard == nil || cfg.ApplyPack == nil || cfg.CopyPRProof == nil || cfg.CopyHandoffSpace == nil || cfg.ExportMarkdown == nil {
-		t.Fatal("expected embedded cockpit host callbacks wired")
+		t.Fatal("expected local control panel host callbacks wired")
 	}
 	if strings.TrimSpace(cfg.CWD) == "" {
-		t.Fatal("expected embedded cockpit CWD populated for active-repo Space pinning")
+		t.Fatal("expected local control panel CWD populated for active-repo Space pinning")
 	}
 }
 
-func TestApplyTUIRuleModeTransitions(t *testing.T) {
+func TestApplyLocalRuleModeTransitions(t *testing.T) {
 	tmp := t.TempDir()
 	fakeHome := filepath.Join(tmp, "home")
 	dataDir := filepath.Join(tmp, "data")
@@ -50,38 +49,38 @@ func TestApplyTUIRuleModeTransitions(t *testing.T) {
 	t.Setenv("HOME", fakeHome)
 	t.Setenv("USERPROFILE", fakeHome)
 
-	if _, err := applyTUIRuleMode(dataDir, tui.ModeStrict, ""); err != nil {
+	if _, err := applyLocalRuleMode(dataDir, localapp.ModeStrict, ""); err != nil {
 		t.Fatalf("ModeStrict failed: %v", err)
 	}
 	if d := loadLocalDisciplineConfig(fakeHome); !d.RequireVerify || !d.TDD {
 		t.Fatalf("expected Strict to enable RequireVerify & TDD, got %+v", d)
 	}
 
-	if _, err := applyTUIRuleMode(dataDir, tui.ModeFreeze, "cmd/nektar"); err != nil {
+	if _, err := applyLocalRuleMode(dataDir, localapp.ModeFreeze, "cmd/nektar"); err != nil {
 		t.Fatalf("ModeFreeze failed: %v", err)
 	}
 	if d := loadLocalDisciplineConfig(fakeHome); len(d.FreezePaths) != 1 || d.FreezePaths[0] != "cmd/nektar" {
 		t.Fatalf("expected FreezePaths=[cmd/nektar], got %+v", d)
 	}
 
-	if _, err := applyTUIRuleMode(dataDir, tui.ModeOffline, ""); err != nil {
+	if _, err := applyLocalRuleMode(dataDir, localapp.ModeOffline, ""); err != nil {
 		t.Fatalf("ModeOffline failed: %v", err)
 	}
 	if !isOfflineMode(dataDir) {
 		t.Fatal("expected OFFLINE sentinel set")
 	}
 
-	if _, err := applyTUIRuleMode(dataDir, tui.ModeOffline, "off"); err != nil {
+	if _, err := applyLocalRuleMode(dataDir, localapp.ModeOffline, "off"); err != nil {
 		t.Fatalf("ModeOffline off failed: %v", err)
 	}
 	if isOfflineMode(dataDir) {
-		t.Fatal("expected `:online` (`ModeOffline` arg='off') to clear OFFLINE sentinel")
+		t.Fatal("expected ModeOffline arg='off' to clear OFFLINE sentinel")
 	}
 
-	if _, err := applyTUIRuleMode(dataDir, tui.ModeOffline, "on"); err != nil {
+	if _, err := applyLocalRuleMode(dataDir, localapp.ModeOffline, "on"); err != nil {
 		t.Fatalf("ModeOffline on failed: %v", err)
 	}
-	if _, err := applyTUIRuleMode(dataDir, tui.ModeGuardrail, ""); err != nil {
+	if _, err := applyLocalRuleMode(dataDir, localapp.ModeGuardrail, ""); err != nil {
 		t.Fatalf("ModeGuardrail failed: %v", err)
 	}
 	if isOfflineMode(dataDir) {

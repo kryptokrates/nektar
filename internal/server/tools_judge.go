@@ -17,7 +17,6 @@ import (
 )
 
 // --- 3 Brain-First Rules MCP Tools (default "judge" profile) ---
-
 type MCPAssertFactEntry struct {
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
@@ -30,7 +29,6 @@ type MCPAssertFactEntry struct {
 	Refines     []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
 	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 }
-
 type MCPAssertFactInput struct {
 	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
@@ -48,7 +46,6 @@ type MCPAssertFactInput struct {
 	Entries     []MCPAssertFactEntry      `json:"entries,omitempty" jsonschema:"Optional multi-tier batch of fact groups committed in a single call"`
 	Anchor      bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV NektarAnchor"`
 }
-
 type MCPCommitRuleEntry struct {
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default) | policy"`
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
@@ -63,7 +60,6 @@ type MCPCommitRuleEntry struct {
 	Refines     []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
 	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 }
-
 type MCPCommitRuleInput struct {
 	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
@@ -83,7 +79,6 @@ type MCPCommitRuleInput struct {
 	Entries     []MCPCommitRuleEntry      `json:"entries,omitempty" jsonschema:"Optional multi-tier batch of rule groups committed in a single call"`
 	Anchor      bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV"`
 }
-
 type MCPAdjudicateQuery struct {
 	QueryAtom            string                   `json:"queryAtom" jsonschema:"Strict ground Mangle query atom to prove or refute"`
 	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
@@ -125,7 +120,7 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
+	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|list_mounts|ask_mounted_oracle"`
 	Space              string                       `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for space"`
@@ -155,6 +150,12 @@ type MCPLedgerInput struct {
 	KeyRing            map[string]any               `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
 	DomainEdges        []lattice.DomainEdge         `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
 	CounterpartyPubHex string                       `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
+	Query              string                       `json:"query,omitempty" jsonschema:"For action=ask_mounted_oracle: plain-English question for Public memory recall"`
+	QueryAtom          string                       `json:"queryAtom,omitempty" jsonschema:"For action=ask_mounted_oracle: optional formal ground query atom"`
+	QueryFacts         []string                     `json:"queryFacts,omitempty" jsonschema:"For action=ask_mounted_oracle: optional ephemeral input_*/req_*/case_* facts"`
+	MaxPriceSats       uint64                       `json:"maxPriceSats,omitempty" jsonschema:"For action=ask_mounted_oracle: optional per-call cap (clamped to owner's Trusted Mount maxPriceSats)"`
+	AllowPublicMemory  bool                         `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Level-0 Public Markdown recall alongside Rulebook checks"`
+	MemorySpace        string                       `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Brain Space name for Public recall"`
 }
 
 type MCPVerifyJudgeInput struct {

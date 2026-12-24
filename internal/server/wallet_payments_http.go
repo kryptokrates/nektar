@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 const kvWalletLowAlertSats = "wallet_low_alert_sats_v1"
@@ -101,17 +102,25 @@ func (a *App) handleWalletPayments(w http.ResponseWriter, r *http.Request) {
 			HubURL:    pol.HubURL,
 		})
 	}
+	var mounts []judge.TrustedOfferMount
+	hasPaidMounts := false
+	if a.mem.OfferStore() != nil {
+		mounts = a.mem.OfferStore().ListMounts()
+		hasPaidMounts = a.mem.OfferStore().HasActivePaidMounts()
+	}
 	bal, _ := a.mem.Chain().Balance(r.Context())
 	lowAlert := a.readLowAlertSats()
-	activeWallet := bal.SpendableSats > 0 || bal.TotalSats > 0 || sum.CountIn > 0 || sum.CountOut > 0 || len(selling) > 0 || lowAlert > 0
+	activeWallet := bal.SpendableSats > 0 || bal.TotalSats > 0 || sum.CountIn > 0 || sum.CountOut > 0 || len(selling) > 0 || hasPaidMounts || lowAlert > 0
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"summary":      sum,
-		"payments":     list,
-		"selling":      selling,
-		"lowAlertSats": lowAlert,
-		"activeWallet": activeWallet,
+		"ok":            true,
+		"summary":       sum,
+		"payments":      list,
+		"selling":       selling,
+		"mounts":        mounts,
+		"hasPaidMounts": hasPaidMounts,
+		"lowAlertSats":  lowAlert,
+		"activeWallet":  activeWallet,
 	})
 }
 

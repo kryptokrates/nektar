@@ -1,0 +1,133 @@
+package localapp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
+	var gotJudgeBearer, gotMemBearer string
+	mockJudge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotJudgeBearer = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"network":"main"}`))
+	}))
+	defer mockJudge.Close()
+
+	mockMem := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMemBearer = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"app":"nektar-memory"}`))
+	}))
+	defer mockMem.Close()
+
+	curMode := ModeGuardrail
+	b, err := newBridgeServer(Config{
+		Version: "1.3.0-test",
+		Network: "main",
+		DataDir: t.TempDir(),
+		CWD:     t.TempDir(),
+		ResolveEndpoints: func() Endpoints {
+			return Endpoints{
+				JudgeURL:    mockJudge.URL,
+				JudgeToken:  "judge-op-tok",
+				MemoryURL:   mockMem.URL,
+				MemoryToken: "mem-http-tok",
+			}
+		},
+		LoadDiscipline: func() DisciplineInfo {
+			return DisciplineInfo{RequireVerify: curMode == ModeStrict, TDD: curMode == ModeStrict}
+		},
+		SetMode: func(_ context.Context, m RuleMode, _ string) (string, error) {
+			curMode = m
+			return "ok", nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("newBridgeServer: %v", err)
+	}
+	defer b.close()
+
+	cli := &http.Client{}
+
+	// 1. Static embedded index.html loads on exact loopback Host, rejects DNS-rebinding Host.
+	respIndex, err := cli.Get(b.baseURL + "/")
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	rawIndex, _ := io.ReadAll(respIndex.Body)
+	_ = respIndex.Body.Close()
+	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "PROTECTION") {
+		t.Fatalf("expected embedded Control Panel HTML, got code=%d len=%d", respIndex.StatusCode, len(rawIndex))
+	}
+
+	rebindReq, _ := http.NewRequest(http.MethodGet, b.baseURL+"/", nil)
+	rebindReq.Host = "evil.attacker.invalid"
+	respRebind, err := cli.Do(rebindReq)
+	if err != nil {
+		t.Fatalf("rebind req: %v", err)
+	}
+	_ = respRebind.Body.Close()
+	if respRebind.StatusCode != http.StatusForbidden {
+		t.Fatalf("SECURITY REGRESSION: expected 403 on DNS-rebinding Host header, got %d", respRebind.StatusCode)
+	}
+
+	// 2. /api/host/state without X-Nektar-App-Session MUST fail closed with 401.
+	respNoAuth, err := cli.Get(b.baseURL + "/api/host/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respNoAuth.Body.Close()
+	if respNoAuth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("SECURITY REGRESSION: expected 401 without session token, got %d", respNoAuth.StatusCode)
+	}
+
+	doAuth := func(method, path string, body any) (int, map[string]any) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req, _ := http.NewRequest(method, b.baseURL+path, &buf)
+		req.Header.Set(sessionHeaderName, b.sessionTok)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		r, rErr := cli.Do(req)
+		if rErr != nil {
+			t.Fatalf("%s %s: %v", method, path, rErr)
+		}
+		defer func() { _ = r.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&out)
+		return r.StatusCode, out
+	}
+
+	// 3. Authenticated state, persistent alert dismissal, mode switch, and loopback token injection.
+	code, stOut := doAuth(http.MethodGet, "/api/host/state", nil)
+	if code != http.StatusOK || stOut["mode"] != string(ModeGuardrail) {
+		t.Fatalf("expected Guardrail state, got code=%d out=%+v", code, stOut)
+	}
+	code, _ = doAuth(http.MethodPost, "/api/host/dismiss", map[string]any{"key": "drifted", "fingerprint": "drifted:3"})
+	if code != http.StatusOK {
+		t.Fatalf("dismiss failed: %d", code)
+	}
+	code, modeOut := doAuth(http.MethodPost, "/api/host/mode", map[string]any{"mode": "Strict"})
+	if code != http.StatusOK || modeOut["mode"] != string(ModeStrict) {
+		t.Fatalf("mode switch failed: code=%d out=%+v", code, modeOut)
+	}
+
+	code, _ = doAuth(http.MethodGet, "/api/judge/v1/status", nil)
+	if code != http.StatusOK || gotJudgeBearer != "Bearer judge-op-tok" {
+		t.Fatalf("judge proxy failed to inject server-side bearer token: code=%d bearer=%q", code, gotJudgeBearer)
+	}
+	code, _ = doAuth(http.MethodGet, "/api/memory/v1/health", nil)
+	if code != http.StatusOK || gotMemBearer != "Bearer mem-http-tok" {
+		t.Fatalf("memory proxy failed to inject server-side bearer token: code=%d bearer=%q", code, gotMemBearer)
+	}
+}

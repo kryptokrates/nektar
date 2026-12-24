@@ -14,6 +14,7 @@ var (
 	ErrOfferProviderTripped   = offers.ErrOfferProviderTripped
 	ErrOfferPayeeMismatch     = offers.ErrOfferPayeeMismatch
 	ErrInvalidQueryFact       = offers.ErrInvalidQueryFact
+	ErrOfferNotMounted        = offers.ErrOfferNotMounted
 )
 
 type (
@@ -22,6 +23,8 @@ type (
 	HubDiscoveredOffer       = offers.DiscoveredOffer
 	BRC105PayHeaderFunc      = offers.BRC105PayHeaderFunc
 	QueryPaidOfferInput      = offers.QueryInput
+	TrustedOfferMount        = offers.TrustedMount
+	PublicMemorySnippet      = offers.PublicMemorySnippet
 )
 
 // QueryPaidOfferResult returns the offline-verified verdict, receipt, and paid satoshis from an external provider.
@@ -41,6 +44,7 @@ type QueryPaidOfferResult struct {
 	RulesRootMatched   bool                                `json:"rulesRootMatched"`
 	ABoxMode           string                              `json:"aboxMode"`
 	BundleVerification *verifycore.AuditBundleVerification `json:"bundleVerification,omitempty"`
+	PublicSnippets     []PublicMemorySnippet               `json:"publicSnippets,omitempty"`
 	AdjudicationResult *AdjudicateResult                   `json:"adjudicationResult,omitempty"`
 }
 

@@ -33,7 +33,7 @@ func isValidToolProfile(profile string) bool {
 // isReadOnlyLedgerAction reports whether a ledger sub-action is permitted under strict-readonly profile.
 func isReadOnlyLedgerAction(act string) bool {
 	switch strings.ToLower(strings.TrimSpace(act)) {
-	case "", "list", "status", "schema", "state", "transitions", "export_zip", "instance_dag", "get_domains", "discover_offers", "offer_manifest":
+	case "", "list", "status", "schema", "state", "transitions", "export_zip", "instance_dag", "get_domains", "discover_offers", "offer_manifest", "list_mounts":
 		return true
 	default:
 		return false

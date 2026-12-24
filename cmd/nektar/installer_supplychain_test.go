@@ -54,7 +54,7 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 		t.Fatalf("install.sh failed strict POSIX syntax parse: %v", pErr)
 	}
 	shStr := string(shRaw)
-	for _, must := range []string{"nektar-memory-SHA256SUMS", "nektar-tui-SHA256SUMS", "refusing unverified companion binary", "NEKTAR_MEMORY_RELEASE_BASE_URL", "NEKTAR_TUI_RELEASE_BASE_URL"} {
+	for _, must := range []string{"nektar-memory-SHA256SUMS", "refusing unverified companion binary", "NEKTAR_MEMORY_RELEASE_BASE_URL"} {
 		if !strings.Contains(shStr, must) {
 			t.Fatalf("install.sh missing companion SHA256SUMS guard %q", must)
 		}
@@ -70,7 +70,7 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 		}
 	}
 	psStr := string(psRaw)
-	for _, must := range []string{"nektar-memory-SHA256SUMS", "nektar-tui-SHA256SUMS", "refusing unverified companion binary", "NEKTAR_MEMORY_RELEASE_BASE_URL", "NEKTAR_TUI_RELEASE_BASE_URL"} {
+	for _, must := range []string{"nektar-memory-SHA256SUMS", "refusing unverified companion binary", "NEKTAR_MEMORY_RELEASE_BASE_URL"} {
 		if !strings.Contains(psStr, must) {
 			t.Fatalf("install.ps1 missing companion SHA256SUMS guard %q", must)
 		}
@@ -92,10 +92,6 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 	memSum := sha256.Sum256(memZipClean)
 	memSumsTxt := fmt.Sprintf("%s  nektar-memory-windows-amd64.zip\n", hex.EncodeToString(memSum[:]))
 
-	tuiZipClean := buildSingleFileZip(t, "nektar-tui.exe", []byte("MZ-synthetic-nektar-tui-bin"))
-	tuiSum := sha256.Sum256(tuiZipClean)
-	tuiSumsTxt := fmt.Sprintf("%s  nektar-tui-windows-amd64.zip\n", hex.EncodeToString(tuiSum[:]))
-
 	var tamperCompanion atomic.Bool
 	tamperCompanion.Store(true)
 
@@ -115,10 +111,6 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 			_, _ = w.Write(payload)
 		case "/memory/SHA256SUMS":
 			_, _ = w.Write([]byte(memSumsTxt))
-		case "/tui/nektar-tui-windows-amd64.zip":
-			_, _ = w.Write(tuiZipClean)
-		case "/tui/SHA256SUMS":
-			_, _ = w.Write([]byte(tuiSumsTxt))
 		default:
 			http.NotFound(w, r)
 		}
@@ -139,7 +131,6 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 		"NEKTAR_NO_PATH_MODIFY=1",
 		"NEKTAR_RELEASE_BASE_URL="+mirror.URL+"/nektar",
 		"NEKTAR_MEMORY_RELEASE_BASE_URL="+mirror.URL+"/memory",
-		"NEKTAR_TUI_RELEASE_BASE_URL="+mirror.URL+"/tui",
 		"NEKTAR_REQUIRE_RELEASE_SIG=0",
 		"USERPROFILE="+badHome,
 		"HOME="+badHome,
@@ -165,7 +156,6 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 		"NEKTAR_NO_PATH_MODIFY=1",
 		"NEKTAR_RELEASE_BASE_URL="+mirror.URL+"/nektar",
 		"NEKTAR_MEMORY_RELEASE_BASE_URL="+mirror.URL+"/memory",
-		"NEKTAR_TUI_RELEASE_BASE_URL="+mirror.URL+"/tui",
 		"NEKTAR_REQUIRE_RELEASE_SIG=0",
 		"USERPROFILE="+okHome,
 		"HOME="+okHome,
@@ -174,7 +164,7 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 	if errOK != nil {
 		t.Fatalf("expected clean verified install.ps1 to succeed, got err=%v\nout=%s", errOK, string(outOK))
 	}
-	for _, binName := range []string{"nektar.exe", "nektar-memory.exe", "nektar-tui.exe"} {
+	for _, binName := range []string{"nektar.exe", "nektar-memory.exe"} {
 		if _, statErr := os.Stat(filepath.Join(okInstallDir, binName)); statErr != nil {
 			t.Fatalf("expected %s installed in %s: %v", binName, okInstallDir, statErr)
 		}

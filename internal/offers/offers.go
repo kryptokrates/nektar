@@ -50,12 +50,13 @@ type PublishedPolicy struct {
 	HubURL                 string   `json:"hubUrl,omitempty"`
 	TunnelMode             bool     `json:"tunnelMode,omitempty"`
 	AllowedInputPredicates []string `json:"allowedInputPredicates,omitempty"`
+	AllowPublicMemory      bool     `json:"allowPublicMemory,omitempty"`
+	MemorySpace            string   `json:"memorySpace,omitempty"`
 	Version                uint64   `json:"version"`
 	PublishedAt            int64    `json:"publishedAt"`
 }
 
-// PublishInput configures publishing a pay-per-use Rulebook Service Offer + Capability Manifest on a Hub.
-// Zero .zip bytes are exported or uploaded; the proprietary Rulebook stays on the provider's node.
+// PublishInput configures publishing a pay-per-use Rulebook Service Offer + Capability Manifest on a Hub (zero .zip bytes exported).
 type PublishInput struct {
 	HubURL           string                    `json:"hubUrl"`
 	OfferID          string                    `json:"offerId"`
@@ -69,8 +70,10 @@ type PublishInput struct {
 	VerdictPriceSats uint64                    `json:"verdictPriceSats"`
 	ABoxMode         string                    `json:"aboxMode,omitempty"`
 	TTLSeconds       int64                     `json:"ttlSeconds,omitempty"`
-	ExpectedOutcomes []hub.ExpectedVerdictSpec `json:"expectedOutcomes,omitempty"`
-	Lang             string                    `json:"lang,omitempty"`
+	ExpectedOutcomes  []hub.ExpectedVerdictSpec `json:"expectedOutcomes,omitempty"`
+	Lang              string                    `json:"lang,omitempty"`
+	AllowPublicMemory bool                      `json:"allowPublicMemory,omitempty"`
+	MemorySpace       string                    `json:"memorySpace,omitempty"`
 }
 
 // DiscoveredOffer pairs a signature-verified RulebookServiceOffer with the Hub that served it.
@@ -89,6 +92,7 @@ type QueryInput struct {
 	QueryAtom            string              `json:"queryAtom"`
 	ProhibitionQueryAtom string              `json:"prohibitionQueryAtom,omitempty"`
 	QueryFacts           []string            `json:"queryFacts,omitempty"`
+	PublicQuery          string              `json:"publicQuery,omitempty"`
 	MaxPriceSats         uint64              `json:"maxPriceSats"`
 	PayBRC105            BRC105PayHeaderFunc `json:"-"`
 }

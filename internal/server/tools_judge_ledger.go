@@ -283,20 +283,22 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			hubURL = tb.defaultPrimaryHubURL()
 		}
 		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
-			HubURL:           hubURL,
-			OfferID:          in.OfferID,
-			Shard:            sh,
-			Title:            in.Title,
-			Summary:          in.Summary,
-			Category:         in.Category,
-			AdjudicateURL:    in.AdjudicateURL,
-			Tunnel:           in.Tunnel,
-			MaxPublicTier:    in.MaxPublicTier,
-			VerdictPriceSats: in.VerdictPriceSats,
-			ABoxMode:         in.ABoxMode,
-			TTLSeconds:       in.TTLSeconds,
-			ExpectedOutcomes: in.ExpectedOutcomes,
-			Lang:             in.Lang,
+			HubURL:            hubURL,
+			OfferID:           in.OfferID,
+			Shard:             sh,
+			Title:             in.Title,
+			Summary:           in.Summary,
+			Category:          in.Category,
+			AdjudicateURL:     in.AdjudicateURL,
+			Tunnel:            in.Tunnel,
+			MaxPublicTier:     in.MaxPublicTier,
+			VerdictPriceSats:  in.VerdictPriceSats,
+			ABoxMode:          in.ABoxMode,
+			TTLSeconds:        in.TTLSeconds,
+			ExpectedOutcomes:  in.ExpectedOutcomes,
+			Lang:              in.Lang,
+			AllowPublicMemory: in.AllowPublicMemory,
+			MemorySpace:       in.MemorySpace,
 		})
 		if err != nil {
 			return nil, err
@@ -345,6 +347,21 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			return nil, err
 		}
 		return map[string]any{"ok": true, "offerId": in.OfferID, "ledger": sh, "status": "revoked"}, nil
+	case "list_mounts":
+		var mounts []judge.TrustedOfferMount
+		if tb.mem != nil && tb.mem.OfferStore() != nil {
+			mounts = tb.mem.OfferStore().ListMounts()
+		}
+		return map[string]any{"ok": true, "count": len(mounts), "mounts": mounts}, nil
+	case "ask_mounted_oracle":
+		return tb.execAskMountedOracle(ctx, askMountedOracleReq{
+			HubURL:       in.HubURL,
+			OfferID:      in.OfferID,
+			Query:        in.Query,
+			QueryAtom:    in.QueryAtom,
+			QueryFacts:   in.QueryFacts,
+			MaxPriceSats: in.MaxPriceSats,
+		})
 	default:
 		return nil, fmt.Errorf("unsupported ledger action %q", act)
 	}

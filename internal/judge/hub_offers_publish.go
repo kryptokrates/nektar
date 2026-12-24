@@ -63,6 +63,23 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		return nil, fmt.Errorf("memory: invalid aboxMode %q (expected pinned or anchored_tip)", aboxMode)
 	}
 
+	allowPubMem := in.AllowPublicMemory || strings.TrimSpace(in.MemorySpace) != ""
+	memSpace := strings.TrimSpace(in.MemorySpace)
+	if allowPubMem && memSpace == "" {
+		memSpace = sh
+	}
+	seedAtom := fmt.Sprintf("public_oracle_space(%q)", sh)
+	if allowPubMem && !s.HasAllShardAtomsAtTier(ctx, sh, 0, []string{seedAtom}) {
+		_, _ = s.AssertFact(ctx, AssertFactInput{
+			Shard:      sh,
+			Tier:       0,
+			Domain:     lattice.DefaultDomain,
+			Path:       "facts/public_oracle.mg",
+			Atoms:      []string{seedAtom},
+			Annotation: "Public-zone Live Oracle anchor atom",
+		})
+	}
+
 	contents, err := s.GetLawBookContents(ctx, sh)
 	if err != nil {
 		return nil, fmt.Errorf("memory: load shard %q for offer manifest: %w", sh, err)
@@ -216,6 +233,8 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		HubURL:                 hubURL,
 		TunnelMode:             tunnelMode,
 		AllowedInputPredicates: allowedInputPreds,
+		AllowPublicMemory:      allowPubMem,
+		MemorySpace:            memSpace,
 		Version:                offer.Version,
 		PublishedAt:            now,
 	}); err != nil {

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nektar — Brain &amp; Rules</title>
+  <link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+  <div id="app" class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-cluster">
+        <span id="status-dot" class="dot dot-boot" title="Engine status"></span>
+        <span class="brand-name">nektar</span>
+        <span id="version-badge" class="version-text"></span>
+        <span id="env-badges" class="env-badges"></span>
+      </div>
+      <div class="topbar-actions">
+        <label class="space-picker-wrap" title="Active project Space">
+          <span class="space-prefix">Space</span>
+          <select id="space-select" class="space-select"></select>
+        </label>
+        <button id="theme-btn" class="icon-btn" type="button" title="Switch Light / Dark / Auto theme">Auto</button>
+        <button id="power-btn" class="icon-btn danger-subtle" type="button" title="Stop background engines or restart">Stop</button>
+      </div>
+    </header>
+
+    <!-- Main 1-Screen Tailscale Control Panel -->
+    <main id="control-panel" class="panel-main">
+      <!-- Cold-boot / Stopped Banner (hidden when online) -->
+      <section id="engine-banner" class="banner banner-warn hidden"></section>
+
+      <!-- 3 Core Rows: Protection · Brain · Agents -->
+      <section class="card core-rows">
+        <div class="core-row">
+          <div class="core-left">
+            <span class="core-label">PROTECTION</span>
+            <span id="protection-summary" class="core-summary">Loading Rules…</span>
+          </div>
+          <div class="core-right">
+            <div class="seg-control" role="group" aria-label="Protection mode">
+              <button id="mode-guardrail" class="seg-btn" type="button">Guardrail</button>
+              <button id="mode-strict" class="seg-btn" type="button">Strict</button>
+            </div>
+            <button id="open-rules-btn" class="link-btn" type="button">Rules →</button>
+          </div>
+        </div>
+
+        <div class="row-divider"></div>
+
+        <div class="core-row">
+          <div class="core-left">
+            <span class="core-label">BRAIN</span>
+            <span id="brain-summary" class="core-summary">Loading encrypted memory…</span>
+          </div>
+          <div class="core-right">
+            <button id="quick-note-btn" class="ghost-btn" type="button">+ Note</button>
+            <button id="open-brain-btn" class="link-btn" type="button">Browse →</button>
+          </div>
+        </div>
+
+        <div class="row-divider"></div>
+
+        <div class="core-row">
+          <div class="core-left">
+            <span class="core-label">AGENTS</span>
+            <div id="agents-pills" class="agents-pills">Detecting local AI agents…</div>
+          </div>
+          <div class="core-right">
+            <button id="open-agents-btn" class="link-btn" type="button">Manage →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Needs You (only visible when actionable items exist) -->
+      <section id="needs-you-section" class="card section-card hidden">
+        <div class="section-head">
+          <h2 class="section-title warn-ink">NEEDS YOU <span id="needs-you-count" class="count-pill warn-pill">0</span></h2>
+          <span class="section-sub">Actionable approvals &amp; drift alerts</span>
+        </div>
+        <div id="needs-you-list" class="stack-list"></div>
+      </section>
+
+      <!-- Two-column middle grid: Shared Todos (left) + Live Pulse & Today (right) -->
+      <div class="mid-grid">
+        <section class="card section-card">
+          <div class="section-head">
+            <h2 class="section-title">TODOS <span id="todos-count" class="count-pill">0</span></h2>
+            <button id="toggle-add-todo" class="ghost-btn sm" type="button">+ Add</button>
+          </div>
+          <form id="todo-form" class="inline-form hidden">
+            <input id="todo-input" class="text-input" type="text" placeholder="Task (prefix @personal to target another Space)…" autocomplete="off">
+            <button class="primary-btn sm" type="submit">Save</button>
+          </form>
+          <div id="todos-list" class="todo-list"></div>
+        </section>
+
+        <section class="card section-card">
+          <div class="section-head">
+            <h2 class="section-title">LIVE PULSE</h2>
+            <span id="today-stats" class="section-sub">Today: 0 verified</span>
+          </div>
+          <div id="pulse-list" class="pulse-list"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Calm Bottom Action Bar -->
+    <footer class="bottom-bar">
+      <div class="action-buttons">
+        <button id="btn-new-rule" class="action-btn" type="button">+ New Rule</button>
+        <button id="btn-sell-space" class="action-btn" type="button">Sell Space</button>
+        <button id="btn-market" class="action-btn" type="button">Market <span id="market-badge" class="mini-badge hidden"></span></button>
+        <button id="btn-receipts" class="action-btn" type="button">Receipts &amp; Verify</button>
+      </div>
+      <div class="footer-note" title="Closing [×] hides Nektar to the Windows System Tray so your AI agents stay protected.">
+        Local-first · $0 default · Closing [×] keeps protecting in tray
+      </div>
+    </footer>
+
+    <!-- Slide-Over Focused Sheet -->
+    <aside id="sheet-backdrop" class="sheet-backdrop hidden">
+      <div class="sheet-panel">
+        <div class="sheet-header">
+          <button id="sheet-back-btn" class="back-btn" type="button">← Back</button>
+          <h2 id="sheet-title" class="sheet-title">Details</h2>
+          <div id="sheet-actions" class="sheet-head-actions"></div>
+        </div>
+        <div id="sheet-body" class="sheet-body"></div>
+      </div>
+    </aside>
+
+    <!-- Lightweight Modal Dialog (Save Note, Confirmations) -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3 id="modal-title" class="modal-title">Action</h3>
+          <button id="modal-close" class="icon-btn" type="button">×</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

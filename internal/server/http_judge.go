@@ -539,6 +539,17 @@ func (a *App) validatePaidSingleAdjudicateBody(r *http.Request, reqBody []byte) 
 	if !allowed || pol == nil {
 		return 0, http.StatusForbidden, errors.New("access denied")
 	}
+	if strings.TrimSpace(in.PublicQuery) != "" {
+		if !pol.AllowPublicMemory {
+			return 0, http.StatusForbidden, errors.New("public memory recall is not enabled on this offer")
+		}
+		if len(in.PublicQuery) > 512 {
+			return 0, http.StatusBadRequest, errors.New("publicQuery exceeds 512 bytes")
+		}
+		if strings.TrimSpace(in.QueryAtom) == "" {
+			in.QueryAtom = fmt.Sprintf("public_oracle_space(%q)", in.Shard)
+		}
+	}
 	if _, ok := reasoning.ParseGroundFact(in.QueryAtom); !ok {
 		return 0, http.StatusBadRequest, errors.New("queryAtom must be a strict ground Mangle atom")
 	}

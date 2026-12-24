@@ -194,6 +194,7 @@ func (s *Service) verifyAndCachePaidOfferVerdict(
 		RulesRootMatched:   true,
 		ABoxMode:           offer.ABoxMode,
 		BundleVerification: vRes,
+		PublicSnippets:     adjRes.PublicSnippets,
 		AdjudicationResult: adjRes,
 	}, nil
 }
@@ -212,6 +213,9 @@ func buildAllowedBuyerInputSet(offer *hub.RulebookServiceOffer) map[string]bool 
 func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput) (*QueryPaidOfferResult, error) {
 	if s == nil || s.port == nil {
 		return nil, errors.New("memory: chain port required")
+	}
+	if strings.TrimSpace(in.QueryAtom) == "" && strings.TrimSpace(in.PublicQuery) != "" {
+		in.QueryAtom = fmt.Sprintf("public_oracle_space(%q)", strings.TrimSpace(in.OfferID))
 	}
 	if strings.TrimSpace(in.QueryAtom) == "" {
 		return nil, errors.New("memory: queryAtom is required")
@@ -234,11 +238,18 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		return nil, err
 	}
 
+	qa := strings.TrimSpace(in.QueryAtom)
+	if strings.HasPrefix(qa, "public_oracle_space(") && strings.TrimSpace(in.PublicQuery) != "" {
+		qa = fmt.Sprintf("public_oracle_space(%q)", offer.Shard)
+	}
 	adjPayload := map[string]any{
 		"shard":                offer.Shard,
-		"queryAtom":            strings.TrimSpace(in.QueryAtom),
+		"queryAtom":            qa,
 		"prohibitionQueryAtom": strings.TrimSpace(in.ProhibitionQueryAtom),
 		"exportBundle":         true,
+	}
+	if pq := strings.TrimSpace(in.PublicQuery); pq != "" {
+		adjPayload["publicQuery"] = pq
 	}
 	if len(in.QueryFacts) > 0 {
 		validatedFacts, vfErr := validateCallerQueryFactsWithAllowlist(in.QueryFacts, buildAllowedBuyerInputSet(offer))

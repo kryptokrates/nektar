@@ -455,9 +455,7 @@ func ColorizeStatusEspressoHoney(plain string, enableColor bool) string {
 		case strings.HasPrefix(ln, "  Rules   :"):
 			k, rest, _ := strings.Cut(ln, ":")
 			rest = strings.Replace(rest, "ARMED", cOk+"ARMED"+cReset, 1)
-			if strings.Contains(rest, "blocked") {
-				rest = strings.Replace(rest, "blocked", cBad+"blocked"+cReset, 1)
-			}
+			rest = strings.Replace(rest, "blocked", cBad+"blocked"+cReset, 1)
 			lines[i] = cOk + k + ":" + cReset + rest
 		case strings.HasPrefix(ln, "  Vault   :") || strings.HasPrefix(ln, "  Defense :"):
 			k, rest, _ := strings.Cut(ln, ":")

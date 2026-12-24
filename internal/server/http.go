@@ -82,8 +82,6 @@ type App struct {
 	metricsCache *ttlCache[string, []byte]
 	tel          *telemetry.Collector
 
-	secMu sync.Mutex
-
 	verifyRateMu        sync.Mutex
 	verifyRateIPs       map[string][]int64
 	verifyRateLastPrune int64
@@ -379,11 +377,4 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func shortStr(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

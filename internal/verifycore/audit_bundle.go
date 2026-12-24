@@ -306,13 +306,6 @@ func verifyAuditSPVBundle(ctx context.Context, pb *contracts.ProofBundle, opts A
 	return "", fmt.Errorf("SPV verification failed: %s", vr.Reason)
 }
 
-func pad32Zero(b []byte) []byte {
-	if len(b) == 32 {
-		return b
-	}
-	return make([]byte, 32)
-}
-
 const maxAuditPremiseAncestors = 64
 
 func isAllowedOnlyMeRedactedCitation(ev AuditFragmentEvidence) bool {

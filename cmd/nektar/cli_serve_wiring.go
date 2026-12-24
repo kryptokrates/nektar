@@ -280,17 +280,6 @@ func isAutoAnchorMode(rt *runtimeBundle) bool {
 	return true
 }
 
-func pauseAutoAnchorToManual(rt *runtimeBundle, cadenceSec int64, reason string) {
-	if rt == nil || rt.mem == nil || rt.mem.DB() == nil {
-		return
-	}
-	_ = rt.mem.DB().SetJSON("anchor_policy_v1", map[string]any{
-		"mode":       "manual",
-		"cadenceSec": max(cadenceSec, 20),
-	})
-	log.Printf("memory auto-anchor paused (switched to manual after BRC-100 wallet denial: %s); click 'Seal now' when ready to sign", reason)
-}
-
 func isAutoAnchorableShard(shard string) bool {
 	sh := strings.TrimSpace(shard)
 	if sh == "" || sh == judge.AccessLogShard || sh == judge.DecisionsShard {

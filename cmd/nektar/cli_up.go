@@ -254,23 +254,6 @@ func validateUpTargetDir(opts backgroundDaemonOpts) (string, error) {
 //  3. Auto-docks all detected AI apps (Claude, Codex, Hermes, OpenClaw, Antigravity, Cursor, VS Code…)
 //  4. Runs a live remember/recall/groundedAnswer/verifyReceipt probe (Magic Moment #1 — works free at 0 sats)
 //  5. Prints optional funding address & QR when balance is 0 and opens the paired Dashboard
-func restartLiveDaemonGracefully(info *server.DaemonInfo) {
-	if info == nil || info.PID <= 0 {
-		return
-	}
-	terminatePIDGracefully(info.PID)
-	stopDeadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(stopDeadline) && isPIDAlive(info.PID) {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if isPIDAlive(info.PID) {
-		if p, err := os.FindProcess(info.PID); err == nil {
-			_ = p.Kill()
-		}
-	}
-	_ = os.Remove(server.DaemonInfoPath(info.DataDir))
-}
-
 func cmdUp(args []string) error {
 	if cleanArgs, isFG := stripBoolFlag(args, "foreground"); isFG {
 		return cmdServe(cleanArgs)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -120,14 +121,16 @@ func recordOutgoingOfferPaymentDB(mem *judge.Service, res *judge.QueryPaidOfferR
 	if mem == nil || mem.DB() == nil || res == nil || res.PaidSats == 0 || res.IdempotentReplay {
 		return
 	}
-	_ = mem.DB().RecordPayment(store.PaymentRecord{
+	if err := mem.DB().RecordPayment(store.PaymentRecord{
 		Direction: store.PaymentDirOut,
 		Sats:      res.PaidSats,
 		Space:     strings.TrimSpace(res.Shard),
 		OfferID:   strings.TrimSpace(res.OfferID),
 		TxID:      strings.TrimSpace(res.PaidTxID),
 		Kind:      store.PaymentKindAnswer,
-	})
+	}); err != nil {
+		log.Printf("offers: record outgoing payment %s failed: %v", strings.TrimSpace(res.PaidTxID), err)
+	}
 }
 
 type askMountedOracleReq struct {

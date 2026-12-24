@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,14 +55,16 @@ func (a *App) recordAnswerPayment(ctx context.Context, shard, txID string, sats 
 	if pol, ok := a.lookupPublishedOfferPolicy(ctx, shard); ok && pol != nil {
 		offerID = pol.OfferID
 	}
-	_ = a.mem.DB().RecordPayment(store.PaymentRecord{
+	if err := a.mem.DB().RecordPayment(store.PaymentRecord{
 		Direction: store.PaymentDirIn,
 		Sats:      sats,
 		Space:     strings.TrimSpace(shard),
 		OfferID:   offerID,
 		TxID:      strings.TrimSpace(txID),
 		Kind:      store.PaymentKindAnswer,
-	})
+	}); err != nil {
+		log.Printf("wallet payments: record incoming payment %s failed: %v", strings.TrimSpace(txID), err)
+	}
 }
 
 func (a *App) handleWalletPayments(w http.ResponseWriter, r *http.Request) {

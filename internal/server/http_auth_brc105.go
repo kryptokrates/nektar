@@ -618,13 +618,15 @@ func (a *App) commitPreparedBRC105Payment(
 		}
 	}
 	if earnedSats > 0 && prep.txid != "" && a.mem != nil && a.mem.DB() != nil {
-		_ = a.mem.DB().RecordPayment(store.PaymentRecord{
+		if err := a.mem.DB().RecordPayment(store.PaymentRecord{
 			Direction: store.PaymentDirIn,
 			Sats:      earnedSats,
 			Space:     prep.label,
 			TxID:      prep.txid,
 			Kind:      store.PaymentKindAnswer,
-		})
+		}); err != nil {
+			log.Printf("brc105: record incoming payment %s failed: %v", prep.txid, err)
+		}
 	}
 	w.Header().Set("X-Bsv-Payment-Satoshis-Paid", strconv.FormatUint(paid, 10))
 	return prep.txid, paid, prep.senderLower, true

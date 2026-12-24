@@ -3,7 +3,9 @@
 package localapp
 
 import (
+	"bytes"
 	"context"
+	"image/png"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -16,8 +18,9 @@ import (
 var (
 	modShell32              = windows.NewLazySystemDLL("shell32.dll")
 	modGdi32                = windows.NewLazySystemDLL("gdi32.dll")
-	procShellNotifyIconW    = modShell32.NewProc("Shell_NotifyIconW")
-	procSetWindowLongPtrW   = modUser32.NewProc("SetWindowLongPtrW")
+	procShellNotifyIconW       = modShell32.NewProc("Shell_NotifyIconW")
+	procRegisterWindowMessageW = modUser32.NewProc("RegisterWindowMessageW")
+	procSetWindowLongPtrW      = modUser32.NewProc("SetWindowLongPtrW")
 	procCallWindowProcW     = modUser32.NewProc("CallWindowProcW")
 	procSendMessageW        = modUser32.NewProc("SendMessageW")
 	procCreatePopupMenu     = modUser32.NewProc("CreatePopupMenu")
@@ -59,11 +62,10 @@ const (
 	tpmReturnCmd  = 0x0100
 	tpmRightButton = 0x0002
 
-	cmdTrayOpen      = 1001
-	cmdTrayGuardrail = 1002
-	cmdTrayStrict    = 1003
-	cmdTrayHide      = 1004
-	cmdTrayQuit      = 1005
+	cmdTrayOpen   = 1001
+	cmdTrayStatus = 1002
+	cmdTrayHide   = 1004
+	cmdTrayQuit   = 1005
 )
 
 type point struct {
@@ -121,7 +123,11 @@ type trayController struct {
 	modeVal      atomic.Value // RuleMode
 }
 
-var activeTrayInstance *trayController
+var (
+	activeTrayInstance *trayController
+	trayWndProcPtr     = syscall.NewCallback(traySubclassWndProc)
+	wmTaskbarCreated   uint32
+)
 
 func attachTrayAndCloseHide(hwnd uintptr, wv webview2.WebView, bridge *bridgeServer) *trayController {
 	tc := &trayController{
@@ -133,6 +139,12 @@ func attachTrayAndCloseHide(hwnd uintptr, wv webview2.WebView, bridge *bridgeSer
 	if hwnd == 0 {
 		return tc
 	}
+	if wmTaskbarCreated == 0 {
+		if u16, err := windows.UTF16PtrFromString("TaskbarCreated"); err == nil {
+			msgID, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(u16)))
+			wmTaskbarCreated = uint32(msgID) //nolint:gosec // G115: Win32 message ID fits uint32
+		}
+	}
 	tc.icon = createAmberNektarIcon()
 	if tc.icon != 0 {
 		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, 0, tc.icon)
@@ -140,21 +152,26 @@ func attachTrayAndCloseHide(hwnd uintptr, wv webview2.WebView, bridge *bridgeSer
 	}
 
 	activeTrayInstance = tc
-	cb := syscall.NewCallback(traySubclassWndProc)
 	gwlpWndProc := ^uintptr(3) // -4 (GWLP_WNDPROC)
-	orig, _, _ := procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, cb)
+	orig, _, _ := procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, trayWndProcPtr)
 	tc.origWndProc = orig
+	tc.registerNotifyIcon()
+	return tc
+}
 
+func (tc *trayController) registerNotifyIcon() {
+	if tc == nil || tc.hwnd == 0 {
+		return
+	}
 	var nid notifyIconDataW
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
-	nid.HWnd = hwnd
+	nid.HWnd = tc.hwnd
 	nid.UID = 1
 	nid.UFlags = nifMessage | nifIcon | nifTip
 	nid.UCallbackMessage = wmAppTray
 	nid.HIcon = tc.icon
-	copyUTF16(nid.SzTip[:], "Nektar — Brain & Rules (running)")
+	copyUTF16(nid.SzTip[:], "Nektar — Brain & Rules (active)")
 	_, _, _ = procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
-	return tc
 }
 
 func (tc *trayController) setActiveMode(m RuleMode) {
@@ -170,7 +187,7 @@ func (tc *trayController) setActiveMode(m RuleMode) {
 	nid.HWnd = tc.hwnd
 	nid.UID = 1
 	nid.UFlags = nifTip
-	copyUTF16(nid.SzTip[:], "Nektar — "+string(m)+" (Brain & Rules active)")
+	copyUTF16(nid.SzTip[:], "Nektar — Protected")
 	_, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
@@ -219,6 +236,10 @@ func traySubclassWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintp
 	if tc == nil || tc.hwnd != hwnd {
 		return 0
 	}
+	if wmTaskbarCreated != 0 && msg == wmTaskbarCreated {
+		tc.registerNotifyIcon()
+		return 0
+	}
 	switch msg {
 	case wmClose:
 		if !tc.quitting.Load() {
@@ -247,22 +268,12 @@ func (tc *trayController) showContextMenu() {
 	}
 	defer func() { _, _, _ = procDestroyMenu.Call(menu) }()
 
-	curMode, _ := tc.modeVal.Load().(RuleMode)
-	gFlags := uintptr(mfString)
-	sFlags := uintptr(mfString)
-	if curMode == ModeStrict {
-		sFlags |= mfChecked
-	} else {
-		gFlags |= mfChecked
-	}
-
-	appendMenuItem(menu, mfString, cmdTrayOpen, "Open Nektar Control Panel")
+	appendMenuItem(menu, mfString, cmdTrayOpen, "Open Nektar")
 	appendMenuItem(menu, mfSeparator, 0, "")
-	appendMenuItem(menu, gFlags, cmdTrayGuardrail, "Protection: Guardrail")
-	appendMenuItem(menu, sFlags, cmdTrayStrict, "Protection: Strict")
+	appendMenuItem(menu, mfChecked, cmdTrayStatus, "Status: Protected")
 	appendMenuItem(menu, mfSeparator, 0, "")
-	appendMenuItem(menu, mfString, cmdTrayHide, "Hide Window (Keep Protecting)")
-	appendMenuItem(menu, mfString, cmdTrayQuit, "Stop Nektar Completely")
+	appendMenuItem(menu, mfString, cmdTrayHide, "Hide Window")
+	appendMenuItem(menu, mfString, cmdTrayQuit, "Stop Nektar")
 
 	var pt point
 	_, _, _ = procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -278,20 +289,8 @@ func (tc *trayController) showContextMenu() {
 	)
 
 	switch cmd {
-	case cmdTrayOpen:
+	case cmdTrayOpen, cmdTrayStatus:
 		restoreAndFocusWindow(tc.hwnd)
-	case cmdTrayGuardrail:
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_, _ = tc.bridge.setModeInternal(ctx, ModeGuardrail, "")
-		}()
-	case cmdTrayStrict:
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_, _ = tc.bridge.setModeInternal(ctx, ModeStrict, "")
-		}()
 	case cmdTrayHide:
 		_, _, _ = procShowWindow.Call(tc.hwnd, swHide)
 	case cmdTrayQuit:
@@ -326,7 +325,8 @@ func copyUTF16(dst []uint16, s string) {
 	copy(dst, u)
 }
 
-// createAmberNektarIcon renders a crisp 32x32 ARGB honey-amber rounded badge icon in RAM (zero CGO / .rc needed).
+// createAmberNektarIcon builds a crisp 32x32 ARGB Win32 HICON from the official embedded
+// assets/icon-192.png (smiling honey droplet mascot) using area-averaged downsampling and rounded corners.
 func createAmberNektarIcon() uintptr {
 	const sz = 32
 	hdr := bitmapInfoHeader{
@@ -345,22 +345,8 @@ func createAmberNektarIcon() uintptr {
 	defer func() { _, _, _ = procDeleteObject.Call(hbmColor) }()
 
 	pixels := unsafe.Slice((*uint32)(bits), sz*sz)
-	for y := range sz {
-		for x := range sz {
-			dx := float64(x) - 15.5
-			dy := float64(y) - 15.5
-			dist := dx*dx + dy*dy
-			switch {
-			case dist > 14.5*14.5:
-				pixels[y*sz+x] = 0x00000000
-			case dist < 5.2*5.2:
-				pixels[y*sz+x] = 0xFFFFF8EB // warm ivory core
-			case dist < 12.2*12.2:
-				pixels[y*sz+x] = 0xFFF59E0B // Nektar honey amber (#F59E0B)
-			default:
-				pixels[y*sz+x] = 0xFFB45309 // deep amber rim (#B45309)
-			}
-		}
+	if !renderOfficialIconPixels(pixels, sz) {
+		return 0
 	}
 	maskBytes := make([]byte, (sz*sz)/8)
 	hbmMask, _, _ := procCreateBitmap.Call(sz, sz, 1, 1, uintptr(unsafe.Pointer(&maskBytes[0])))
@@ -372,4 +358,77 @@ func createAmberNektarIcon() uintptr {
 	ii := iconInfo{FIcon: 1, HbmMask: hbmMask, HbmColor: hbmColor}
 	hIcon, _, _ := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
 	return hIcon
+}
+
+func renderOfficialIconPixels(dst []uint32, sz int) bool {
+	raw, err := embeddedAssets.ReadFile("assets/icon-192.png")
+	if err != nil {
+		return false
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return false
+	}
+	b := img.Bounds()
+	srcW, srcH := b.Dx(), b.Dy()
+	if srcW <= 0 || srcH <= 0 {
+		return false
+	}
+	// Area-average each destination pixel across its source block with anti-aliased rounded square mask.
+	const cornerR = 6.5
+	for y := range sz {
+		y0 := b.Min.Y + y*srcH/sz
+		y1 := max(y0+1, b.Min.Y+(y+1)*srcH/sz)
+		for x := range sz {
+			x0 := b.Min.X + x*srcW/sz
+			x1 := max(x0+1, b.Min.X+(x+1)*srcW/sz)
+			var sr, sg, sb, sa, n uint64
+			for sy := y0; sy < y1; sy++ {
+				for sx := x0; sx < x1; sx++ {
+					cr, cg, cb, ca := img.At(sx, sy).RGBA()
+					sr += uint64(cr >> 8)
+					sg += uint64(cg >> 8)
+					sb += uint64(cb >> 8)
+					sa += uint64(ca >> 8)
+					n++
+				}
+			}
+			alpha := float64(sa/n) * roundedRectCoverage(float64(x)+0.5, float64(y)+0.5, float64(sz), cornerR)
+			a := uint32(alpha + 0.5)
+			if a == 0 {
+				dst[y*sz+x] = 0
+				continue
+			}
+			r := uint32(float64(sr/n)*alpha/255.0 + 0.5)
+			g := uint32(float64(sg/n)*alpha/255.0 + 0.5)
+			bl := uint32(float64(sb/n)*alpha/255.0 + 0.5)
+			dst[y*sz+x] = (a << 24) | (r << 16) | (g << 8) | bl
+		}
+	}
+	return true
+}
+
+func roundedRectCoverage(px, py, size, r float64) float64 {
+	dx := max(max(r-px, px-(size-r)), 0)
+	dy := max(max(r-py, py-(size-r)), 0)
+	dist := sqrtApprox(dx*dx + dy*dy)
+	cov := r + 0.5 - dist
+	if cov <= 0 {
+		return 0
+	}
+	if cov >= 1 {
+		return 1
+	}
+	return cov
+}
+
+func sqrtApprox(v float64) float64 {
+	if v <= 0 {
+		return 0
+	}
+	x := v
+	for range 8 {
+		x = 0.5 * (x + v/x)
+	}
+	return x
 }

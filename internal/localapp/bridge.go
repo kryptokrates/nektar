@@ -83,6 +83,7 @@ func newBridgeServer(cfg Config) (*bridgeServer, error) {
 	}
 	fileSrv := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/api/host/focus", b.withSession(b.handleFocus))
+	mux.HandleFunc("/api/host/quit", b.withSession(b.handleQuit))
 	mux.HandleFunc("/api/host/state", b.withSession(b.handleHostState))
 	mux.HandleFunc("/api/host/dismiss", b.withSession(b.handleDismissAlert))
 	mux.HandleFunc("/api/host/mode", b.withSession(b.handleSetMode))
@@ -147,7 +148,7 @@ func (b *bridgeServer) removeInstanceFile() {
 	}
 }
 
-func tryFocusExistingInstance(dataDir string) bool {
+func callExistingInstance(dataDir, method, relPath string) bool {
 	if strings.TrimSpace(dataDir) == "" {
 		return false
 	}
@@ -160,19 +161,39 @@ func tryFocusExistingInstance(dataDir string) bool {
 	if json.Unmarshal(raw, &info) != nil || !strings.HasPrefix(info.URL, "http://127.0.0.1:") || info.Session == "" {
 		return false
 	}
+	var body io.Reader
+	if method == http.MethodPost {
+		body = strings.NewReader(`{}`)
+	}
 	hc := &http.Client{Timeout: 600 * time.Millisecond}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, info.URL+"/api/host/focus", strings.NewReader(`{}`))
+	req, err := http.NewRequestWithContext(context.Background(), method, info.URL+relPath, body)
 	if err != nil {
 		return false
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set(sessionHeaderName, info.Session)
-	resp, err := hc.Do(req)
+	resp, err := hc.Do(req) //nolint:gosec // G704: strictly 127.0.0.1 instance URL verified above
 	if err != nil {
 		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode == http.StatusOK
+}
+
+func tryFocusExistingInstance(dataDir string) bool {
+	return callExistingInstance(dataDir, http.MethodPost, "/api/host/focus")
+}
+
+// IsInstanceAlive reports whether a localapp window/tray process is currently serving in dataDir.
+func IsInstanceAlive(dataDir string) bool {
+	return callExistingInstance(dataDir, http.MethodGet, "/api/host/state")
+}
+
+// StopRunningInstance asks any running localapp window/tray process in dataDir to remove its tray icon and exit.
+func StopRunningInstance(dataDir string) bool {
+	return callExistingInstance(dataDir, http.MethodPost, "/api/host/quit")
 }
 
 func (b *bridgeServer) withHostGuard(next http.Handler) http.Handler {
@@ -253,6 +274,19 @@ func (b *bridgeServer) handleFocus(w http.ResponseWriter, _ *http.Request) {
 		fn()
 	}
 	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (b *bridgeServer) handleQuit(w http.ResponseWriter, _ *http.Request) {
+	b.mu.RLock()
+	fn := b.onQuitFn
+	b.mu.RUnlock()
+	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	if fn != nil {
+		go func() {
+			time.Sleep(40 * time.Millisecond)
+			fn()
+		}()
+	}
 }
 
 func (b *bridgeServer) handleHostState(w http.ResponseWriter, _ *http.Request) {

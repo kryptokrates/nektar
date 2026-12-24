@@ -519,6 +519,7 @@ func queryGateJudge(
 		"shard":                targetShard,
 		"queryAtom":            queryAtom,
 		"prohibitionQueryAtom": prohibAtom,
+		"queryFacts":           []string{fmt.Sprintf(`req_tool(%s, %s, %s)`, qP, qC, qT)},
 		"keyRing":              bundle.KeyRing,
 		"contextAttrs":         ctxAttrs,
 		"exportBundle":         false,
@@ -545,10 +546,11 @@ func queryGateJudge(
 		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr)
 	}
 	var adj struct {
-		Verdict        string `json:"verdict"`
-		ReceiptToken   string `json:"receiptToken"`
-		ILangEscalated bool   `json:"ilangEscalated"`
-		EscalationID   string `json:"escalationId"`
+		Verdict        string                    `json:"verdict"`
+		ReceiptToken   string                    `json:"receiptToken"`
+		ILangEscalated bool                      `json:"ilangEscalated"`
+		EscalationID   string                    `json:"escalationId"`
+		Proof          *reasoning.DerivationStep `json:"proof"`
 	}
 	if err := json.Unmarshal(body, &adj); err != nil {
 		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err)
@@ -556,7 +558,33 @@ func queryGateJudge(
 	if adj.ILangEscalated && adj.EscalationID != "" {
 		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID)
 	}
+	if strings.EqualFold(adj.Verdict, "DENIED") {
+		if srcFrag := extractLawSourceFragmentRef(adj.Proof); srcFrag != "" {
+			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Active Law from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target)
+		}
+	}
 	return adj.Verdict, adj.ReceiptToken, ""
+}
+
+func extractLawSourceFragmentRef(step *reasoning.DerivationStep) string {
+	if step == nil {
+		return ""
+	}
+	for _, p := range step.Premises {
+		if strings.HasPrefix(p.Atom, "law_source_fragment(") {
+			if parsed, ok := reasoning.ParseGroundFact(p.Atom); ok && len(parsed.Args) >= 2 {
+				sp := strings.Trim(parsed.Args[0].String(), `"`)
+				seq := strings.TrimSpace(parsed.Args[1].String())
+				if sp != "" && seq != "" {
+					return sp + "#" + seq
+				}
+			}
+		}
+		if sub := extractLawSourceFragmentRef(p.Step); sub != "" {
+			return sub
+		}
+	}
+	return ""
 }
 
 func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -656,7 +684,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 		verdict, rcptTok, errMsg = evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
 	}
 	if errMsg != "" {
-		return emitGateDecision(act.Harness, false, errMsg, "", stdout, stderr)
+		return emitGateDecision(act.Harness, false, errMsg, rcptTok, stdout, stderr)
 	}
 	switch verdict {
 	case "PROVEN":

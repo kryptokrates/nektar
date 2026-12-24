@@ -63,7 +63,7 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 	}
 	rawIndex, _ := io.ReadAll(respIndex.Body)
 	_ = respIndex.Body.Close()
-	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "PROTECTION") {
+	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "tile-brain") || !strings.Contains(string(rawIndex), "/logo.svg") {
 		t.Fatalf("expected embedded Control Panel HTML, got code=%d len=%d", respIndex.StatusCode, len(rawIndex))
 	}
 

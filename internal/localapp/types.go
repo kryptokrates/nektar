@@ -74,6 +74,7 @@ type Config struct {
 	CWD              string
 	InitialSheet     string
 	AutoStartEngines bool
+	StartMinimized   bool
 
 	ResolveEndpoints   func() Endpoints
 	LoadTriggers       func() []TriggerStat

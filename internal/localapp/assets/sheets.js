@@ -11,6 +11,8 @@ import {
   closeModal,
   openQuickNoteModal,
   refreshAll,
+  applyTheme,
+  getThemePref,
 } from "./app.js";
 import { renderQRCodeSVG } from "./qr.js";
 
@@ -20,6 +22,10 @@ const HONESTY_NOTICE =
 const sheetState = {
   kind: "",
   showArchiveSpaces: false,
+  brainSubtab: "files",
+  brainHistoryFilter: "",
+  selectedCommit: "",
+  selectedFromCommit: "",
   selectedFile: "",
   revealedFileKey: "",
   revealedText: "",
@@ -75,6 +81,8 @@ async function renderSheet() {
       return renderAgentsSheet();
     case "receipts":
       return renderReceiptsSheet();
+    case "settings":
+      return renderSettingsSheet();
   }
 }
 
@@ -147,20 +155,28 @@ async function renderBrainSheet() {
     : `<div class="section-sub">No files in ${esc(sp)} yet. Click + Save Note to create one.</div>`;
 
   body.innerHTML = `${otherWalletBanner}
-    <div class="split-pane">
-      <div class="pane-col">
-        ${renderSpaceGroup("PINNED", pinned)}
-        ${renderSpaceGroup("PROJECTS", projects)}
-        <button id="br-toggle-arch" class="ghost-btn sm" type="button" style="margin-top:6px">
-          ${sheetState.showArchiveSpaces ? "▾ Hide" : "▸ Show"} Archive &amp; System (${archive.length})
-        </button>
-        ${sheetState.showArchiveSpaces ? renderSpaceGroup("ARCHIVE & SYSTEM", archive) : ""}
-        <div class="row-divider" style="margin:8px 0"></div>
-        <div class="section-title">FILES IN ${esc(sp.toUpperCase())} (${files.length})</div>
-        ${fileRows}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div class="subtabs">
+        <button class="subtab ${sheetState.brainSubtab !== "history" ? "active" : ""}" data-br-tab="files" type="button">Files (${files.length})</button>
+        <button class="subtab ${sheetState.brainSubtab === "history" ? "active" : ""}" data-br-tab="history" type="button">History (${(tree.edits || []).length})</button>
       </div>
-      <div id="br-reader-pane" class="pane-col">Loading note…</div>
-    </div>`;
+      ${sheetState.brainSubtab === "history" && sheetState.brainHistoryFilter
+        ? `<button id="br-clear-filter" class="ghost-btn sm" type="button">Filter: ${esc(sheetState.brainHistoryFilter)} ×</button>`
+        : ""}
+    </div>
+    <div id="br-main-area"></div>`;
+
+  body.querySelectorAll("[data-br-tab]").forEach((btn) => {
+    btn.onclick = () => {
+      sheetState.brainSubtab = btn.dataset.brTab;
+      if (btn.dataset.brTab === "files") sheetState.brainHistoryFilter = "";
+      renderBrainSheet();
+    };
+  });
+  const clrBtn = document.getElementById("br-clear-filter");
+  if (clrBtn) {
+    clrBtn.onclick = () => { sheetState.brainHistoryFilter = ""; renderBrainSheet(); };
+  }
 
   document.getElementById("br-new-note").onclick = () => openQuickNoteModal(sp);
   document.getElementById("br-sell-space").onclick = () => openSheet("sell");
@@ -169,25 +185,49 @@ async function renderBrainSheet() {
       method: "POST",
       body: { state: spPaused ? "active" : "paused" },
     });
-    showToast(spPaused ? `${sp} resumed for AI agents` : `${sp} paused (muted for AI agents)`);
+    showToast(spPaused ? `${sp} resumed` : `${sp} paused`);
     await refreshAll();
     renderBrainSheet();
   };
   document.getElementById("br-handoff-key").onclick = () => openHandoffKeyModal(sp);
+
+  if (sheetState.brainSubtab === "history") {
+    await renderBrainHistory(sp, tree.edits || []);
+    return;
+  }
+
+  const area = document.getElementById("br-main-area");
+  area.innerHTML = `
+    <div class="split-pane">
+      <div class="pane-col">
+        ${renderSpaceGroup("PINNED", pinned)}
+        ${renderSpaceGroup("PROJECTS", projects)}
+        <button id="br-toggle-arch" class="ghost-btn sm" type="button" style="margin-top:6px">
+          ${sheetState.showArchiveSpaces ? "▾ Hide" : "▸ Show"} Archive (${archive.length})
+        </button>
+        ${sheetState.showArchiveSpaces ? renderSpaceGroup("ARCHIVE & SYSTEM", archive) : ""}
+        <div class="row-divider"></div>
+        <div class="section-title">Files (${files.length})</div>
+        ${fileRows}
+      </div>
+      <div id="br-reader-pane" class="pane-col">Loading…</div>
+    </div>`;
+
   document.getElementById("br-toggle-arch").onclick = () => {
     sheetState.showArchiveSpaces = !sheetState.showArchiveSpaces;
     renderBrainSheet();
   };
-  body.querySelectorAll("[data-pick-space]").forEach((el) => {
+  area.querySelectorAll("[data-pick-space]").forEach((el) => {
     el.onclick = () => {
       state.activeSpace = el.dataset.pickSpace;
       state.spaceUserSelected = true;
       sheetState.selectedFile = "";
+      sheetState.selectedCommit = "";
       sheetState.revealedFileKey = "";
       renderBrainSheet();
     };
   });
-  body.querySelectorAll("[data-pick-file]").forEach((el) => {
+  area.querySelectorAll("[data-pick-file]").forEach((el) => {
     el.onclick = () => {
       sheetState.selectedFile = el.dataset.pickFile;
       sheetState.revealedFileKey = "";
@@ -197,6 +237,100 @@ async function renderBrainSheet() {
   });
 
   await renderBrainReader(sp, selFile);
+}
+
+function renderDiffLinesHTML(diffText) {
+  if (!diffText) return `<div class="diff-line ctx">(no text diff)</div>`;
+  return String(diffText)
+    .split("\n")
+    .map((line) => {
+      let cls = "ctx";
+      if (line.startsWith("@@")) cls = "hunk";
+      else if (line.startsWith("+") && !line.startsWith("+++")) cls = "add";
+      else if (line.startsWith("-") && !line.startsWith("---")) cls = "del";
+      return `<div class="diff-line ${cls}">${esc(line)}</div>`;
+    })
+    .join("");
+}
+
+async function renderBrainHistory(sp, allEdits) {
+  const area = document.getElementById("br-main-area");
+  const filterPath = sheetState.brainHistoryFilter;
+  const edits = filterPath
+    ? allEdits.filter((e) => (e.paths || []).includes(filterPath))
+    : allEdits;
+
+  if (!edits.length) {
+    area.innerHTML = `<div class="list-card empty-quiet">No commits recorded yet.</div>`;
+    return;
+  }
+  if (!sheetState.selectedCommit || !edits.some((e) => e.commitHash === sheetState.selectedCommit)) {
+    sheetState.selectedCommit = edits[0].commitHash;
+    sheetState.selectedFromCommit = edits[0].fromCommit || "";
+  }
+
+  const listHTML = edits
+    .map((e) => {
+      const sel = e.commitHash === sheetState.selectedCommit;
+      const actCls = e.action === "added" ? "pill-ok" : e.action === "removed" ? "pill-bad" : "pill-warn";
+      const shortSha = (e.commitHash || "").slice(0, 7);
+      return `<div class="list-row clickable ${sel ? "selected" : ""}" data-commit="${esc(e.commitHash)}" data-from="${esc(e.fromCommit || "")}">
+        <div style="min-width:0;flex:1">
+          <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.message || e.action || "edit")}</div>
+          <div class="section-sub mono">${esc(shortSha)} · ${esc(e.author || "local")} · ${formatAge(e.timestamp)}</div>
+        </div>
+        <span class="pill ${actCls}">${esc(e.action || "edit")}</span>
+      </div>`;
+    })
+    .join("");
+
+  area.innerHTML = `
+    <div class="split-pane">
+      <div class="pane-col" style="max-height:540px;overflow-y:auto">${listHTML}</div>
+      <div id="br-diff-pane" class="pane-col"><div class="empty-quiet">Loading diff…</div></div>
+    </div>`;
+
+  area.querySelectorAll("[data-commit]").forEach((el) => {
+    el.onclick = () => {
+      sheetState.selectedCommit = el.dataset.commit;
+      sheetState.selectedFromCommit = el.dataset.from || "";
+      renderBrainHistory(sp, allEdits);
+    };
+  });
+
+  const diffPane = document.getElementById("br-diff-pane");
+  const cur = edits.find((e) => e.commitHash === sheetState.selectedCommit) || edits[0];
+  try {
+    const qs = new URLSearchParams({ to: cur.commitHash });
+    if (cur.fromCommit) qs.set("from", cur.fromCommit);
+    const res = await apiFetch(`/api/memory/v1/spaces/${encodeURIComponent(sp)}/diff?${qs.toString()}`);
+    const changes = (res.changes || []).filter((c) => !filterPath || c.path === filterPath);
+    if (!changes.length) {
+      diffPane.innerHTML = `<div class="list-card empty-quiet">No readable text changes in this commit.</div>`;
+      return;
+    }
+    diffPane.innerHTML = `
+      <div class="evidence-bar">
+        <strong>${esc(cur.author || "local")}</strong>
+        <span class="mono">${esc((cur.commitHash || "").slice(0, 10))}</span>
+        <span>${formatAge(cur.timestamp)}</span>
+        <span>${changes.length} file(s)</span>
+      </div>` +
+      changes
+        .map((c) => {
+          const rawDiff = c.diffText || (c.newText ? c.newText.split("\n").map((l) => "+" + l).join("\n") : "");
+          return `<div class="diff-box">
+            <div class="diff-head">
+              <span class="mono">${esc(c.path)}</span>
+              <span class="pill ${c.kind === "add" || c.kind === "added" ? "pill-ok" : c.kind === "del" || c.kind === "removed" ? "pill-bad" : "pill-warn"}">${esc(c.kind || "modified")}</span>
+            </div>
+            <div class="diff-lines">${renderDiffLinesHTML(rawDiff)}</div>
+          </div>`;
+        })
+        .join("");
+  } catch (e) {
+    diffPane.innerHTML = `<div class="list-card empty-quiet">${esc(e.message)}</div>`;
+  }
 }
 
 async function renderBrainReader(sp, file) {
@@ -261,6 +395,7 @@ async function renderBrainReader(sp, file) {
           <div class="section-sub">Evidence: Written by <strong>${esc(file.lastAuthor || "local")}</strong> · ${file.edits || 1} revision(s) · ${drifted ? "⚠ Code drifted" : "✓ Verified"}</div>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
+          <button id="br-file-history" class="ghost-btn sm" type="button">History</button>
           ${file.paused ? '<span class="pill pill-warn">PAUSED</span>' : ""}
           <span class="zone-badge ${zCls}">${zName}</span>
           ${pauseBtn}
@@ -271,6 +406,15 @@ async function renderBrainReader(sp, file) {
       ${renderMarkdownSafe(text)}`;
   }
 
+  const fhBtn = document.getElementById("br-file-history");
+  if (fhBtn) {
+    fhBtn.onclick = () => {
+      sheetState.brainSubtab = "history";
+      sheetState.brainHistoryFilter = file.path;
+      sheetState.selectedCommit = "";
+      renderBrainSheet();
+    };
+  }
   const pBtn = document.getElementById("br-pause-note");
   if (pBtn && seq > 0) {
     pBtn.onclick = async () => {
@@ -991,5 +1135,141 @@ async function renderReceiptsSheet() {
     } catch (e) {
       out.textContent = e.message;
     }
+  };
+}
+
+/* ---------------- 6. SETTINGS SHEET ---------------- */
+async function renderSettingsSheet() {
+  setSheetHeader("Settings", "");
+  const body = document.getElementById("sheet-body");
+  const pref = getThemePref();
+  const disc = state.host.discipline || {};
+  const freezeVal = Array.isArray(disc.freezePaths) ? disc.freezePaths.join(", ") : "";
+  const online = state.judge.online || state.memory.online;
+
+  const [backupRes, docRes] = await Promise.all([
+    apiFetch("/api/judge/v1/ops/backup/status").catch(() => null),
+    apiFetch("/api/judge/v1/doctor").catch(() => null),
+  ]);
+  const bak = backupRes?.status || backupRes || {};
+  const bakLabel = bak.totalBackups ? `${bak.totalBackups} saved · ${formatAge(bak.lastBackupAt)}` : "None yet";
+  const docStatus = docRes?.status || (online ? "ok" : "stopped");
+  const netName = state.host.network || "main";
+  const armedCnt = (state.host.armedClients || []).length;
+
+  body.innerHTML = `
+    <section class="list-card">
+      <div class="row-item">
+        <div><strong>Appearance</strong><div class="section-sub">Light, Dark, or match Windows</div></div>
+        <div class="seg-control">
+          <button class="seg-btn ${pref === "auto" ? "active" : ""}" data-theme-set="auto" type="button">Auto</button>
+          <button class="seg-btn ${pref === "light" ? "active" : ""}" data-theme-set="light" type="button">Light</button>
+          <button class="seg-btn ${pref === "dark" ? "active" : ""}" data-theme-set="dark" type="button">Dark</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="list-card">
+      <div class="row-item">
+        <div><strong>Protection</strong><div class="section-sub">Unified default Rules, verify &amp; secret guard</div></div>
+        <span class="pill ${online ? "ok" : "neutral"}">${online ? "Protected" : "Stopped"}</span>
+      </div>
+      <div class="row-item">
+        <div><strong>Offline mode</strong><div class="section-sub">Disable external Hub timestamping</div></div>
+        <button id="st-offline-btn" class="ghost-btn sm" type="button">${state.host.offline ? "Go Online" : "Go Offline"}</button>
+      </div>
+      <form id="st-freeze-form" class="row-item" style="flex-wrap:wrap">
+        <div style="flex:1;min-width:180px"><strong>Freeze paths</strong><div class="section-sub">Comma-separated read-only paths</div></div>
+        <div style="display:flex;gap:6px;min-width:240px">
+          <input id="st-freeze-in" class="text-input" type="text" placeholder="e.g. migrations/, prod/" value="${esc(freezeVal)}">
+          <button class="ghost-btn sm" type="submit">Save</button>
+        </div>
+      </form>
+      <div class="row-item">
+        <div><strong>Safety packs</strong><div class="section-sub">Re-sync default rules &amp; IDE hooks</div></div>
+        <button id="st-pack-btn" class="ghost-btn sm" type="button">Sync</button>
+      </div>
+    </section>
+
+    <section class="list-card">
+      <div class="row-item">
+        <div><strong>Agents</strong><div class="section-sub">${armedCnt} connected</div></div>
+        <div style="display:flex;gap:6px">
+          <button id="st-connect-btn" class="ghost-btn sm" type="button">Connect all</button>
+          <button id="st-agents-btn" class="ghost-btn sm" type="button">Manage →</button>
+        </div>
+      </div>
+      <div class="row-item">
+        <div><strong>Market &amp; Wallet</strong><div class="section-sub">${formatSats(state.wallet.summary.balanceSats ?? state.judge.balanceSats ?? 0)}</div></div>
+        <button id="st-market-btn" class="ghost-btn sm" type="button">Open →</button>
+      </div>
+      <div class="row-item">
+        <div><strong>Encrypted backups</strong><div class="section-sub">${esc(bakLabel)}</div></div>
+        <button id="st-backup-btn" class="ghost-btn sm" type="button">Backup now</button>
+      </div>
+      <div class="row-item">
+        <div><strong>Health check</strong><div class="section-sub">Status: ${esc(docStatus)}</div></div>
+        <button id="st-doctor-btn" class="ghost-btn sm" type="button">Run Doctor</button>
+      </div>
+    </section>
+
+    <section class="list-card">
+      <div class="row-item">
+        <div><strong>Version</strong><div class="section-sub mono">v${esc(state.host.version || "")} · ${esc(netName)}</div></div>
+        <span class="pill neutral">${esc(netName)}</span>
+      </div>
+      <div class="row-item">
+        <div><strong>Data folder</strong><div class="section-sub mono">${esc(state.host.dataDir || "")}</div></div>
+      </div>
+      <div class="row-item">
+        <div><strong>Background engines</strong><div class="section-sub">Brain (:18422) &amp; Rules (:18420)</div></div>
+        <button id="st-power-btn" class="ghost-btn sm" style="${online ? "color:var(--bad)" : ""}" type="button">${online ? "Stop Nektar" : "Start Nektar"}</button>
+      </div>
+    </section>`;
+
+  body.querySelectorAll("[data-theme-set]").forEach((btn) => {
+    btn.onclick = () => {
+      applyTheme(btn.dataset.themeSet);
+      renderSettingsSheet();
+    };
+  });
+  document.getElementById("st-offline-btn").onclick = async () => {
+    const arg = state.host.offline ? "online" : "offline";
+    try {
+      const r = await apiFetch("/api/host/mode", { method: "POST", body: { mode: "Offline", arg } });
+      showToast(r.detail || "Updated");
+      refreshAll();
+    } catch (e) { showToast(e.message, true); }
+  };
+  document.getElementById("st-freeze-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const arg = document.getElementById("st-freeze-in").value.trim();
+    try {
+      await apiFetch("/api/host/mode", { method: "POST", body: { mode: arg ? "Freeze" : "Strict", arg } });
+      showToast(arg ? "Freeze updated" : "Freeze cleared");
+      refreshAll();
+    } catch (e) { showToast(e.message, true); }
+  };
+  document.getElementById("st-pack-btn").onclick = async () => {
+    try { await apiFetch("/api/host/pack", { method: "POST", body: { packId: "safe-coding" } }); showToast("Safety rules synced"); }
+    catch (e) { showToast(e.message, true); }
+  };
+  document.getElementById("st-connect-btn").onclick = async () => {
+    try { await apiFetch("/api/host/connect-agent", { method: "POST", body: { agentId: "" } }); showToast("Agents connected"); refreshAll(); }
+    catch (e) { showToast(e.message, true); }
+  };
+  document.getElementById("st-agents-btn").onclick = () => openSheet("agents");
+  document.getElementById("st-market-btn").onclick = () => openSheet("market", { subtab: "wallet" });
+  document.getElementById("st-backup-btn").onclick = async () => {
+    try { await apiFetch("/api/judge/v1/ops/backup/now", { method: "POST", body: {} }); showToast("Backup saved"); renderSettingsSheet(); }
+    catch (e) { showToast(e.message, true); }
+  };
+  document.getElementById("st-doctor-btn").onclick = () => openSheet("agents");
+  document.getElementById("st-power-btn").onclick = async () => {
+    try {
+      await apiFetch(online ? "/api/host/stop-engines" : "/api/host/start-engines", { method: "POST", body: {} });
+      showToast(online ? "Stopped" : "Started");
+      refreshAll();
+    } catch (e) { showToast(e.message, true); }
   };
 }

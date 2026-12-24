@@ -353,6 +353,29 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	})
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: "nektar://spaces/{space}/active-law",
+		Name:        "Space Active Law Gates",
+		Description: "Fragment-backed PreToolUse & LawBook rules mechanically enforced by nektar gate for a Space.",
+		MIMEType:    "application/json",
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		sp := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(req.Params.URI, "nektar://spaces/"), "/active-law"))
+		if sp == "" {
+			sp = "safety"
+		}
+		if comp, ok := tb.fetchCompanionResourceJSON(ctx, "/v1/spaces/"+sp+"/active-law"); ok {
+			return jsonResourceResult(req.Params.URI, comp), nil
+		}
+		maxT := 0
+		sc, _ := tb.mem.GetLawBookSchema(ctx, sp, &maxT, nil)
+		return jsonResourceResult(req.Params.URI, map[string]any{
+			"ok":              true,
+			"space":           sp,
+			"companionOnline": false,
+			"publicSchema":    sc,
+		}), nil
+	})
+
+	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://receipt/{token}",
 		Name:        "Verified Receipt Provenance",
 		Description: "Verify a nektarr1.* receipt token and return its cited source fragments and verification status.",

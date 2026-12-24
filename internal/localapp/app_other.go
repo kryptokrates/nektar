@@ -9,3 +9,6 @@ import "context"
 func Run(_ context.Context, _ Config) error {
 	return ErrDesktopWindowUnavailable
 }
+
+// EnsureBackgroundTray is a no-op on non-Windows platforms.
+func EnsureBackgroundTray(_, _, _ string) {}

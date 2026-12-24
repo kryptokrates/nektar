@@ -35,6 +35,8 @@ type RootOptions struct {
 	Refresh    time.Duration
 	PrintMode  bool
 	StreamJSON bool
+	TrayOnly   bool
+	OpenUI     bool
 	AsJSON     bool
 	Limit      int
 	Args       []string
@@ -143,7 +145,7 @@ func NewRootCmd(version string, h Handlers) *cobra.Command {
 			if len(args) > 0 {
 				return unknownCommandError(cmd, args[0])
 			}
-			if h.IsTTY != nil && h.IsTTY() && strings.TrimSpace(os.Getenv("CI")) == "" && h.InteractiveHome != nil {
+			if (opts.TrayOnly || opts.OpenUI || (h.IsTTY != nil && h.IsTTY())) && strings.TrimSpace(os.Getenv("CI")) == "" && h.InteractiveHome != nil {
 				return h.InteractiveHome(opts)
 			}
 			return cmd.Help()
@@ -175,7 +177,9 @@ func bindRootFlags(root *cobra.Command, opts *RootOptions, mainnet, testnet, hel
 	f.IntVar(&opts.Limit, "limit", 10, "Maximum Brain matches to return (with -p)")
 	f.StringVar(&opts.Tab, "tab", "now", "Initial cockpit view (now|brain|rules)")
 	f.BoolVar(&opts.NoAnim, "no-anim", false, "Skip the animated honey-droplet intro")
-	f.BoolVar(&opts.Inline, "inline", false, "Start cockpit in inline scrollback mode instead of alt-screen")
+	f.BoolVar(&opts.Inline, "inline", false, "Compatibility flag")
+	f.BoolVar(&opts.TrayOnly, "tray", false, "Start minimized in the Windows System Tray")
+	f.BoolVar(&opts.OpenUI, "open", false, "Open the native Nektar Control Panel window")
 	f.DurationVar(&opts.Refresh, "refresh", 5*time.Second, "Cockpit background refresh interval")
 	f.StringVar(&opts.DataDir, "data-dir", "", "Data directory override")
 	f.StringVar(&opts.Network, "network", "", "Network override (main|testnet|regtest)")

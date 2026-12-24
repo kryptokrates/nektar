@@ -409,8 +409,8 @@ func (a *App) handleOpenKeyRing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) revokePassByClearanceOnly(w http.ResponseWriter, r *http.Request, shard, passID, clearanceRoot string) {
-	if strings.TrimSpace(passID) == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("memberPubHex (distinct from node issuer key) or passId is required"))
+	if strings.TrimSpace(passID) == "" && strings.TrimSpace(clearanceRoot) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("memberPubHex (distinct from node issuer key), passId, or clearanceRoot is required"))
 		return
 	}
 	var smtRoot string
@@ -427,11 +427,14 @@ func (a *App) revokePassByClearanceOnly(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.mem.MarkAccessPassesRevokedByMember(shard, "", passID)
+	if strings.TrimSpace(passID) != "" {
+		a.mem.MarkAccessPassesRevokedByMember(shard, "", passID)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"shard":             shard,
 		"newEpoch":          newEpoch,
 		"passId":            passID,
+		"clearanceRoot":     clearanceRoot,
 		"revocationSmtRoot": smtRoot,
 		"revoked":           true,
 	})
@@ -439,19 +442,22 @@ func (a *App) revokePassByClearanceOnly(w http.ResponseWriter, r *http.Request, 
 
 func (a *App) handleRevokeBorgAndRotateEpoch(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		GroupID      string `json:"groupId,omitempty"`
-		Shard        string `json:"shard"`
-		MemberPubHex string `json:"memberPubHex"`
-		PassID       string `json:"passId,omitempty"`
+		GroupID       string `json:"groupId,omitempty"`
+		Shard         string `json:"shard"`
+		MemberPubHex  string `json:"memberPubHex"`
+		PassID        string `json:"passId,omitempty"`
+		ClearanceRoot string `json:"clearanceRoot,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	var passClearanceRoot string
+	passClearanceRoot := strings.ToLower(strings.TrimSpace(in.ClearanceRoot))
 	if strings.TrimSpace(in.PassID) != "" {
 		if pRec, ok := a.mem.GetAccessPass(in.Shard, in.PassID); ok && pRec != nil {
-			passClearanceRoot = strings.ToLower(strings.TrimSpace(pRec.ClearanceRoot))
+			if passClearanceRoot == "" {
+				passClearanceRoot = strings.ToLower(strings.TrimSpace(pRec.ClearanceRoot))
+			}
 			if strings.TrimSpace(in.MemberPubHex) == "" && strings.TrimSpace(pRec.RecipientPubHex) != "" {
 				in.MemberPubHex = pRec.RecipientPubHex
 			}

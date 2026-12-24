@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -18,14 +21,46 @@ import (
 )
 
 var (
-	modKernel32             = windows.NewLazySystemDLL("kernel32.dll")
-	modUser32               = windows.NewLazySystemDLL("user32.dll")
-	procGetConsoleProcList  = modKernel32.NewProc("GetConsoleProcessList")
-	procGetConsoleWindow    = modKernel32.NewProc("GetConsoleWindow")
-	procShowWindow          = modUser32.NewProc("ShowWindow")
-	procSetForegroundWindow = modUser32.NewProc("SetForegroundWindow")
-	procIsIconic            = modUser32.NewProc("IsIconic")
+	modKernel32                  = windows.NewLazySystemDLL("kernel32.dll")
+	modUser32                    = windows.NewLazySystemDLL("user32.dll")
+	modShcore                    = windows.NewLazySystemDLL("shcore.dll")
+	procGetConsoleProcList       = modKernel32.NewProc("GetConsoleProcessList")
+	procGetConsoleWindow         = modKernel32.NewProc("GetConsoleWindow")
+	procShowWindow               = modUser32.NewProc("ShowWindow")
+	procSetForegroundWindow      = modUser32.NewProc("SetForegroundWindow")
+	procIsIconic                 = modUser32.NewProc("IsIconic")
+	procRedrawWindow             = modUser32.NewProc("RedrawWindow")
+	procSetWindowPos             = modUser32.NewProc("SetWindowPos")
+	procSetProcessDpiAwareCtx    = modUser32.NewProc("SetProcessDpiAwarenessContext")
+	procGetDpiForSystem          = modUser32.NewProc("GetDpiForSystem")
+	procSetProcessDpiAwareness   = modShcore.NewProc("SetProcessDpiAwareness")
 )
+
+// enablePerMonitorDPIAwarenessV2 prevents Windows from bitmap-upscaling the WebView2 window
+// on 125%/150%/200% displays so text, borders, and icons render at native physical resolution.
+func enablePerMonitorDPIAwarenessV2() uint {
+	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (DPI_AWARENESS_CONTEXT)-4
+	const dpiContextPerMonitorAwareV2 = ^uintptr(3)
+	if procSetProcessDpiAwareCtx.Find() == nil {
+		if r, _, _ := procSetProcessDpiAwareCtx.Call(dpiContextPerMonitorAwareV2); r != 0 {
+			return currentSystemDPI()
+		}
+	}
+	if procSetProcessDpiAwareness.Find() == nil {
+		// PROCESS_PER_MONITOR_DPI_AWARE = 2
+		_, _, _ = procSetProcessDpiAwareness.Call(2)
+	}
+	return currentSystemDPI()
+}
+
+func currentSystemDPI() uint {
+	if procGetDpiForSystem.Find() == nil {
+		if dpi, _, _ := procGetDpiForSystem.Call(); dpi >= 96 && dpi <= 480 {
+			return uint(dpi)
+		}
+	}
+	return 96
+}
 
 const (
 	swHide    = 0
@@ -50,6 +85,8 @@ func hideExplorerConsoleIfSolo() {
 
 // Run launches the native Windows WebView2 Control Panel + System Tray icon (100% CGO_ENABLED=0).
 func Run(ctx context.Context, cfg Config) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if strings.TrimSpace(os.Getenv("CI")) != "" ||
 		strings.TrimSpace(os.Getenv("NEKTAR_NO_GUI")) == "1" ||
 		strings.TrimSpace(os.Getenv("NEKTAR_NO_TTY")) == "1" {
@@ -60,9 +97,17 @@ func Run(ctx context.Context, cfg Config) error {
 			cfg.CWD = wd
 		}
 	}
-	if tryFocusExistingInstance(cfg.DataDir) {
+	if cfg.StartMinimized {
+		if IsInstanceAlive(cfg.DataDir) {
+			return nil
+		}
+	} else if tryFocusExistingInstance(cfg.DataDir) {
 		return nil
 	}
+
+	dpi := enablePerMonitorDPIAwarenessV2()
+	winW := uint(920) * dpi / 96
+	winH := uint(680) * dpi / 96
 
 	hideExplorerConsoleIfSolo()
 
@@ -101,8 +146,8 @@ func Run(ctx context.Context, cfg Config) error {
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
 			Title:  "Nektar — Brain & Rules",
-			Width:  920,
-			Height: 680,
+			Width:  winW,
+			Height: winH,
 			Center: true,
 		},
 	})
@@ -115,6 +160,31 @@ func Run(ctx context.Context, cfg Config) error {
 	tray := attachTrayAndCloseHide(hwnd, w, bridge)
 	defer tray.cleanup()
 
+	wireBridgeLifecycle(ctx, bridge, tray, w, hwnd)
+
+	bootPayload, _ := json.Marshal(map[string]string{
+		"session":      bridge.sessionTok,
+		"initialSheet": cfg.InitialSheet,
+	})
+	w.Init(fmt.Sprintf("window.__NEKTAR_BOOT__ = %s;", string(bootPayload)))
+	w.Navigate(bridge.baseURL + "/")
+	if cfg.StartMinimized {
+		// Defer hiding until after the first message-loop ticks so WebView2 initializes its compositor cleanly.
+		go func() {
+			time.Sleep(600 * time.Millisecond)
+			w.Dispatch(func() {
+				_, _, _ = procShowWindow.Call(hwnd, swHide)
+				tray.showBackgroundNoticeOnce()
+			})
+		}()
+	} else {
+		restoreAndFocusWindow(hwnd)
+	}
+	w.Run()
+	return nil
+}
+
+func wireBridgeLifecycle(ctx context.Context, bridge *bridgeServer, tray *trayController, w webview2.WebView, hwnd uintptr) {
 	bridge.mu.Lock()
 	bridge.onFocusFn = func() {
 		w.Dispatch(func() {
@@ -129,21 +199,40 @@ func Run(ctx context.Context, cfg Config) error {
 		tray.setActiveMode(mode)
 	}
 	bridge.mu.Unlock()
-
 	go func() {
 		<-ctx.Done()
 		tray.beginQuit()
 		w.Terminate()
 	}()
+}
 
-	bootPayload, _ := json.Marshal(map[string]string{
-		"session":      bridge.sessionTok,
-		"initialSheet": cfg.InitialSheet,
-	})
-	w.Init(fmt.Sprintf("window.__NEKTAR_BOOT__ = %s;", string(bootPayload)))
-	w.Navigate(bridge.baseURL + "/")
-	w.Run()
-	return nil
+// EnsureBackgroundTray spawns a detached System Tray resident (`nektar.exe --tray`) on interactive
+// Windows desktops whenever `nektar up` starts the background Brain & Rules daemons.
+func EnsureBackgroundTray(exePath, dataDir, netName string) {
+	if strings.TrimSpace(exePath) == "" ||
+		strings.TrimSpace(os.Getenv("CI")) != "" ||
+		strings.TrimSpace(os.Getenv("NEKTAR_NO_GUI")) == "1" ||
+		strings.TrimSpace(os.Getenv("NEKTAR_NO_TTY")) == "1" ||
+		strings.TrimSpace(os.Getenv("NEKTAR_ISOLATED_DAEMON")) == "1" ||
+		strings.EqualFold(strings.TrimSpace(netName), "memory") {
+		return
+	}
+	if IsInstanceAlive(dataDir) {
+		return
+	}
+	args := []string{"--tray"}
+	if strings.TrimSpace(dataDir) != "" {
+		args = append(args, "--data-dir", dataDir)
+	}
+	if strings.TrimSpace(netName) != "" {
+		args = append(args, "--network", netName)
+	}
+	cmd := exec.Command(exePath, args...) //nolint:gosec,noctx // detached background tray companion
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW only (keep interactive desktop station for WebView2)
+		HideWindow:    true,
+	}
+	_ = cmd.Start()
 }
 
 func restoreAndFocusWindow(hwnd uintptr) {
@@ -156,5 +245,8 @@ func restoreAndFocusWindow(hwnd uintptr) {
 	} else {
 		_, _, _ = procShowWindow.Call(hwnd, swShow)
 	}
+	// SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_FRAMECHANGED forces WebView2 to re-sync bounds & repaint.
+	_, _, _ = procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, 0x0002|0x0001|0x0040|0x0020)
+	_, _, _ = procRedrawWindow.Call(hwnd, 0, 0, 0x0001|0x0004|0x0080|0x0100)
 	_, _, _ = procSetForegroundWindow.Call(hwnd)
 }

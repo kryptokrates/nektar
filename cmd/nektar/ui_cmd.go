@@ -32,7 +32,8 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		DataDir:            resolvedDir,
 		CWD:                cwd,
 		InitialSheet:       cli.MapInitialSheetName(opts.Tab),
-		AutoStartEngines:   autoStart,
+		AutoStartEngines:   autoStart && !opts.TrayOnly,
+		StartMinimized:     opts.TrayOnly,
 		ResolveEndpoints:   func() localapp.Endpoints { return resolveLocalAppEndpoints(opts.DataDir, effNet) },
 		DetectArmedClients: func() []string { return detectArmedGateClients("") },
 		LoadTriggers:       loadLocalAppTriggers,
@@ -247,7 +248,8 @@ func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string
 }
 
 func runInteractiveHomeOpts(opts cli.RootOptions) error {
-	if !isStdoutTTY() || strings.TrimSpace(os.Getenv("CI")) != "" {
+	explicitGUI := (opts.TrayOnly || opts.OpenUI) && os.Getenv("NEKTAR_NO_TTY") != "1" && os.Getenv("NEKTAR_NO_GUI") != "1"
+	if (!explicitGUI && !isStdoutTTY()) || strings.TrimSpace(os.Getenv("CI")) != "" {
 		return errors.New("local control panel requires an interactive desktop/TTY session (use `nektar -p`, `nektar status --json`, or `nektar status --line` in scripts/CI)")
 	}
 	cfg := buildLocalAppConfig(opts, true)
@@ -273,13 +275,15 @@ func runInteractiveHome(args []string) error {
 	tabFlag := fs.String("tab", "", "Initial sheet (brain|rules|sell|market|receipts|agents)")
 	_ = fs.Bool("no-anim", false, "Compatibility no-op")
 	_ = fs.Bool("inline", false, "Compatibility no-op")
+	trayOnly := fs.Bool("tray", false, "Start minimized in the Windows System Tray")
+	openUI := fs.Bool("open", false, "Open the native Nektar Control Panel window")
 	refresh := fs.Duration("refresh", 5*time.Second, "Auto-refresh interval")
 	getNet := registerNetworkFlags(fs, "")
 	if _, err := parseMemoryArgs(fs, args); err != nil {
 		return err
 	}
 	return runInteractiveHomeOpts(cli.RootOptions{
-		DataDir: *dataDir, Network: getNet(), Tab: *tabFlag, Refresh: *refresh,
+		DataDir: *dataDir, Network: getNet(), Tab: *tabFlag, Refresh: *refresh, TrayOnly: *trayOnly, OpenUI: *openUI,
 	})
 }
 

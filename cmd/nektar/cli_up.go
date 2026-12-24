@@ -9,11 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/localapp"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -421,6 +423,11 @@ func cmdUp(args []string) error {
 	if cfg.openOnly && isStdoutTTY() && os.Getenv("CI") == "" {
 		return runInteractiveHome(nil)
 	}
+	if !testing.Testing() {
+		if selfExe, err := os.Executable(); err == nil {
+			localapp.EnsureBackgroundTray(selfExe, info.DataDir, info.Network)
+		}
+	}
 	return nil
 }
 
@@ -547,6 +554,7 @@ func cmdStop(args []string) error {
 		stopNektarService("nektar")
 	}
 
+	localapp.StopRunningInstance(resolveMemoryDataDir(*dataDir, *netName))
 	info, ok := detectDaemon(*dataDir, *netName)
 	if !ok || info == nil {
 		if !*uninstallSvc {
@@ -554,6 +562,7 @@ func cmdStop(args []string) error {
 		}
 		return nil
 	}
+	localapp.StopRunningInstance(info.DataDir)
 	if info.PID <= 0 {
 		return fmt.Errorf("daemon at %s has no recorded PID", info.URL)
 	}

@@ -2,22 +2,18 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"html"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar-core/memrepo"
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -172,42 +168,7 @@ Flags:
 }
 
 func buildIsolatedChildEnv(base []string, homeOverride, bridgeExe string) []string {
-	overrides := make(map[string]string)
-	if bridgeExe != "" {
-		overrides["NEKTAR_MCP_BRIDGE_EXE"] = bridgeExe
-	}
-	if homeOverride != "" {
-		overrides["HOME"] = homeOverride
-		overrides["USERPROFILE"] = homeOverride
-		overrides["APPDATA"] = filepath.Join(homeOverride, "AppData", "Roaming")
-		overrides["LOCALAPPDATA"] = filepath.Join(homeOverride, "AppData", "Local")
-		overrides["XDG_CONFIG_HOME"] = filepath.Join(homeOverride, ".config")
-		overrides["HERMES_HOME"] = filepath.Join(homeOverride, ".hermes")
-	}
-	if len(overrides) == 0 {
-		return base
-	}
-	out := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		k, _, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		matched := false
-		for okKey := range overrides {
-			if strings.EqualFold(k, okKey) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			out = append(out, kv)
-		}
-	}
-	for k, v := range overrides {
-		out = append(out, k+"="+v)
-	}
-	return out
+	return cli.BuildIsolatedChildEnv(base, homeOverride, bridgeExe)
 }
 
 func delegateToMemoryCompanion(subcmd, helpOneLiner string, args []string) error {
@@ -292,63 +253,18 @@ func cmdMaterialize(args []string) error {
 	return delegateToMemoryCompanion("materialize", "Reconstruct read-only .md, .txt, llms.txt, or original files deterministically from fragments.", args)
 }
 
-var (
-	proofArchiveTagRe = regexp.MustCompile(`(?s)<script\s+id="nektar-archive"[^>]*>(.*?)</script>`)
-	proofMetaTagRe    = regexp.MustCompile(`(?s)<script\s+id="nektar-meta"[^>]*>(.*?)</script>`)
-	proofWorkMDTagRe  = regexp.MustCompile(`(?s)<pre\s+id="work-md"[^>]*>(.*?)</pre>`)
-)
-
 func isProofCardHTMLOnDisk(p string) bool {
-	if p == "" || !strings.HasSuffix(strings.ToLower(strings.TrimSpace(p)), ".html") {
-		return false
-	}
-	raw, err := os.ReadFile(filepath.Clean(p)) //nolint:gosec // explicit operator CLI verification path
-	if err != nil {
-		return false
-	}
-	return strings.Contains(string(raw), `id="nektar-archive"`)
+	return cli.IsProofCardHTMLOnDisk(p)
 }
 
-// verifyProofCardHTMLFileCLI verifies a standalone `.proof.html` Proof Card 100% offline in pure Go:
-//  1. Verifies the visible `<pre id="work-md">` SHA-256 against `nektar-meta.mdSha256` (catches 1-char HTML edits)
-//  2. Verifies the embedded base64 `.zip` SHA-256 against `nektar-meta.archiveSha256`
-//  3. Runs full secp256k1 signature + Git-DAG + witnessed PoW SPV verification on the embedded `.zip` archive
 func verifyProofCardHTMLFileCLI(filePath, netFlag string, offlineStructural, asJSON bool) error {
 	rawHTML, err := os.ReadFile(filepath.Clean(filePath)) //nolint:gosec // explicit operator CLI verification path
 	if err != nil {
 		return err
 	}
-	text := string(rawHTML)
-
-	metaMatch := proofMetaTagRe.FindStringSubmatch(text)
-	archMatch := proofArchiveTagRe.FindStringSubmatch(text)
-	mdMatch := proofWorkMDTagRe.FindStringSubmatch(text)
-	if len(metaMatch) < 2 || len(archMatch) < 2 || len(mdMatch) < 2 {
-		return fmt.Errorf("%s is missing embedded Proof Card verification blocks", filePath)
-	}
-
-	var meta struct {
-		MDSha256      string `json:"mdSha256"`
-		ArchiveSha256 string `json:"archiveSha256"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(metaMatch[1])), &meta); err != nil {
-		return fmt.Errorf("malformed Proof Card metadata JSON: %w", err)
-	}
-
-	unescapedMD := html.UnescapeString(mdMatch[1])
-	mdSum := sha256.Sum256([]byte(unescapedMD))
-	if gotMD := hex.EncodeToString(mdSum[:]); meta.MDSha256 != "" && !strings.EqualFold(gotMD, meta.MDSha256) {
-		return fmt.Errorf("TAMPER DETECTED in Proof Card HTML body: visible text SHA-256 %s != signed %s", gotMD, meta.MDSha256)
-	}
-
-	cleanB64 := strings.Join(strings.Fields(archMatch[1]), "")
-	zipBytes, err := base64.StdEncoding.DecodeString(cleanB64)
-	if err != nil || len(zipBytes) == 0 {
-		return fmt.Errorf("decode embedded Proof Card .zip archive: %w", err)
-	}
-	zipSum := sha256.Sum256(zipBytes)
-	if gotZip := hex.EncodeToString(zipSum[:]); meta.ArchiveSha256 != "" && !strings.EqualFold(gotZip, meta.ArchiveSha256) {
-		return fmt.Errorf("TAMPER DETECTED in Proof Card archive payload: SHA-256 %s != signed %s", gotZip, meta.ArchiveSha256)
+	zipBytes, err := cli.ExtractVerifiedProofCardZip(filePath, rawHTML)
+	if err != nil {
+		return err
 	}
 
 	netName := strings.TrimSpace(netFlag)

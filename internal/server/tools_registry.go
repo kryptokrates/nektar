@@ -246,7 +246,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 	judgeCore := []ToolSpec{
 		{Name: "rules", Profile: "judge", Description: "List and inspect Law Books, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
 		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE with an offline-verifiable receiptToken."},
-		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Law Books and Brain spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
+		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Law Books and Memory spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
 	}
 	extended := []ToolSpec{
 		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},

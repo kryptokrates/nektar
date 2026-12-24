@@ -27,7 +27,7 @@ const (
 	defaultILangGrantTTL   = 5 * 60 // 5-minute single-use window after operator approval
 )
 
-// ErrProvenanceSignatureRequired is returned when a Working Brain Space sync (`soul/soul.md` / `memory/*.md`)
+// ErrProvenanceSignatureRequired is returned when a Working Memory Space sync (`soul/soul.md` / `memory/*.md`)
 // attempts to install L0 `::BOUNDARY`, `::EXCLUDE`, `::RULE`, or `::POLICY` blocks without a valid BRC-100
 // Owner ECDSA signature verified directly by the Rules (Trap 3).
 var ErrProvenanceSignatureRequired = errors.New("ERR_PROVENANCE_SIGNATURE_REQUIRED: Space-to-Judge L0 boundary/rule sync requires a valid BRC-100 Owner signature on every governance block")
@@ -301,7 +301,7 @@ func (s *Service) CompileILangForShard(shard, src string, tier int) (*ilangcore.
 	})
 }
 
-// SyncSpaceILangInput carries raw Working Brain iLang/Markdown text + OwnerPubHex across the Glass Wall
+// SyncSpaceILangInput carries raw Working Memory iLang/Markdown text + OwnerPubHex across the Glass Wall
 // so the Rules verifies BRC-100 Owner ECDSA signatures itself (never trusting nektar-memory to pre-verify).
 type SyncSpaceILangInput struct {
 	Shard       string `json:"shard"`

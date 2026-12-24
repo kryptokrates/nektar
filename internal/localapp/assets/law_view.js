@@ -114,7 +114,7 @@ export async function renderLawView(opts = {}) {
                   <div class="section-sub mono" style="overflow:hidden;text-overflow:ellipsis">${esc(g.ruleText || "")}</div>
                 </div>
               </div>`).join("")
-            : `<div class="empty-quiet">No fragments promoted to Active Law in <code>${esc(sp)}</code> yet. Promote any fragment in Brain or click <strong>+ From Fragment #seq</strong>.</div>`
+            : `<div class="empty-quiet">No fragments promoted to Active Law in <code>${esc(sp)}</code> yet. Promote any fragment in Memory or click <strong>+ From Fragment #seq</strong>.</div>`
         }</div>
 
         <div class="section-head" style="margin-top:14px">
@@ -126,7 +126,7 @@ export async function renderLawView(opts = {}) {
                 <span class="mono"><strong style="color:var(--amber)">${esc(a.space)}#${a.seq}</strong> · HDP ${esc((a.hdp || "").slice(0, 14))}…</span>
                 <button type="button" class="ghost-btn sm" data-open-frag="${a.seq}">Inspect →</button>
               </div>`).join("")
-            : `<div class="empty-quiet">Pin any architectural spec fragment in Brain as Legislative Authority (§9) to block agent contradictions.</div>`
+            : `<div class="empty-quiet">Pin any architectural spec fragment in Memory as Legislative Authority (§9) to block agent contradictions.</div>`
         }</div>
       </section>
 
@@ -260,7 +260,7 @@ export async function renderLawView(opts = {}) {
     openPromoteToLawModal(sp, topSeq, vr?.fragments?.[0]?.previewText || "");
   };
   root.querySelectorAll("[data-open-frag]").forEach((b) => {
-    b.onclick = () => switchTab("brain", { selectSeq: Number(b.dataset.openFrag) });
+    b.onclick = () => switchTab("memory", { selectSeq: Number(b.dataset.openFrag) });
   });
   root.querySelectorAll("[data-arm-pack]").forEach((b) => {
     b.onclick = async () => {

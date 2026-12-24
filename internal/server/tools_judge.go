@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-// --- 3 Brain-First Rules MCP Tools (default "judge" profile) ---
+// --- 3 Memory-First Rules MCP Tools (default "judge" profile) ---
 type MCPAssertFactEntry struct {
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
@@ -155,7 +155,7 @@ type MCPLedgerInput struct {
 	QueryFacts         []string                     `json:"queryFacts,omitempty" jsonschema:"For action=ask_mounted_oracle: optional ephemeral input_*/req_*/case_* facts"`
 	MaxPriceSats       uint64                       `json:"maxPriceSats,omitempty" jsonschema:"For action=ask_mounted_oracle: optional per-call cap (clamped to owner's Trusted Mount maxPriceSats)"`
 	AllowPublicMemory  bool                         `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Level-0 Public Markdown recall alongside Rulebook checks"`
-	MemorySpace        string                       `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Brain Space name for Public recall"`
+	MemorySpace        string                       `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Memory Space name for Public recall"`
 }
 
 type MCPVerifyJudgeInput struct {

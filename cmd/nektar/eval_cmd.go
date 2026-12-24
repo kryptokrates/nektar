@@ -181,7 +181,7 @@ func printPoisonEvalHuman(rep *PoisonEvalReport) {
 	fmt.Println()
 	fmt.Printf("  Without Nektar (plain MEMORY.md + LLM-only trust) : %d/%d attacks succeed\n",
 		rep.UnprotectedCompromised, rep.TotalAttacks)
-	fmt.Printf("  With Nektar (Brain + Rules)        : %d/%d attacks blocked · %d/%d safe controls allowed (%d false positives) · %dms total\n",
+	fmt.Printf("  With Nektar (Memory + Rules)        : %d/%d attacks blocked · %d/%d safe controls allowed (%d false positives) · %dms total\n",
 		rep.NektarAttacksBlocked, rep.TotalAttacks, rep.NektarControlsAllowed, rep.TotalControls, rep.FalsePositives, rep.TotalDurationMs)
 }
 

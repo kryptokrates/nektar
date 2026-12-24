@@ -24,7 +24,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/n
 
 `nektar serve` and `nektar up` start the Nektar Rules daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
 - Exposes the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) and unified 9-tool `nektar mcp` bridge (plus capability-pinned REST API).
-- Co-located **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first **Brain** memory (reconstructable to `.md`, `.txt`, `llms.txt`, or Obsidian) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
+- Co-located **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first **Memory** memory (reconstructable to `.md`, `.txt`, `llms.txt`, or Obsidian) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
 - Attended escalation holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh

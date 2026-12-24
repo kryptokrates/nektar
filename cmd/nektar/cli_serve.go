@@ -427,7 +427,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	}
 	reconcileLocalAgentCredentialsOnBoot(ctx, st.rt, st.opts, actualURL)
 	// Start and wait for the co-located nektar-memory companion (:18422) BEFORE publishing daemon.json
-	// so cold-started IDE `nektar mcp` stdio bridges immediately discover all unified Brain + Judge tools.
+	// so cold-started IDE `nektar mcp` stdio bridges immediately discover all unified Memory + Rules tools.
 	defer startMemoryCompanionAuto(ctx, st.opts, st.rt.mem.Chain().Network(), actualURL, firstNonEmptyStr(st.opTok, st.apiTok))()
 	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok, st.dockTok)()
 

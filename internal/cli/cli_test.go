@@ -169,7 +169,7 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 			t.Errorf("quiet `nektar up` leaked technical/crypto noise %q:\n%s", banned, upQuiet)
 		}
 	}
-	if !strings.Contains(upQuiet, "Brain · Rules · 2 agents protected") {
+	if !strings.Contains(upQuiet, "Memory · Rules · 2 agents protected") {
 		t.Errorf("unexpected quiet up output:\n%s", upQuiet)
 	}
 
@@ -216,7 +216,7 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 	var helpBuf bytes.Buffer
 	PrintUsage(&helpBuf, "1.3.0-rc.2")
 	helpText := helpBuf.String()
-	if !strings.Contains(helpText, "1-3 views (Now · Brain · Rules)") {
+	if !strings.Contains(helpText, "1-3 views (Now · Memory · Rules)") {
 		t.Errorf("expected 3-view footer in `nektar --help`, got:\n%s", helpText)
 	}
 	for _, demoted := range []string{"\n  receipts ", "\n  agents ", "\n  wallet "} {

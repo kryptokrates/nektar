@@ -15,15 +15,15 @@ import (
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
-// cmdDemo delivers the 60-second Nektar "Brain + Spine" Aha-moment:
-//  1. Brain (Memory): Agent A solves a bug (with a secret auto-locked in [!LOCK]), Agent B reuses the verified fix + .proof.html Proof Card.
+// cmdDemo delivers the 60-second Nektar "Memory + Spine" Aha-moment:
+//  1. Memory: Agent A solves a bug (with a secret auto-locked in [!LOCK]), Agent B reuses the verified fix + .proof.html Proof Card.
 //  2. Spine (Shield): Risky tool call (`git push --force origin main`) is mathematically DENIED outside the AI with a signed receipt, while `go test ./...` is PROVEN.
 func cmdDemo(args []string) error {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: nektar demo [-open] [-copy] [-out proof.html]
 
-Run the 60-second live Brain + Shield demo:
+Run the 60-second live Memory + Shield demo:
   1. Cross-agent memory reuse + automatic secret redaction + offline .proof.html Proof Card
   2. Pre-tool Safety Shield blocking a destructive command outside the AI with a signed receipt
 

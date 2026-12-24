@@ -186,7 +186,7 @@ async function renderAgentsView(root) {
     catch (e) { showToast(e.message, true); }
   };
   root.querySelectorAll("[data-viewas-ag]").forEach((b) => {
-    b.onclick = () => switchTab("brain", { viewer: "agent", clientId: b.dataset.viewasAg });
+    b.onclick = () => switchTab("memory", { viewer: "agent", clientId: b.dataset.viewasAg });
   });
   root.querySelectorAll("[data-wire-ag]").forEach((b) => {
     b.onclick = async () => {
@@ -361,7 +361,7 @@ async function renderCreatorOraclesView(root) {
         <div class="section-title">Balance &amp; SpendGuard</div>
         <div style="font-size:22px;font-weight:700;margin:6px 0">${formatSats(state.judge.balanceSats || 0)}</div>
         <div class="section-sub">SpendGuard daily cap: ${formatSats(sg.spentToday || 0)} / ${formatSats(sg.maxPerDay || 0)}</div>
-        <div class="section-sub">Local Brain &amp; Active Law usage is always $0 / 0 sats.</div>
+        <div class="section-sub">Local Memory &amp; Active Law usage is always $0 / 0 sats.</div>
       </div>
       <div class="card" style="text-align:center">
         <div class="section-title">Funding Address</div>

@@ -62,7 +62,7 @@ func FormatUpSummary(v UpSummary, verbose bool) string {
 
 	var components []string
 	if v.BrainRunning {
-		components = append(components, "Brain")
+		components = append(components, "Memory")
 	}
 	components = append(components, "Rules")
 	if len(v.ArmedClients) > 0 {
@@ -91,7 +91,7 @@ func FormatUpSummary(v UpSummary, verbose bool) string {
 	fmt.Fprintf(&b, "\n  Network   : %s (pid %d · ready in %dms)\n", v.Network, v.PID, v.ElapsedMs)
 	fmt.Fprintf(&b, "  Rules API : %s (MCP: %s/mcp)\n", v.RulesURL, strings.TrimRight(v.RulesURL, "/"))
 	if v.BrainRunning && v.BrainURL != "" {
-		fmt.Fprintf(&b, "  Brain API : %s\n", v.BrainURL)
+		fmt.Fprintf(&b, "  Memory API : %s\n", v.BrainURL)
 	}
 	if v.LogPath != "" {
 		fmt.Fprintf(&b, "  Logs      : %s\n", v.LogPath)
@@ -164,9 +164,9 @@ func FormatStatusSummary(v StatusSummary, verbose bool) string {
 		fmt.Fprintf(&b, "  Agents  : %s\n", pulse)
 	}
 	if strings.TrimSpace(v.BrainDetail) != "" {
-		fmt.Fprintf(&b, "  Brain   : %s\n", strings.TrimSpace(v.BrainDetail))
+		fmt.Fprintf(&b, "  Memory   : %s\n", strings.TrimSpace(v.BrainDetail))
 	} else if v.Running {
-		b.WriteString("  Brain   : idle\n")
+		b.WriteString("  Memory   : idle\n")
 	}
 	if vault := strings.TrimSpace(v.VaultSummary); vault != "" {
 		fmt.Fprintf(&b, "  Vault   : %s\n", vault)
@@ -388,7 +388,7 @@ func FormatAgentsSummary(agents []AgentSummary, armedRules []string) string {
 		if a.RulesArmed {
 			ruleSt = "ARMED"
 		}
-		fmt.Fprintf(&b, "  %-18s  Brain: %-10s  Rules: %s\n", a.Label, brainSt, ruleSt)
+		fmt.Fprintf(&b, "  %-18s  Memory: %-10s  Rules: %s\n", a.Label, brainSt, ruleSt)
 	}
 	return b.String()
 }
@@ -456,7 +456,7 @@ func ColorizeStatusEspressoHoney(plain string, enableColor bool) string {
 			lines[i] = cHoney + "●" + cReset + ln[len("●"):]
 		case strings.HasPrefix(ln, "○ "):
 			lines[i] = cMut + "○" + cReset + ln[len("○"):]
-		case strings.HasPrefix(ln, "  Space   :") || strings.HasPrefix(ln, "  Agents  :") || strings.HasPrefix(ln, "  Brain   :"):
+		case strings.HasPrefix(ln, "  Space   :") || strings.HasPrefix(ln, "  Agents  :") || strings.HasPrefix(ln, "  Memory   :"):
 			k, rest, _ := strings.Cut(ln, ":")
 			lines[i] = cHoney + k + ":" + cReset + rest
 		case strings.HasPrefix(ln, "  Rules   :"):

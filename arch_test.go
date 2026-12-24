@@ -402,7 +402,7 @@ func TestArchPackageSizeRatchet(t *testing.T) {
 }
 
 // TestArchDefaultCLIHeadlineWedgeFrozen ensures `nektar --help` (`defaultCLICommands` in cmd/nektar/main.go)
-// stays boiled down to plain-English Brain & Rules workflows and never leaks frozen off-thesis
+// stays boiled down to plain-English Memory & Rules workflows and never leaks frozen off-thesis
 // (`vault`, `automaton`) or raw operator/BSV plumbing commands into the outsider headline UX.
 func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
 	fset := token.NewFileSet()

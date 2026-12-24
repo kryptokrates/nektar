@@ -5,15 +5,15 @@ owner: founder
 updated: 2026-12-22
 ---
 
-# Pillar 1: Brain & Drift Check — Intent & 3am Spec Card
+# Pillar 1: Memory & Drift Check — Intent & 3am Spec Card
 
-*Product terms (Brain, Access Zones, Space, Drift check, Law Book): `00` §8 glossary.*
+*Product terms (Memory, Access Zones, Space, Drift check, Law Book): `00` §8 glossary.*
 
 ## User Story (Why You'd Care)
 
 - **Who:** You run a 24/7 assistant plus daytime coding agents, each with its own `MEMORY.md`.
 - **Pain:** Agent B rediscovers what Agent A learned yesterday — or trusts a note that went stale when the code changed.
-- **Outcome:** One encrypted **Brain** for every agent; `[!LOCK]` secrets go straight to the **Locked Vault**, and every recalled note gets a `<2 ms` drift check against your live files.
+- **Outcome:** One encrypted **Memory** for every agent; `[!LOCK]` secrets go straight to the **Locked Vault**, and every recalled note gets a `<2 ms` drift check against your live files.
 
 ## Goal (Plain-English Why)
 

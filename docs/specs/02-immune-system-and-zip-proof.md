@@ -42,7 +42,7 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
 ## Boundaries (In Scope vs. Out of Scope)
 
 - **Owns:** Law Book writes, monotonicity/consistency checks, `.zip` audit export & offline verification, issuance transparency.
-- **Must NOT touch:** Brain note storage (`nektar-memory`, card `01`), wallet custody, or any LLM/probabilistic evaluation.
+- **Must NOT touch:** Memory note storage (`nektar-memory`, card `01`), wallet custody, or any LLM/probabilistic evaluation.
 - **At the wall:** If a change needs note storage, wallet, or network calls inside `L0`–`L2` formal packages, stop and escalate — the trust boundary is fitness-enforced.
 
 ## Execution Spine

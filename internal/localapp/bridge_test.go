@@ -13,7 +13,7 @@ import (
 )
 
 func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
-	var gotJudgeBearer, gotMemBearer string
+	var gotJudgeBearer, gotMemBearer, gotMemEscapedPath string
 	mockJudge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotJudgeBearer = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
@@ -23,6 +23,7 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 
 	mockMem := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMemBearer = r.Header.Get("Authorization")
+		gotMemEscapedPath = r.URL.EscapedPath()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"app":"nektar-memory"}`))
 	}))
@@ -70,7 +71,7 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 	}
 	rawIndex, _ := io.ReadAll(respIndex.Body)
 	_ = respIndex.Body.Close()
-	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "tab-brain") || !strings.Contains(string(rawIndex), "tab-law") || !strings.Contains(string(rawIndex), "/logo.svg") {
+	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "tab-memory") || !strings.Contains(string(rawIndex), "tab-law") || !strings.Contains(string(rawIndex), "/logo.svg") {
 		t.Fatalf("expected Startpage-Unified Control Panel HTML, got code=%d len=%d", respIndex.StatusCode, len(rawIndex))
 	}
 	respFont, err := cli.Get(b.baseURL + "/fonts/plus-jakarta-sans-latin.woff2")
@@ -145,6 +146,10 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 	code, _ = doAuth(http.MethodGet, "/api/memory/v1/health", nil)
 	if code != http.StatusOK || gotMemBearer != "Bearer mem-http-tok" {
 		t.Fatalf("memory proxy failed to inject server-side bearer token: code=%d bearer=%q", code, gotMemBearer)
+	}
+	code, _ = doAuth(http.MethodPost, "/api/memory/v1/spaces/project%2Fnektar/view-as", map[string]any{"space": "project/nektar"})
+	if code != http.StatusOK || gotMemEscapedPath != "/v1/spaces/project%2Fnektar/view-as" {
+		t.Fatalf("memory proxy dropped %%2F escaping on space route: code=%d got=%q", code, gotMemEscapedPath)
 	}
 
 	code, vOut := doAuth(http.MethodPost, "/api/host/verify", map[string]any{

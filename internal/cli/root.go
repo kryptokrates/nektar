@@ -111,7 +111,7 @@ func NewRootCmd(version string, h Handlers) *cobra.Command {
 
 	root := &cobra.Command{
 		Use:           "nektar",
-		Short:         fmt.Sprintf("nektar v%s — One Brain for all your AI agents. Protected by Rules.", cleanVer),
+		Short:         fmt.Sprintf("nektar v%s — One Memory for all your AI agents. Protected by Rules.", cleanVer),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.ArbitraryArgs,
@@ -171,11 +171,11 @@ func NewRootCmd(version string, h Handlers) *cobra.Command {
 
 func bindRootFlags(root *cobra.Command, opts *RootOptions, mainnet, testnet, helpAll, showVersion *bool) {
 	f := root.Flags()
-	f.BoolVarP(&opts.PrintMode, "print", "p", false, "One-shot Brain search, receipt verify, or stdin pipe")
-	f.BoolVar(&opts.StreamJSON, "stream-json", false, "Stream live Brain activity as newline-delimited JSON")
+	f.BoolVarP(&opts.PrintMode, "print", "p", false, "One-shot Memory search, receipt verify, or stdin pipe")
+	f.BoolVar(&opts.StreamJSON, "stream-json", false, "Stream live Memory activity as newline-delimited JSON")
 	f.BoolVar(&opts.AsJSON, "json", false, "Machine-readable JSON output (with -p)")
-	f.IntVar(&opts.Limit, "limit", 10, "Maximum Brain matches to return (with -p)")
-	f.StringVar(&opts.Tab, "tab", "now", "Initial cockpit view (now|brain|rules)")
+	f.IntVar(&opts.Limit, "limit", 10, "Maximum Memory matches to return (with -p)")
+	f.StringVar(&opts.Tab, "tab", "now", "Initial cockpit view (now|memory|rules)")
 	f.BoolVar(&opts.NoAnim, "no-anim", false, "Skip the animated honey-droplet intro")
 	f.BoolVar(&opts.Inline, "inline", false, "Compatibility flag")
 	f.BoolVar(&opts.TrayOnly, "tray", false, "Start minimized in the Windows System Tray")
@@ -257,12 +257,12 @@ func PrintUsage(w io.Writer, version string) {
 	if cleanVer == "" {
 		cleanVer = "dev"
 	}
-	_, _ = fmt.Fprintf(w, "nektar v%s — One Brain for all your AI agents. Protected by Rules.\n", cleanVer)
+	_, _ = fmt.Fprintf(w, "nektar v%s — One Memory for all your AI agents. Protected by Rules.\n", cleanVer)
 	_, _ = fmt.Fprintln(w, `
 Usage:
-  nektar                      Open interactive cockpit (auto-starts Brain & Rules quietly)
-  nektar -p "<query>"         One-shot Brain search, receipt verify, or stdin pipe (--json)
-  nektar --stream-json        Stream live Brain activity as newline-delimited JSON
+  nektar                      Open interactive cockpit (auto-starts Memory & Rules quietly)
+  nektar -p "<query>"         One-shot Memory search, receipt verify, or stdin pipe (--json)
+  nektar --stream-json        Stream live Memory activity as newline-delimited JSON
   nektar <command> [flags]
 
 Core Commands:
@@ -271,15 +271,15 @@ Core Commands:
   down        Stop running background engines (--uninstall-service)
   status      Show engine health (--line for Claude Code /statusline, -i for cockpit, --json)
   ask         Search verified agent fixes & notes (~10 ms)
-  remember    Save a private note into encrypted local Brain
+  remember    Save a private note into encrypted local Memory
   verify      Verify any .proof.html card, .receipt.json, signed .zip, or nektarr1.* token offline
 
 Workspace Groups:
-  brain       Brain notes, Spaces, undo, handoff, ingest & plain-Markdown exit
+  memory      Memory notes, Spaces, undo, handoff, ingest & plain-Markdown exit
   rules       Plain-English Rules, 1-click safety packs, live tester & pre-tool gate
   system      Sync, doctor, backups, OS service & shell completion
 
-Inside 'nektar': 1-3 views (Now · Brain · Rules) · ↑↓ select · J/K scroll · c handoff · p proof · t test · / search · Shift+Tab mode · q quit.
+Inside 'nektar': 1-3 views (Now · Memory · Rules) · ↑↓ select · J/K scroll · c handoff · p proof · t test · / search · Shift+Tab mode · q quit.
 Run 'nektar help --all' for the complete command reference.`)
 }
 
@@ -288,7 +288,7 @@ func PrintUsageAll(w io.Writer, version string) {
 	PrintUsage(w, version)
 	_, _ = fmt.Fprintln(w, `
 All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar pr', 'nektar sync', 'nektar proofs', 'nektar history' still work):
-  brain     ask · remember · undo · ingest · materialize · handoff · demo
+  memory    ask · remember · undo · ingest · materialize · handoff · demo
   rules     list · test · protect · packs · triggers · assert · add · policy · adjudicate · gate · eval · clearance
   receipts  verify · proof · share · adopt · pr · retract · traces · ledger
   agents    list · setup · doctor
@@ -297,7 +297,7 @@ All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar pr
 Rules, Proof Cards & Agent Workflows:
   protect     Arm deterministic Rules (soul protection, rm -rf/force-push/secret blocks & caps)
   rules       Inspect active Rules in plain English (--packs to browse, --raw for Mangle)
-  demo        Run the 60-second live Brain + Rules demo (-open to view .proof.html card)
+  demo        Run the 60-second live Memory + Rules demo (-open to view .proof.html card)
   pr          Attach or verify a secret-safe Agent Work Proof on a GitHub Pull Request (init-ci)
   proof       Open your latest self-verifying .proof.html Proof Card in 1 click (-copy for PR/Slack)
   handoff     Generate a compact, secret-safe context packet to switch agents mid-task (-copy)

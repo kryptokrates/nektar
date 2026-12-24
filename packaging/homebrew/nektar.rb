@@ -1,5 +1,5 @@
 class Nektar < Formula
-  desc "Brain & deterministic Rules for AI agents (pure Go)"
+  desc "Memory & deterministic Rules for AI agents (pure Go)"
   homepage "https://nektar.run"
   version "0.8.0"
   license "MIT"

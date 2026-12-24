@@ -92,7 +92,7 @@ type PrintOptions struct {
 	VerifyFn    func(tok string, jsonOut bool) error
 }
 
-// RunHeadlessPrint executes one-shot Brain search or offline `nektarr1.*` receipt verification (`nektar -p`).
+// RunHeadlessPrint executes one-shot Memory search or offline `nektarr1.*` receipt verification (`nektar -p`).
 func RunHeadlessPrint(ctx context.Context, opts PrintOptions) error {
 	out := opts.Out
 	if out == nil {
@@ -148,7 +148,7 @@ func RunHeadlessPrint(ctx context.Context, opts PrintOptions) error {
 		return err
 	}
 	if len(parsed.Notes) == 0 {
-		_, _ = fmt.Fprintln(out, "No matching notes found in Brain.")
+		_, _ = fmt.Fprintln(out, "No matching notes found in Memory.")
 		return nil
 	}
 	for _, n := range parsed.Notes {
@@ -161,7 +161,7 @@ func RunHeadlessPrint(ctx context.Context, opts PrintOptions) error {
 	return nil
 }
 
-// StreamMemoryEventsNDJSON streams live Brain activity from `/events` as newline-delimited JSON (`nektar --stream-json`).
+// StreamMemoryEventsNDJSON streams live Memory activity from `/events` as newline-delimited JSON (`nektar --stream-json`).
 func StreamMemoryEventsNDJSON(ctx context.Context, memoryURL, memoryToken string, out io.Writer) error {
 	if out == nil {
 		out = os.Stdout
@@ -197,9 +197,9 @@ func FormatOneLineStatus(mode string, rulesOnline, brainOnline bool, totalNotes,
 	if strings.TrimSpace(mode) == "" {
 		mode = "Guardrail"
 	}
-	brainPart := "Brain stopped"
+	brainPart := "Memory stopped"
 	if brainOnline {
-		brainPart = fmt.Sprintf("Brain %d notes", totalNotes)
+		brainPart = fmt.Sprintf("Memory %d notes", totalNotes)
 		if driftedNotes > 0 {
 			brainPart += fmt.Sprintf(" (%d drifted)", driftedNotes)
 		}
@@ -238,7 +238,7 @@ type DockClientRecord struct {
 	Docked bool   `json:"docked"`
 }
 
-// FetchDockClients queries connected AI clients from the local Brain daemon and joins armed pre-tool hooks.
+// FetchDockClients queries connected AI clients from the local Memory daemon and joins armed pre-tool hooks.
 func FetchDockClients(ctx context.Context, memoryURL, memoryToken string, armed []string) ([]DockClientRecord, []AgentSummary) {
 	armedSet := make(map[string]bool, len(armed))
 	for _, a := range armed {

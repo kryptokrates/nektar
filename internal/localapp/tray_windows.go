@@ -170,7 +170,7 @@ func (tc *trayController) registerNotifyIcon() {
 	nid.UFlags = nifMessage | nifIcon | nifTip
 	nid.UCallbackMessage = wmAppTray
 	nid.HIcon = tc.icon
-	copyUTF16(nid.SzTip[:], "Nektar — Brain & Rules (active)")
+	copyUTF16(nid.SzTip[:], "Nektar — Memory & Rules (active)")
 	_, _, _ = procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
 }
 
@@ -207,7 +207,7 @@ func (tc *trayController) showBackgroundNoticeOnce() {
 	nid.UID = 1
 	nid.UFlags = nifInfo
 	copyUTF16(nid.SzInfoTitle[:], "Nektar still protecting your AI agents")
-	copyUTF16(nid.SzInfo[:], "Brain & Rules keep running in the background. Click the Nektar tray icon anytime to reopen or stop.")
+	copyUTF16(nid.SzInfo[:], "Memory & Rules keep running in the background. Click the Nektar tray icon anytime to reopen or stop.")
 	nid.DwInfoFlags = 0x00000001 // NIIF_INFO
 	_, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }

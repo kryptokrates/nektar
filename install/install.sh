@@ -279,7 +279,7 @@ else
   printf '\nNext:\n'
   printf '  nektar               # open local Control Panel (or print status on headless hosts)\n'
   printf '  nektar setup         # connect Claude Code, Cursor, Codex, Gemini, OpenClaw & Hermes + arm baseline Rules\n'
-  printf '  nektar demo -open    # run the 60-second Brain + Rules live showcase\n\n'
+  printf '  nektar demo -open    # run the 60-second Memory + Rules live showcase\n\n'
 fi
 
 if [ "$PATH_UPDATED" = "1" ]; then

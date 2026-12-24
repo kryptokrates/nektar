@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestNoLegacyTerminologyDrift enforces Brain & Rules positioning and documentation hygiene:
+// TestNoLegacyTerminologyDrift enforces Memory & Rules positioning and documentation hygiene:
 // retired dependencies, deleted consumer/neural/ZK/proxy subsystems, and obsolete UI labels must
 // never reappear across user-facing docs, site pages, or UI source files.
 func TestNoLegacyTerminologyDrift(t *testing.T) {
@@ -197,6 +197,13 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"Unified Console",
 		"Shared Brain",
 		"Shared Agent Brain",
+		"Brain & Rules",
+		"Brain + Rules",
+		"Brain-Pack",
+		"Brain Space",
+		"Nektar Brain",
+		"your Brain",
+		"One Brain",
 		"Immune System",
 		"Immune-System",
 		`can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max)`,
@@ -236,6 +243,10 @@ func TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints(t *testing.T) {
 		"My AI Apps",
 		"Shareable",
 		"Spend Vault",
+		"Brain & Rules",
+		"Brain Space",
+		"Brain-Pack",
+		"Nektar Brain",
 		"assert_fact",
 		"commit_rule",
 		`ledger(action="instance_dag")`,

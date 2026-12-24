@@ -588,7 +588,7 @@ func cmdStop(args []string) error {
 	compPID := stopMemoryCompanionDaemon(info.DataDir)
 	if *verbose {
 		if compPID > 0 {
-			fmt.Printf("Stopped Brain companion (pid=%d)\n", compPID)
+			fmt.Printf("Stopped Memory companion (pid=%d)\n", compPID)
 		}
 		fmt.Printf("Stopped Rules daemon (pid=%d, network=%s, url=%s)\n", info.PID, info.Network, info.URL)
 		return nil

@@ -77,12 +77,12 @@ func (a *App) handlePublicCard(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Nektar Agent Card</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nektar">
-<meta property="og:title" content="Nektar — Brain &amp; Rules">
+<meta property="og:title" content="Nektar — Memory &amp; Rules">
 <meta property="og:description" content="%v checkable receipts · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
 <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@nektardotrun">
-<meta name="twitter:title" content="Nektar — Brain &amp; Rules">
+<meta name="twitter:title" content="Nektar — Memory &amp; Rules">
 <meta name="twitter:description" content="%v checkable receipts · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
 <meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3">
 <script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>
@@ -93,7 +93,7 @@ body{font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:1
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.5rem;margin-bottom:1rem}
 h1{color:var(--amber);margin:0 0 .4rem}.sub{color:var(--mut);margin-top:0}code{color:var(--amber);word-break:break-all}a{color:var(--amber)}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.75rem;overflow-x:auto;font-size:.82rem}</style></head><body>
-<div class="card"><h1>Nektar Brain &amp; Rules</h1>
+<div class="card"><h1>Nektar Memory &amp; Rules</h1>
 <p class="sub">One shared, drift-checked memory and deterministic Rules for your AI agents (optional creator Live Oracles on BSV).</p>
 <p><strong>Identity:</strong> <code>%s</code></p>
 <p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p>

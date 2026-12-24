@@ -8,7 +8,7 @@ updated: 2026-12-22
 
 # Pillar 4 (Expansion, For Creators): BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
 
-*Optional expansion — not the headline wedge (`00` §3); Brain and Rules work fully without a wallet. Product terms (Live Oracle, Community Pool, `nektarr1.*` receipts): `00` §8.*
+*Optional expansion — not the headline wedge (`00` §3); Memory and Rules work fully without a wallet. Product terms (Live Oracle, Community Pool, `nektarr1.*` receipts): `00` §8.*
 
 ## User Story (Why You'd Care)
 
@@ -23,14 +23,14 @@ Let `Hermes`, `OpenClaw`, and developer agents safely query and monetize verifie
 ## Two Complementary Piracy-Free BSV Rails
 
 1. **Rail A — Live Pay-Per-Answer Oracles (Zero `.zip` Piracy, High Frequency):**
-   - Specialist keeps their trained Brain **private on their own machine** (`internal/offers/offers.go:58`, `Tunnel: true`).
+   - Specialist keeps their trained Memory **private on their own machine** (`internal/offers/offers.go:58`, `Tunnel: true`).
    - Calling agents pay **satoshis per query** in a single `x-bsv-payment` `BRC-105` `AtomicBEEF` HTTP 402 header (`internal/verdictstore/store_brc105.go:113, 159`) and receive an offline-verifiable `nektarr1.*` selective-disclosure answer — raw database never leaves the seller.
 2. **Rail B — 3-Payer Anti-Poisoning Community Markdown Pool:**
    - Production anti-poisoning quarantine (`SubmitCommunityNote` / `EndorseCommunityNoteWithBSV` / `EvaluateAndPromoteCommunityNote` in `internal/verdictstore/pool_quarantine.go:174, 273, 425`) holds community `.md` contributions in quarantine until `>= 3` independent paying BSV wallets settle SPV endorsements (with txid anti-replay & Sybil self-tip bans) and `Public`-zone prompt-injection/secret scans pass (`internal/server/http_store_pool.go:16`).
 
 ## Hard Invariants (Must Never Break)
 
-- **I1 — Validate Request Before Charging Sats:** Malformed queries are rejected before payment, and callers can never inject rules into the seller's Brain.
+- **I1 — Validate Request Before Charging Sats:** Malformed queries are rejected before payment, and callers can never inject rules into the seller's Memory.
   - Mechanism: `BRC105RequestValidator` (`internal/verdictstore/store.go:52`) validates query syntax before accepting `x-bsv-payment`; `MaxCallerQueryFacts = 32` (`offers.go:23, 36`) restricts caller inputs strictly to `input_*` / `req_*` / `case_*` predicates.
 - **I2 — Durable Anti-Replay + Safe Idempotent Retries:** Every spent `txid` binds to one `QueryHash` forever; identical retries get a cached response, different queries are rejected.
   - Mechanism: `txid -> QueryHash` binding in SQLite (`kvUsedBRC105TxMeta`, `store.go:16, 61`); replaying a `txid` on a *different* query returns `HTTP 409 ERR_PAYMENT_REPLAYED` with `doNotPayAgain: true`, retrying the *exact same* query within 15 minutes returns the cached response (`maxBRC105BodyTotalBytes = 8 MiB` cap). Failed/unconfirmed/underpaid `txid`s disclose `zeroConfAccepted`, return actionable `ERR_PAYMENT_PENDING` / `ERR_PAYMENT_UNDERPAID` (`doNotPayAgain: true`), and log into `kvBRC105PaymentExceptions` for reconciliation (`ListPaymentExceptions`).

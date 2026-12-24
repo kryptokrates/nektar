@@ -1,5 +1,5 @@
 import { renderLiveView } from "./live_hub.js";
-import { renderBrainView } from "./brain_view.js";
+import { renderMemoryView } from "./memory_view.js";
 import { renderLawView } from "./law_view.js";
 import { renderProofsView, renderOverflowView } from "./proofs_market.js";
 
@@ -42,7 +42,7 @@ export const state = {
   activeTab: "live",
   overflowView: "",
   overflowSubtab: "",
-  brainOpts: {},
+  memoryOpts: {},
   lawOpts: {},
   lastPulseAgent: "",
   lastPulseAt: 0,
@@ -242,9 +242,14 @@ function renderShellChrome() {
 
   const h = state.hygiene || {};
   const totalFrags = Number(h.publicNotes || 0) + Number(h.workingMemoryNotes || 0) + Number(h.lockedVaultNotes || 0);
-  const bBadge = document.getElementById("badge-brain");
-  if (totalFrags > 0) { bBadge.textContent = String(totalFrags); bBadge.classList.remove("hidden"); }
-  else bBadge.classList.add("hidden");
+  const curSpObj = (state.spaces || []).find((s) => (s.repo || s.name) === state.activeSpace);
+  const spFrags = curSpObj && typeof curSpObj.noteCount === "number" ? curSpObj.noteCount : totalFrags;
+  const bBadge = document.getElementById("badge-memory");
+  if (spFrags > 0) {
+    bBadge.textContent = String(spFrags);
+    bBadge.title = `${spFrags} note(s) in ${state.activeSpace || "this space"} (${totalFrags} total)`;
+    bBadge.classList.remove("hidden");
+  } else bBadge.classList.add("hidden");
 
   const lawCnt = ((state.activeLaw && state.activeLaw.activeLaw) || []).length + (state.ruleDrafts || []).length;
   const lBadge = document.getElementById("badge-law");
@@ -261,7 +266,7 @@ function renderShellChrome() {
   } else {
     banner.classList.remove("hidden");
     banner.innerHTML = state.host.booting
-      ? `<span>Starting local Brain &amp; Active Law engines…</span>`
+      ? `<span>Starting local Memory &amp; Active Law engines…</span>`
       : `<span>${esc(state.host.bootError || "Local engines stopped")}</span><button id="banner-start-btn" class="primary-btn sm" type="button">Start Nektar</button>`;
     const sb = banner.querySelector("#banner-start-btn");
     if (sb) sb.onclick = startEngines;
@@ -287,7 +292,7 @@ function renderCurrentView(forceInteractiveReset = false) {
   if (!forceInteractiveReset && (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT")) {
     return;
   }
-  const views = ["live", "brain", "law", "proofs", "overflow"];
+  const views = ["live", "memory", "law", "proofs", "overflow"];
   for (const v of views) {
     const sec = document.getElementById(`view-${v}`);
     if (sec) sec.classList.toggle("hidden", (state.overflowView ? "overflow" : state.activeTab) !== v);
@@ -301,9 +306,9 @@ function renderCurrentView(forceInteractiveReset = false) {
     return;
   }
   switch (state.activeTab) {
-    case "brain":
-      renderBrainView(state.brainOpts);
-      state.brainOpts = {};
+    case "memory":
+      renderMemoryView(state.memoryOpts);
+      state.memoryOpts = {};
       break;
     case "law":
       renderLawView(state.lawOpts);
@@ -318,14 +323,14 @@ function renderCurrentView(forceInteractiveReset = false) {
 }
 
 export function switchTab(tab, opts = {}) {
-  const map = { now: "live", live: "live", brain: "brain", rules: "law", law: "law", receipts: "proofs", proofs: "proofs" };
+  const map = { now: "live", live: "live", memory: "memory", brain: "memory", rules: "law", law: "law", receipts: "proofs", proofs: "proofs" };
   if (tab === "agents" || tab === "market" || tab === "sell" || tab === "oracles" || tab === "settings") {
     openOverflowView(tab === "market" || tab === "sell" ? "oracles" : tab, opts);
     return;
   }
   state.overflowView = "";
   state.activeTab = map[tab] || "live";
-  if (state.activeTab === "brain") state.brainOpts = opts;
+  if (state.activeTab === "memory") state.memoryOpts = opts;
   if (state.activeTab === "law") state.lawOpts = opts;
   renderCurrentView(true);
 }
@@ -338,7 +343,7 @@ export function openOverflowView(kind, opts = {}) {
 
 export async function startEngines() {
   try {
-    showToast("Starting Brain & Active Law…");
+    showToast("Starting Memory & Active Law…");
     await apiFetch("/api/host/start-engines", { method: "POST", body: {} });
     await refreshAll();
   } catch (e) { showToast(e.message, true); }
@@ -357,7 +362,7 @@ export function openNewFragmentModal(opts = {}) {
           <label class="field-label">Access Zone</label>
           <select id="fc-zone" class="select-input">
             <option value="working_memory" selected>Working Memory (shared across local agents)</option>
-            <option value="public">Public (safe for Brain-Packs &amp; Oracles)</option>
+            <option value="public">Public (safe for Memory-Packs &amp; Oracles)</option>
             <option value="locked_vault">Locked Vault (hidden from search &amp; exports)</option>
           </select>
         </div>
@@ -437,7 +442,7 @@ export function openNewFragmentModal(opts = {}) {
           closeModal();
           showToast(`Committed fragment ${sp}#${res.seq}`);
           await refreshAll();
-          if (state.activeTab === "brain") renderBrainView({ selectSeq: res.seq });
+          if (state.activeTab === "memory") renderMemoryView({ selectSeq: res.seq });
         } catch (e) { showToast(e.message, true); }
       };
     }
@@ -496,7 +501,7 @@ export function openNewRuledOutModal(opts = {}) {
           const label = res.card?.enforcedGate ? "Saved & enforced in gate" : "Saved Ruled Out card";
           showToast(`${label} (${res.card?.space || sp}#${res.card?.seq || ""})`);
           await refreshAll();
-          if (state.activeTab === "brain") renderBrainView({ selectSeq: res.card?.seq });
+          if (state.activeTab === "memory") renderMemoryView({ selectSeq: res.card?.seq });
         } catch (e) { showToast(e.message, true); }
       };
     }
@@ -588,11 +593,11 @@ export function openMaterializeExitModal(defaultSpace) {
 function openCommandPalette() {
   const actions = [
     { label: "Go to Live Hub", hint: "Alt+1", run: () => switchTab("live") },
-    { label: "Browse Memory Fragments (Brain)", hint: "Alt+2", run: () => switchTab("brain") },
+    { label: "Browse Memory Fragments (Memory)", hint: "Alt+2", run: () => switchTab("memory") },
     { label: "Test Command Against Active Law", hint: "Alt+3", run: () => switchTab("law", { focusTest: true }) },
     { label: "Verify Offline Proof / Receipt", hint: "Alt+4", run: () => switchTab("proofs") },
     { label: "+ Commit New Memory Fragment", hint: "New", run: () => openNewFragmentModal() },
-    { label: "Simulate 'View as Untrusted Webpage/DM'", hint: "Brain", run: () => switchTab("brain", { viewer: "untrusted" }) },
+    { label: "Simulate 'View as Untrusted Webpage/DM'", hint: "Memory", run: () => switchTab("memory", { viewer: "untrusted" }) },
     { label: "Manage Connected Agents & Health", hint: "Agents", run: () => openOverflowView("agents") },
     { label: "Creator / Live BRC-105 Oracles", hint: "Oracles", run: () => openOverflowView("oracles") },
     { label: "Materialize .md Exit", hint: "Export", run: () => openMaterializeExitModal() },
@@ -624,7 +629,7 @@ function openCommandPalette() {
           items.push({
             label: `Open Fragment ${state.activeSpace}#${seq}`,
             hint: "Fragment",
-            run: () => switchTab("brain", { selectSeq: seq }),
+            run: () => switchTab("memory", { selectSeq: seq }),
           });
         }
         const low = q.toLowerCase();
@@ -813,7 +818,7 @@ function bindShellEvents() {
       openCommandPalette();
     } else if (e.altKey && ["1", "2", "3", "4"].includes(e.key)) {
       e.preventDefault();
-      switchTab(["live", "brain", "law", "proofs"][Number(e.key) - 1]);
+      switchTab(["live", "memory", "law", "proofs"][Number(e.key) - 1]);
     } else if (e.key === "Escape") {
       closeModal();
       closeMenus();

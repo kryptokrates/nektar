@@ -152,7 +152,7 @@ func TestMCPUnifiedNineToolSurfaceAndActiveLawResource(t *testing.T) {
 	ctx := context.Background()
 	tb := newMECETestToolbox(t, "judge")
 
-	// Mock companion serving the 6 MECE Brain tools over SSE + /v1/spaces/{space}/active-law REST resource.
+	// Mock companion serving the 6 MECE Memory tools over SSE + /v1/spaces/{space}/active-law REST resource.
 	compSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/spaces/project-nektar/active-law" {
 			w.Header().Set("Content-Type", "application/json")

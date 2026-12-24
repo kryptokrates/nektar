@@ -164,7 +164,7 @@ func Run(ctx context.Context, cfg Config) error {
 		DataPath:  wvDataDir,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title:  "Nektar — Brain & Rules",
+			Title:  "Nektar — Memory & Rules",
 			Width:  winW,
 			Height: winH,
 			Center: true,
@@ -227,7 +227,7 @@ func wireBridgeLifecycle(ctx context.Context, bridge *bridgeServer, tray *trayCo
 }
 
 // EnsureBackgroundTray spawns a detached System Tray resident (`nektar.exe --tray`) on interactive
-// Windows desktops whenever `nektar up` starts the background Brain & Rules daemons.
+// Windows desktops whenever `nektar up` starts the background Memory & Rules daemons.
 func EnsureBackgroundTray(exePath, dataDir, netName string) {
 	if strings.TrimSpace(exePath) == "" ||
 		strings.TrimSpace(os.Getenv("CI")) != "" ||

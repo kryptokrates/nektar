@@ -26,7 +26,7 @@ type MCPRulesEntry struct {
 	Annotation string   `json:"annotation,omitempty"`
 }
 
-// MCPRulesInput is the unified Brain-first Law Book tool input (`rules`).
+// MCPRulesInput is the unified Memory-first Law Book tool input (`rules`).
 // It consolidates Law Book inspection (`list|schema|state|transitions|export_zip`) and authoring
 // (`add_facts|add_rules`) under plain-English `zone` ("public" | "working_memory" | "locked_vault").
 type MCPRulesInput struct {
@@ -196,7 +196,7 @@ func (tb *Toolbox) issueDockedWorkingMemoryExportKeyRing(ctx context.Context, sh
 	})
 }
 
-// ExecRules executes the unified Brain-first `rules` MCP tool.
+// ExecRules executes the unified Memory-first `rules` MCP tool.
 func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error) {
 	act := strings.ToLower(strings.TrimSpace(in.Action))
 	if act == "" {

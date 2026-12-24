@@ -41,7 +41,7 @@ Pass `"mcp"` explicitly so the container speaks MCP over stdio instead of starti
 claude mcp add nektar -- docker run -i --rm -v nektar-data:/data ghcr.io/kryptokrates/nektar:latest mcp
 ```
 
-> Note: do not run a long-lived `nektar serve` daemon on the same `nektar-data` volume simultaneously with a direct stdio container, or `instance.lock` will reject the second writer. For multiple clients sharing one brain, run `nektar serve` (or `nektar up`) and dock via `nektar dock` (Streamable HTTP MCP on `:18420` Mainnet / `:18430` Testnet).
+> Note: do not run a long-lived `nektar serve` daemon on the same `nektar-data` volume simultaneously with a direct stdio container, or `instance.lock` will reject the second writer. For multiple clients sharing one memory, run `nektar serve` (or `nektar up`) and dock via `nektar dock` (Streamable HTTP MCP on `:18420` Mainnet / `:18430` Testnet).
 
 ---
 

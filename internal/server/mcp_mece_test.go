@@ -271,13 +271,13 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		return nil
 	})
 	mdVer, err := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{
-		Markdown: "## PR Proof\n- Brain note: `nektarr1.companionBrainNote99`\n- Rule check: `" + adjBatch.Results[0].ReceiptToken + "`\n",
+		Markdown: "## PR Proof\n- Memory note: `nektarr1.companionBrainNote99`\n- Rule check: `" + adjBatch.Results[0].ReceiptToken + "`\n",
 	})
 	if err != nil {
 		t.Fatalf("docked verify(markdown) failed: %v", err)
 	}
 	if mdVer.(map[string]any)["ok"] != true {
-		t.Fatalf("expected verify(markdown) ok=true across Brain + Judge receipts, got: %+v", mdVer)
+		t.Fatalf("expected verify(markdown) ok=true across Memory + Rules receipts, got: %+v", mdVer)
 	}
 
 	// 2. ADVERSARIAL FAIL-CLOSED BOUNDARIES:

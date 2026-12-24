@@ -21,7 +21,7 @@ import (
 
 // DaemonInfo is written atomically to <dataDir>/daemon.json while `nektar serve` is running,
 // enabling Hermes, `nektar open`, `nektar dock`, `nektar hook`, and `nektar mcp` (stdio->HTTP bridge)
-// to share one brain across many AI clients with zero SQLite/wallet contention.
+// to share one memory across many AI clients with zero SQLite/wallet contention.
 type DaemonInfo struct {
 	PID             int    `json:"pid"`
 	Port            int    `json:"port"`

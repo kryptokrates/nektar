@@ -1,4 +1,4 @@
-# Nektar — Pure-Go Brain & Rules (Zero LLM / Zero Sidecars)
+# Nektar — Pure-Go Memory & Rules (Zero LLM / Zero Sidecars)
 #
 # Quickstart (BSV Mainnet default on :18420):
 #   docker compose up -d

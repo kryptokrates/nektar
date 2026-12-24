@@ -29,7 +29,7 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 
 ## Three Core Pillars (Plus Optional Creator Expansion)
 
-- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically. Optional end-to-end encrypted sync of your rules, facts, and note summaries between your own machines: `nektar sync pair` (or encrypted Git Space push via `nektar-memory remote-install`).
+- **1. One Shared, Drift-Checked Memory:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically. Optional end-to-end encrypted sync of your rules, facts, and note summaries between your own machines: `nektar sync pair` (or encrypted Git Space push via `nektar-memory remote-install`).
 - **2. Hard Rules Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep. **Tamper-evident by default:** every 20 seconds a free 32-byte fingerprint is timestamped on public Hubs, so history can't be quietly rewritten later (`--offline` turns it off).
 - **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (which project, which topic, which `Access Zone`, which dates) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
 
@@ -39,7 +39,7 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 
 | Access Zone | Who Can Read It | What Belongs Here |
 |---|---|---|
-| **`Public`** | Safe to share externally | Reusable Brain-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans). |
+| **`Public`** | Safe to share externally | Reusable Memory-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans). |
 | **`Working Memory`** | Your connected local agents only | Everyday private notes shared across Claude Code, Cursor, Codex, Hermes, and OpenClaw on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]` / `[LOCK]`) | Passwords, API keys, and sensitive passages — hidden from keyword search, blocked from chat/browser bots, and redacted on export. |
 
@@ -86,14 +86,14 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 
 | Command | What it does |
 |---|---|
-| `nektar` | Shows a live Brain + Rules status overview (connected agents, saved fixes, active rules). |
+| `nektar` | Shows a live Memory + Rules status overview (connected agents, saved fixes, active rules). |
 | `nektar setup` | Connects your AI tools and starts the local background engine. |
 | `nektar protect` | Arms Rules packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`). Run `nektar rules` to read them in plain English. |
 | `nektar proof` | Opens your latest 1-click `.proof.html` Proof Card (`nektar share -open -copy` to preview **Working Memory** / **Locked Vault** boundaries & copy a PR/Slack summary). |
 | `nektar handoff --copy` | Generates a compact, secret-scrubbed context packet to switch mid-task between Claude Code, Cursor, Codex, Gemini, or Hermes. |
 | `nektar undo` | Cancels a recent auto-saved memory within 5 minutes before it is timestamped. |
-| `nektar verify` | Audits your workspace (memory, code drift, Rules; `--strict` for CI) — or checks any `.proof.html`, PR `.md`, `.zip` Brain-Pack, or `.receipt.json` offline. |
-| `nektar adopt <file>` | Safely verifies and imports someone else's `.proof.html` fix or Brain-Pack into quarantine before active recall. |
+| `nektar verify` | Audits your workspace (memory, code drift, Rules; `--strict` for CI) — or checks any `.proof.html`, PR `.md`, `.zip` Memory-Pack, or `.receipt.json` offline. |
+| `nektar adopt <file>` | Safely verifies and imports someone else's `.proof.html` fix or Memory-Pack into quarantine before active recall. |
 
 ---
 
@@ -101,7 +101,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 
 > [!IMPORTANT]
 > - **Your data stays on your device:** **Working Memory** and **Locked Vault** passages stay encrypted locally on your machine. Wrap any sensitive paragraph in `> [!LOCK]` to keep it out of search, chat bots, and exports. Forgotten inline API keys are auto-swapped into **Secret Doors** (`{{NAME}}`).
-> - **\$0 forever & zero lock-in:** Local **Brain**, **Rules**, offline proofs, **Handoff Keys**, opt-in **Device sync**, and Hub-sponsored timestamping (a 32-byte anonymous fingerprint, disabled with `--offline`) need zero account, zero subscription, and zero wallet. Leave anytime with `nektar materialize ~/Notes -format md` (or `-format obsidian`) — and if `nektar.run` disappears tomorrow, every `.proof.html`, `.receipt.json`, and `.zip` snapshot still verifies 100% offline.
+> - **\$0 forever & zero lock-in:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in **Device sync**, and Hub-sponsored timestamping (a 32-byte anonymous fingerprint, disabled with `--offline`) need zero account, zero subscription, and zero wallet. Leave anytime with `nektar materialize ~/Notes -format md` (or `-format obsidian`) — and if `nektar.run` disappears tomorrow, every `.proof.html`, `.receipt.json`, and `.zip` snapshot still verifies 100% offline.
 > - **Fail-safe on both sides:** Protected commands and governed writes **fail closed** (`DENIED` / `UNPROVABLE` — never guess when Nektar stops or lacks proof), while read-only memory prefetch fails open on timeout (`<140 ms` budget) so typing never freezes.
 > - **What a Proof Card or `.zip` proves (and doesn't):** Proofs verify that records, steps, and rules were **saved, executed in order, consistent, and not altered afterward** — never that a human claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.
 
@@ -110,7 +110,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 <details>
 <summary><strong>Advanced: Custom Rules, Scoped Handoff Keys &amp; Offline Receipts</strong></summary>
 
-Write deterministic allow/deny rules outside any LLM prompt (evaluated by a single pure-Go Google Mangle engine), export scoped `.zip` Brain-Packs, and verify them offline:
+Write deterministic allow/deny rules outside any LLM prompt (evaluated by a single pure-Go Google Mangle engine), export scoped `.zip` Memory-Packs, and verify them offline:
 
 ```sh
 # 1. Save structured facts
@@ -125,7 +125,7 @@ nektar adjudicate -space finance -query 'can_spend("agent-1", "eur", 4500)' -out
 # 4. Mint a scoped continuity Handoff Key (one Space, Domain, Access Zone & epoch window — never Locked Vault)
 nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json
 
-# 5. Export & verify a full Brain-Pack .zip 100% offline (checks Merkle roots, signatures, monotonicity & consistency)
+# 5. Export & verify a full Memory-Pack .zip 100% offline (checks Merkle roots, signatures, monotonicity & consistency)
 nektar ledger export -space finance -out finance-pack.zip
 nektar verify verdict.receipt.json
 nektar verify finance-pack.zip -query 'can_spend("agent-1", "eur", 4500)'
@@ -136,12 +136,12 @@ Run `nektar help --all` to see all advanced commands, including MCP server contr
 </details>
 
 <details>
-<summary><strong>For Power Users: BSV Brain-Pack Exchange, Live Oracles &amp; Hub Operators</strong></summary>
+<summary><strong>For Power Users: BSV Memory-Pack Exchange, Live Oracles &amp; Hub Operators</strong></summary>
 
 - **Monetize specialist memory without `.zip` piracy (Live Oracle):** Keep your rule-gated brain private on your machine and serve pay-per-answer `nektarr1.*` selective-disclosure proofs over BRC-105 HTTP 402 (`x-bsv-payment`).
 - **Anti-poisoning community pool (`>= 3` independent paying wallets):** `nektar store submit` / `endorse` / `evaluate` quarantines community Markdown contributions until at least 3 distinct BSV wallets settle SPV endorsements (with anti-replay & Sybil self-tip blocking) and `Public`-zone prompt-injection scans pass.
 - **Run your own private or public timestamp Hub:** `nektar hub up --domain overlay.example.com` (automatic HTTPS via Caddy, plus OpenTofu IaC templates in [`deploy/iac/hetzner`](deploy/iac/hetzner) and [`deploy/iac/gcp`](deploy/iac/gcp)). See [nektar.run/docs#hub-operators](https://nektar.run/docs#hub-operators).
-- **Optional self-funding:** Run `nektar wallet address --qr` and `nektar wallet sync` (or `--wallet client` for local BSV Desktop) only if you want direct on-chain timestamps, paid Brain-Pack listings, or to host a Hub.
+- **Optional self-funding:** Run `nektar wallet address --qr` and `nektar wallet sync` (or `--wallet client` for local BSV Desktop) only if you want direct on-chain timestamps, paid Memory-Pack listings, or to host a Hub.
 </details>
 
 <details>
@@ -149,7 +149,7 @@ Run `nektar help --all` to see all advanced commands, including MCP server contr
 
 Nektar is split into three zero-CGO pure-Go repositories grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246):
 - **`nektar` (this repo):** Unified CLI + Rules & Proof Engine (`:18420`, single canonical `codeberg.org/TauCeti/mangle-go` engine).
-- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Shared local Brain daemon (`:18422`), `<2 ms` drift checker, **Locked Vault** siphoning, Proof Card exporter, Secret Doors, and IDE hooks.
+- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Shared local Memory daemon (`:18422`), `<2 ms` drift checker, **Locked Vault** siphoning, Proof Card exporter, Secret Doors, and IDE hooks.
 - **[`nektar-core`](https://github.com/kryptokrates/nektar-core):** Shared pure-Go storage, Git-DAG (`memrepo`), `CLKA v3` encryption & `KeyRing` slices, wallet custody, archive verification, and Hub substrate.
 
 ```sh
@@ -167,8 +167,8 @@ See [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) for the c
 
 | Guide | What it covers |
 |---|---|
-| [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) | Concise product thesis & Spec Cards `01`–`07` (Living Brain, Rules, Handoff Keys, BSV Exchange, Hooks, Daemon Bridge, Storage). |
-| [examples/community-md-pool](examples/community-md-pool/README.md) &middot; [examples/two-agents-60s](examples/two-agents-60s/README.md) &middot; [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) | Runnable demos for anti-poisoning Brain-Pack pools, agent handoffs, tool blocking, and proof-gated APIs. |
+| [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) | Concise product thesis & Spec Cards `01`–`07` (Living Memory, Rules, Handoff Keys, BSV Exchange, Hooks, Daemon Bridge, Storage). |
+| [examples/community-md-pool](examples/community-md-pool/README.md) &middot; [examples/two-agents-60s](examples/two-agents-60s/README.md) &middot; [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) | Runnable demos for anti-poisoning Memory-Pack pools, agent handoffs, tool blocking, and proof-gated APIs. |
 | [nektar.run/docs](https://nektar.run/docs) &middot; [nektar.run/llm.txt](https://nektar.run/llm.txt) | Plain-English web docs and complete agent manual. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) &middot; [docs/PROOFS.md](docs/PROOFS.md) &middot; [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deep-dive architecture, cryptographic proofs, and operations. |
 | [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) &middot; [SECURITY.md](SECURITY.md) | Threat model, key custody boundaries, and security reporting. |

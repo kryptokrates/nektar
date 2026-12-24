@@ -1,4 +1,4 @@
-# `NEKTAR_*` Environment Contract — Brain & Rules
+# `NEKTAR_*` Environment Contract — Memory & Rules
 
 Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 3-tool Rules `judge` MCP profile [9 tools unified with `nektar-memory`], and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
 

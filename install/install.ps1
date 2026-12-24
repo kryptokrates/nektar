@@ -204,9 +204,9 @@ if ($shouldUp) {
   }
 } else {
   Write-Output "`nNext:"
-  Write-Output "  nektar               # open interactive terminal workspace (Brain, Rules, Receipts, History, Agents, Settings)"
+  Write-Output "  nektar               # open interactive terminal workspace (Memory, Rules, Receipts, History, Agents, Settings)"
   Write-Output "  nektar setup         # connect Claude Code, Cursor, Codex, Gemini, OpenClaw & Hermes + arm baseline Rules"
-  Write-Output "  nektar demo -open    # run the 60-second Brain + Rules live showcase`n"
+  Write-Output "  nektar demo -open    # run the 60-second Memory + Rules live showcase`n"
 }
 
 if (Get-Command hermes -ErrorAction SilentlyContinue) {

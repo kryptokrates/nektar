@@ -1,4 +1,4 @@
-# Security Policy — nektar v1.2.x ("Brain & Rules")
+# Security Policy — nektar v1.2.x ("Memory & Rules")
 
 **Report privately** — open a GitHub Security Advisory on this repository
 (`Security` → `Advisories` → `Report a vulnerability`). Do not file public issues

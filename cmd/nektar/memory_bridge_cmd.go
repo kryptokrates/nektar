@@ -137,7 +137,7 @@ Flags:
 	if *dryRun {
 		fmt.Println("Nektar Setup Preview (no files modified):")
 	} else {
-		fmt.Println("● nektar is ready — Brain & Rules are active.")
+		fmt.Println("● nektar is ready — Memory & Rules are active.")
 	}
 	if shieldSum != nil {
 		fmt.Printf("  Rules  : ARMED (%s · %d protections)\n", shieldSum.PackLabel, shieldSum.RuleCount)
@@ -163,7 +163,7 @@ Flags:
 			}
 		}
 	}
-	fmt.Println("  Cockpit: nektar  ·  Rules: nektar rules  ·  Demo: nektar brain demo -open")
+	fmt.Println("  Cockpit: nektar  ·  Rules: nektar rules  ·  Demo: nektar memory demo -open")
 	return nil
 }
 

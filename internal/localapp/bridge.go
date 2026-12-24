@@ -612,12 +612,13 @@ func (b *bridgeServer) handleStopEngines(w http.ResponseWriter, r *http.Request)
 
 func (b *bridgeServer) handleProxyJudge(w http.ResponseWriter, r *http.Request) {
 	ep := b.resolveEndpoints()
-	b.proxyLoopback(w, r, ep.JudgeURL, ep.JudgeToken, strings.TrimPrefix(r.URL.Path, "/api/judge"), false)
+	rel := strings.TrimPrefix(r.URL.EscapedPath(), "/api/judge")
+	b.proxyLoopback(w, r, ep.JudgeURL, ep.JudgeToken, rel, false)
 }
 
 func (b *bridgeServer) handleProxyMemory(w http.ResponseWriter, r *http.Request) {
 	ep := b.resolveEndpoints()
-	rel := strings.TrimPrefix(r.URL.Path, "/api/memory")
+	rel := strings.TrimPrefix(r.URL.EscapedPath(), "/api/memory")
 	b.proxyLoopback(w, r, ep.MemoryURL, ep.MemoryToken, rel, rel == "/events")
 }
 

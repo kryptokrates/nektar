@@ -127,7 +127,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		} else if probeCompanionHealth(ctx, "http://"+companionAddrForNetwork(netStr)) {
 			brainDetail = "running"
 		} else {
-			vaultSummary = "unknown (Brain stopped)"
+			vaultSummary = "unknown (Memory stopped)"
 		}
 		if aRow, _, okA := fetchCompanionAgentCheck(ctx, netStr); okA {
 			agentPulse = fmt.Sprintf("%v", aRow["detail"])

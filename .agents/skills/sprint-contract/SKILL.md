@@ -24,7 +24,7 @@ your audit skills (`arch-review`, `spec-delta`, `comprehension-debt`, `debt-hunt
    - Read [`docs/specs/00-product-thesis.md`](../../../docs/specs/00-product-thesis.md) §6 (Non-Goals & Frozen Surfaces) + §8 (Canonical Glossary) and the matching Spec Card (`docs/specs/01..07-*.md`).
    - Check blast-radius tier (`T1`–`T4`) and package LOC headroom (`TestArchPackageSizeRatchet`).
 2. **Emit a dense `<300`-word Sprint Contract covering Osmani's 7 Categories** (explicit about *what*, silent on micro-recipe unless constrained by wire parity):
-   - **1. Goal & Thesis Check (1 paragraph):** What user outcome changes, why it serves the **Brain + Rules** wedge, and confirmation it does **not** reintroduce deleted off-thesis packages (`internal/{vault,spendpolicy,capmanifest,automaton}` — enforced by `TestArchNoOffThesisPackagesReintroduced`).
+   - **1. Goal & Thesis Check (1 paragraph):** What user outcome changes, why it serves the **Memory + Rules** wedge, and confirmation it does **not** reintroduce deleted off-thesis packages (`internal/{vault,spendpolicy,capmanifest,automaton}` — enforced by `TestArchNoOffThesisPackagesReintroduced`).
    - **2. Blast-Radius Tier & Autonomy Mode:** `T4 (S1/S2 tight human sign-off)` | `T3 (S2/S3 contract + adversarial proof)` | `T1/T2 (S3/S4 oracle-gated)`.
    - **3. Checkable Acceptance Criteria (`AC1..ACk`):** Concrete, externally observable assertions (numbers, status codes, exact CLI/MCP outputs — zero *"clean/fast/appropriate"* fluff).
    - **4. Hard Invariants Preserved (`I1..In`):** Which existing `docs/specs/*.md` invariants + safe Go zero-value defaults must remain true.

@@ -173,7 +173,7 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	}
 	jResp.Body.Close()
 
-	// 8. Multi-client stdio -> Streamable HTTP `/mcp` bridge ("one brain, many mouths")!
+	// 8. Multi-client stdio -> Streamable HTTP `/mcp` bridge ("one memory, many mouths")!
 	stdinPayload := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test-cli","version":"1.0"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,

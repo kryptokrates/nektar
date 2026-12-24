@@ -74,7 +74,7 @@ func cmdMCP(args []string) error {
 	if dir == "" {
 		dir = defaultDataDirForNetwork(effNet)
 	}
-	// One brain, many mouths: transparently bridge stdio -> live daemon `/mcp` across Mainnet or Testnet!
+	// One memory, many mouths: transparently bridge stdio -> live daemon `/mcp` across Mainnet or Testnet!
 	// When launched without an explicit --network or NEKTAR_NETWORK override, pass expectedNetwork=""
 	// so open IDE sessions seamlessly hot-rebind across `nektar switch-network` instead of throwing
 	// ERR_CROSS_NETWORK_ARTIFACT.

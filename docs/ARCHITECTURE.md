@@ -1,6 +1,6 @@
-# nektar architecture (Rule-Gated Agent Brain, Rules & BSV Exchange — `arXiv:2506.13246v1` + Mangle + LightBSV)
+# nektar architecture (Rule-Gated Agent Memory, Rules & BSV Exchange — `arXiv:2506.13246v1` + Mangle + LightBSV)
 
-> **Product North Star:** See [`specs/00-product-thesis.md`](specs/00-product-thesis.md) for the unified thesis (**Brain & Rules** across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian + poison-proof BSV Brain-Pack & Live Oracle exchange) and plain-English Access Zones (**`Public`** `0`, **`Working Memory`** `25`, **`Locked Vault`** `80`).
+> **Product North Star:** See [`specs/00-product-thesis.md`](specs/00-product-thesis.md) for the unified thesis (**Memory & Rules** across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian + poison-proof BSV Memory-Pack & Live Oracle exchange) and plain-English Access Zones (**`Public`** `0`, **`Working Memory`** `25`, **`Locked Vault`** `80`).
 
 Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nektar` with zero external sidecars) deterministic, proof-carrying Datalog Merkle Automaton achieving **100% non-ZK coverage of [`arXiv:2506.13246v1`](https://arxiv.org/html/2506.13246v1)** (§§1–12, §§14–20, Appendices A–E; intentionally excluding §13 ZK-SNARKs) in full combination with **Google Mangle (`codeberg.org/TauCeti/mangle-go`)** and the pure-Go **LightBSV** stack. Cryptographic selective-disclosure boundaries are documented in [PROOFS.md](PROOFS.md).
 

@@ -112,7 +112,7 @@
 
         <div class="docs-pillars" aria-label="Three core guarantees">
           <a class="docs-pillar" href="#memory">
-            <div class="docs-pillar-kicker">01 · Brain</div>
+            <div class="docs-pillar-kicker">01 · Memory</div>
             <div class="docs-pillar-title">One memory</div>
             <div class="docs-pillar-desc">Every agent reads the same Git-versioned notes with &lt;2 ms live code-drift checks.</div>
           </a>
@@ -155,14 +155,14 @@ nektar demo -open</pre>
           <div class="callout">
             <div class="callout-title">$0 forever · Plain Markdown exit · Offline survival</div>
             <p>
-              Local <strong>Brain</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.proof.html</code>, <code>.receipt.json</code>, and <code>.zip</code> snapshots still verify 100% offline.
+              Local <strong>Memory</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.proof.html</code>, <code>.receipt.json</code>, and <code>.zip</code> snapshots still verify 100% offline.
             </p>
           </div>
 
           <details class="docs-details">
             <summary>How it fits together: two tiny headless daemons (~22 MB RAM)</summary>
             <ul>
-              <li><strong>Brain (<code>nektar-memory</code>, <code>:18422</code>):</strong> Encrypted Git-versioned notes, &lt;5 ms search, &lt;2 ms code-drift checks, <code>[!LOCK]</code> isolation, Secret Doors, Proof Cards, and 6 MCP tools.</li>
+              <li><strong>Memory (<code>nektar-memory</code>, <code>:18422</code>):</strong> Encrypted Git-versioned notes, &lt;5 ms search, &lt;2 ms code-drift checks, <code>[!LOCK]</code> isolation, Secret Doors, Proof Cards, and 6 MCP tools.</li>
               <li><strong>Rules (<code>nektar</code>, <code>:18420</code>):</strong> Deterministic rule engine, pre-tool Safety Shield, protected system rules, scoped Handoff Keys, offline verifier, and 3 MCP tools.</li>
             </ul>
             <p><code>nektar mcp</code> combines both into one <strong>9-tool</strong> MCP server over stdio. Keeping storage and rules in separate processes prevents untrusted chat notes from modifying your safety rules.</p>
@@ -293,7 +293,7 @@ nektar verify verdict.receipt.json</pre>
               <tr><th>Access Zone</th><th><code>zone</code> value</th><th>Who can read it</th><th>What belongs here</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Public</strong></td><td><code>public</code></td><td>Safe to share externally</td><td>Reusable Brain-Packs, Proof Cards, and base Rule bans.</td></tr>
+              <tr><td><strong>Public</strong></td><td><code>public</code></td><td>Safe to share externally</td><td>Reusable Memory-Packs, Proof Cards, and base Rule bans.</td></tr>
               <tr><td><strong>Working Memory</strong></td><td><code>working_memory</code></td><td>Connected local agents</td><td>Everyday project notes, bugfixes, and decisions (default zone).</td></tr>
               <tr><td><strong>Locked Vault</strong></td><td><code>locked_vault</code></td><td>You only</td><td><code>&gt; [!LOCK]</code> secrets — hidden from search, chat bots, MCP agents, and exports.</td></tr>
             </tbody>
@@ -345,10 +345,10 @@ nektar pr verify</pre>
         <section class="docs-sec" id="mcp-tools">
           <h2>MCP tools (unified 9-tool surface)</h2>
           <p>
-            Running <code>nektar mcp</code> combines Brain (<code>:18422</code>) and Rules (<code>:18420</code>) into <strong>9 focused MCP tools</strong> with read-only, write, and destructive safety annotations.
+            Running <code>nektar mcp</code> combines Memory (<code>:18422</code>) and Rules (<code>:18420</code>) into <strong>9 focused MCP tools</strong> with read-only, write, and destructive safety annotations.
           </p>
 
-          <h3 id="mcp-brain">Brain (6 tools · <code>nektar-memory</code>)</h3>
+          <h3 id="mcp-brain">Memory (6 tools · <code>nektar-memory</code>)</h3>
           <table class="docs-table">
             <thead>
               <tr><th>Tool</th><th>Safety</th><th>Purpose &amp; key parameters</th></tr>
@@ -381,7 +381,7 @@ nektar pr verify</pre>
             </thead>
             <tbody>
               <tr><td><code>nektar://welcome</code></td><td>Starter quickstart notes and active Access Zone names.</td></tr>
-              <tr><td><code>nektar://spaces</code></td><td>Compact overview of Brain Memory Spaces and branch heads.</td></tr>
+              <tr><td><code>nektar://spaces</code></td><td>Compact overview of Memory Spaces and branch heads.</td></tr>
               <tr><td><code>nektar://hygiene</code></td><td>Workspace drift, stale notes, contradictions, and Locked Vault isolation summary.</td></tr>
               <tr><td><code>nektar://rules</code></td><td>Local Law Books, fact/rule counts, protected-rule status, and active policy root.</td></tr>
             </tbody>
@@ -504,7 +504,7 @@ nektar doctor --mainnet --hub</pre>
               <tr><th>Term</th><th>Meaning</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Brain notes and its Rules.</td></tr>
+              <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Memory notes and its Rules.</td></tr>
               <tr><td><strong>Access Zones</strong></td><td>Three privacy levels: <code>Public</code> (safe to share &amp; base safety bans), <code>Working Memory</code> (local agents), and <code>Locked Vault</code> (<code>[!LOCK]</code> secrets).</td></tr>
               <tr><td><strong>Law Book</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
               <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
@@ -630,7 +630,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'verify',
             title: 'Verify Receipt or Proof',
             badge: ['ro', 'Read-only'],
-            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> tokens (both Brain &amp; Law Books), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
+            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> tokens (both Memory &amp; Law Books), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
             params: 'action (token|pr_proof|bundle|lawbook|instance_dag), token, tokens[], markdown, bundle, zipBase64, queryAtom'
           }
         ];
@@ -739,7 +739,7 @@ nektar doctor --mainnet --hub</pre>
 
         const REST_ROWS = [
           ['GET /, /v1/health, /readyz, /v1/status', 'Headless status and readiness probes on :18420 and :18422.'],
-          ['POST /mcp', 'Streamable HTTP MCP endpoint (:18420 Rules, :18422 Brain; unified via nektar mcp).'],
+          ['POST /mcp', 'Streamable HTTP MCP endpoint (:18420 Rules, :18422 Memory; unified via nektar mcp).'],
           ['GET /v1/spaces, /v1/hygiene/summary, POST /v1/remember, /v1/recall', 'Memory Spaces, drift hygiene, search, and notes (:18422).'],
           ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Proof Cards and automatic work-proof promotion (:18422).'],
           ['GET|POST /v1/lawbook/{space}/*, POST /v1/adjudicate', 'Law Book state, facts/rules, scoped snapshot exports, and deterministic verdicts (:18420).'],

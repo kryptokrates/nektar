@@ -114,9 +114,9 @@ func FormatStoreCreatorStatus(v StoreCreatorSummary) string {
 	}
 	fmt.Fprintf(&b, "● nektar store — Creator & Live Oracle Expansion (%s)\n\n", state)
 
-	// C1: Can other AIs pay per check without me giving away my private Brain or rulebook?
+	// C1: Can other AIs pay per check without me giving away my private Memory or rulebook?
 	b.WriteString("  IP & Privacy Boundary (C1)\n")
-	b.WriteString("    Private Brain : Working Memory & Locked Vault stay 100% on this machine\n")
+	b.WriteString("    Private Memory : Working Memory & Locked Vault stay 100% on this machine\n")
 	b.WriteString("    Oracle Output : Selective-disclosure nektarr1.* proof capped at Public (zero .zip dumps)\n\n")
 
 	// C2: Which missing facts or rules are buyers asking my Oracle for (`UNPROVABLE` demand)?

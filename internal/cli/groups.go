@@ -46,7 +46,7 @@ func addCoreCommands(root *cobra.Command, h Handlers) {
 		{"down", "Stop running background engines (--uninstall-service)", h.Down},
 		{"status", "Show engine health (--line, -i, --json, --verbose)", h.Status},
 		{"ask", "Search verified agent fixes & notes (~10 ms)", h.Ask},
-		{"remember", "Save a private note into encrypted local Brain", h.Remember},
+		{"remember", "Save a private note into encrypted local Memory", h.Remember},
 		{"verify", "Verify .proof.html, .receipt.json, signed .zip, or nektarr1.* token offline", h.Verify},
 	}
 	for _, it := range items {
@@ -69,18 +69,19 @@ func addWorkspaceGroups(root *cobra.Command, h Handlers) {
 
 func buildBrainGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
-		Use:     "brain",
-		Short:   "Brain notes, Spaces, undo, handoff, ingest & materialize",
+		Use:     "memory",
+		Aliases: []string{"brain"},
+		Short:   "Memory notes, Spaces, undo, handoff, ingest & materialize",
 		GroupID: groupWorkspace,
 	}
 	grp.AddCommand(
 		legacyLeaf("ask", "Search verified agent fixes & notes (~10 ms)", h.Ask),
-		legacyLeaf("remember", "Save a private note into encrypted local Brain", h.Remember),
+		legacyLeaf("remember", "Save a private note into encrypted local Memory", h.Remember),
 		legacyLeaf("undo", "Cancel a recent auto-saved memory inside the 5-minute window", h.Undo),
 		legacyLeaf("ingest", "Shatter local .md, .txt, or folder files into encrypted fragments", h.Ingest),
 		legacyLeaf("materialize", "Reconstruct read-only .md, .txt, or Obsidian views from fragments", h.Materialize),
 		legacyLeaf("handoff", "Generate a compact, secret-safe context packet to switch agents", h.Handoff),
-		legacyLeaf("demo", "Run the 60-second live Brain + Rules demo (-open)", h.Demo),
+		legacyLeaf("demo", "Run the 60-second live Memory + Rules demo (-open)", h.Demo),
 	)
 	return grp
 }
@@ -241,7 +242,7 @@ func buildAgentsGroup(h Handlers) *cobra.Command {
 		},
 	}
 	grp.AddCommand(
-		legacyLeaf("list", "List detected AI agents, Brain hooks, and Rules protection status", h.AgentsList),
+		legacyLeaf("list", "List detected AI agents, Memory hooks, and Rules protection status", h.AgentsList),
 		legacyLeaf("setup", "Connect & protect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw", h.Setup),
 		legacyLeaf("doctor", "Verify live agent hooks and health checks", h.Doctor),
 	)
@@ -307,7 +308,7 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 		fn         CommandFunc
 	}{
 		{"protect", "Arm deterministic Rules", h.Protect},
-		{"demo", "Run the 60-second live Brain + Rules demo", h.Demo},
+		{"demo", "Run the 60-second live Memory + Rules demo", h.Demo},
 		{"pr", "Attach or verify a GitHub PR Agent Work Proof", h.PR},
 		{"proof", "Open latest .proof.html Proof Card", h.Proof},
 		{"handoff", "Generate a secret-safe agent handoff packet", h.Handoff},

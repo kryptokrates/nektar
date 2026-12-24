@@ -17,7 +17,7 @@ updated: 2026-12-22
 
 ## Goal (Plain-English Why)
 
-Let an agent owner or team hand off or audit **one exact slice of an Agent Brain** — bounded by **Space**, **Access Zone (`Public` vs `Working Memory`, never `Locked Vault`)**, **Domain**, and **Time Window (`MinEpoch..MaxEpoch`)** — using pure cryptography so the teammate or contractor never touches the master key and cannot read past or future epochs.
+Let an agent owner or team hand off or audit **one exact slice of Agent Memory** — bounded by **Space**, **Access Zone (`Public` vs `Working Memory`, never `Locked Vault`)**, **Domain**, and **Time Window (`MinEpoch..MaxEpoch`)** — using pure cryptography so the teammate or contractor never touches the master key and cannot read past or future epochs.
 
 ## Hard Invariants (Must Never Break)
 

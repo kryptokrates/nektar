@@ -109,7 +109,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		}
 		selfExe, _ := os.Executable()
 		if comp := ensureMemoryCompanionDaemon(ctx, selfExe, info, bgOpts, false); comp != nil && comp.Running {
-			return "Brain & Rules engines running", nil
+			return "Memory & Rules engines running", nil
 		}
 		return "Rules engine running", nil
 	}
@@ -124,7 +124,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		if _, err := runSelfCLICaptured(ctx, stopArgs...); err != nil {
 			return "", err
 		}
-		return "Stopped Brain & Rules background engines", nil
+		return "Stopped Memory & Rules background engines", nil
 	}
 	cfg.ConnectAgent = func(ctx context.Context, agentID string) (string, error) {
 		setupArgs := []string{"setup", "--json"}

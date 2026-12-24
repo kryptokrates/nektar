@@ -9,11 +9,11 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally, starts **free with zero wallet setup**, and typing **`nektar`** in any terminal launches the live interactive workspace) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **Launch the live terminal workspace (`nektar`)** — Open the interactive dashboard (`Pulse · Brain · Rules · Receipts · History · Agents · Settings`) right in your shell, just like `claude`.
+>    1. **Launch the live terminal workspace (`nektar`)** — Open the interactive dashboard (`Pulse · Memory · Rules · Receipts · History · Agents · Settings`) right in your shell, just like `claude`.
 >    2. **One-command auto-setup & Rules (`nektar setup`)** — Connect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw to one shared **Working Memory** AND arm baseline prompt-injection / safety rules.
->    3. **Run the 60-second Brain + Rules demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
+>    3. **Run the 60-second Memory + Rules demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
 >    4. **Arm Rules packs (`nektar protect` / `nektar rules`)** — Protect `soul.md` / `MEMORY.md` from prompt injection (`--web-shield`, `--autopilot`), block `rm -rf`, force-push, and `.env`/`~/.ssh` leaks, and inspect rules in plain English.
->    5. **Share, adopt, or verify a secret-safe Proof Card or Brain-Pack (`nektar share -open` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card, `.receipt.json`, or `.zip` Brain-Pack offline.
+>    5. **Share, adopt, or verify a secret-safe Proof Card or Memory-Pack (`nektar share -open` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card, `.receipt.json`, or `.zip` Memory-Pack offline.
 >    6. **Hand off scoped memory, check health, or host a Hub (`nektar clearance` / `nektar doctor`)** — Issue an expiring Handoff Key for a teammate (never the **Locked Vault**), run diagnostics, commit custom Rules, or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
@@ -22,15 +22,15 @@
 
 > **In one sentence:** One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.
 >
-> **Overview:** Nektar is **Brain & Rules** underneath all your AI agents (`Claude Code`, `Cursor`, `Codex`, `Gemini`, zero-plugin `Obsidian`, and 24/7 assistants like `Hermes` and `OpenClaw`), wired in locally via **MCP and pre-tool-call hooks** (your prompts and model API calls stay direct with your provider) and shipped as pure-Go native binaries installed together by one command:
-> 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first **Brain** (`:18422`) with `<2 ms` drift checks, **Locked Vault** `[!LOCK]` isolation, and lossless reconstruction to `.md`, `.txt`, `llms.txt`, or Obsidian.
+> **Overview:** Nektar is **Memory & Rules** underneath all your AI agents (`Claude Code`, `Cursor`, `Codex`, `Gemini`, zero-plugin `Obsidian`, and 24/7 assistants like `Hermes` and `OpenClaw`), wired in locally via **MCP and pre-tool-call hooks** (your prompts and model API calls stay direct with your provider) and shipped as pure-Go native binaries installed together by one command:
+> 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first **Memory** (`:18422`) with `<2 ms` drift checks, **Locked Vault** `[!LOCK]` isolation, and lossless reconstruction to `.md`, `.txt`, `llms.txt`, or Obsidian.
 > 2. **`nektar`** — Deterministic **Rules & Proof Engine** (`:18420`, internal package `internal/judge`), tool gate, scoped Handoff Keys, offline `.zip` / receipt verifier, Hub server, and single-door CLI (`nektar` launches the interactive workspace automatically).
-> 3. **`nektar-tui`** — Interactive terminal workspace (`Pulse · Brain · Rules · Receipts · History · Agents · Settings`), auto-installed alongside `nektar` (and self-installed on first run if missing) so typing `nektar` just works like `claude`.
+> 3. **`nektar-tui`** — Interactive terminal workspace (`Pulse · Memory · Rules · Receipts · History · Agents · Settings`), auto-installed alongside `nektar` (and self-installed on first run if missing) so typing `nektar` just works like `claude`.
 >
 > **Two Orthogonal Axes Everywhere:**
-> - **`space` (Where):** Project namespace holding both your Brain notes and its Law Book (e.g., `space="finance"`, `space="personal"`).
+> - **`space` (Where):** Project namespace holding both your Memory notes and its Law Book (e.g., `space="finance"`, `space="personal"`).
 > - **`zone` (Who can read — Three Plain-English Access Zones):**
->   - **`Public` (`public`)** — Safe to share externally in Brain-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans).
+>   - **`Public` (`public`)** — Safe to share externally in Memory-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans).
 >   - **`Working Memory` (`working_memory`)** — Everyday private notes readable by your connected local agents (`Claude Code`/`Cursor`/`Codex`/`Gemini` daytime + `Hermes`/`OpenClaw` 24/7) on your machine.
 >   - **`Locked Vault` (`locked_vault`)** — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser bots, and redacted on export.
 >
@@ -80,7 +80,7 @@ nektar
 # 2. One-command auto setup (also run automatically by the installer): wires all detected agents & arms baseline Rules
 nektar setup
 
-# 2. Experience the 60-second Brain + Shield demo (memory reuse + DENIED force-push receipt + .proof.html Proof Card)
+# 2. Experience the 60-second Memory + Shield demo (memory reuse + DENIED force-push receipt + .proof.html Proof Card)
 nektar demo -open
 
 # 3. Inspect active safety rules in plain English, test a blocked command, or arm specialized packs
@@ -200,21 +200,21 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 - `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--offline` / `--network memory` (100% offline). Live BRC-105 oracle & anti-poisoning pool CLI: `nektar store config|list|submit|endorse|evaluate`.
 - `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Both `nektar` and `nektar-memory` are headless JSON & MCP daemons (`GET /` returns a `"mode": "headless"` JSON descriptor).
 
-### Unified Brain-First 9-Tool MCP Surface (`nektar mcp` multiplexes `:18422` Brain + `:18420` Rules)
+### Unified Memory-First 9-Tool MCP Surface (`nektar mcp` multiplexes `:18422` Memory + `:18420` Rules)
 All 9 tools carry MCP 2025-06-18 `title` and honest safety `annotations`, strict JSON Schema `enum` arrays, and unified `space` + `zone` (`public` | `working_memory` | `locked_vault`) parameters.
 
-#### Brain (`nektar-memory`, `:18422/mcp` — 6 tools)
+#### Memory (`nektar-memory`, `:18422/mcp` — 6 tools)
 1. `remember` (*Save Memory Note*, Write) — Save or supersede Markdown notes, fixes, and decisions into Git-versioned Spaces using `space` and `zone: "public" | "working_memory" | "locked_vault"` (auto-encrypts `> [!LOCK]`).
 2. `recall` (*Search Memory Notes*, Read-only) — Fast local FTS5 + `<2 ms` code-drift search respecting Locked Vault isolation (`includeGraph`, `includeSessions`).
 3. `groundedAnswer` (*Verify Grounded Answer*, Read-only) — Verify exact verbatim `claims[]` against cited notes (`citations: [{space, seq, quote?}]`), returning a `nektarr1.*` receipt and honest TruthNote.
 4. `spaces` (*Manage Memory Spaces*, Write) — Manage Git-versioned Spaces, files, branches, unified diffs, 3-way merges, signed tags, `[[wikilinks]]` graphs, sessions, `ingest`, and `materialize`.
 5. `hygiene` (*Memory Health & Hygiene*, Destructive) — Workspace health `summary`, `verify_workspace` drift check, `undo`/`list_undo`, `confirm`/`refute`, `forget`, zero-LLM `consolidate`, secret-free `doors` (`bsecret://` Secret Door handles), docked `clients`, `audit`, and paired `sync`.
-6. `handoff` (*PR Proofs & Session Handoff*, Open-world) — Create `pr_proof` blocks, `boot_packet`/`paste_packet`, `handoff_review`, secret-safe `share`/`adopt` Proof Cards & Brain-Packs, `promote_to_judge` (targeting `targetSpace`, default `space`), scoped Handoff Keys, and `.zip` exports (verify PR proofs with `verify`). *(Specialist `ilang` is opt-in via `NEKTAR_MCP_ENABLE_ILANG=1`.)*
+6. `handoff` (*PR Proofs & Session Handoff*, Open-world) — Create `pr_proof` blocks, `boot_packet`/`paste_packet`, `handoff_review`, secret-safe `share`/`adopt` Proof Cards & Memory-Packs, `promote_to_judge` (targeting `targetSpace`, default `space`), scoped Handoff Keys, and `.zip` exports (verify PR proofs with `verify`). *(Specialist `ilang` is opt-in via `NEKTAR_MCP_ENABLE_ILANG=1`.)*
 
 #### Rules (`nektar`, `:18420/mcp` — 3 tools default `"judge"` profile)
 7. `rules` (*Law Books*, Write · Read-only in `strict-readonly`) — List and inspect Law Books by `space` (`list`, `schema`, `state`, `transitions`), author facts and Mangle rules (`add_facts`, `add_rules` with `entries[]` across `zone="public"` or `"working_memory"`), or export scoped `.zip` snapshots (`export_zip`).
 8. `adjudicate` (*Check Rule Verdict*, Read-only) — Deterministically evaluate 1..32 `queries[]` for a `space` (`PROVEN`, `DENIED`, `UNPROVABLE`) with temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, `maxZone` caps, plain-English `zone`, and an offline-verifiable `nektarr1.*` receipt.
-9. `verify` (*Verify Receipt or Proof*, Read-only) — Offline verification of single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Brain Spaces and Law Books), PR proof `markdown`, `.receipt.json` bundles, or signed `.zip` archives.
+9. `verify` (*Verify Receipt or Proof*, Read-only) — Offline verification of single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Law Books), PR proof `markdown`, `.receipt.json` bundles, or signed `.zip` archives.
 
 #### Compact MCP Resources (`<4 KB`), Dynamic Templates & 7 Workflow Prompts
 - **4 static resources:** `nektar://welcome`, `nektar://spaces`, `nektar://hygiene`, `nektar://rules`
@@ -253,7 +253,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools on `:184
 
 ### Repository Map (Zero-CGO Pure Go)
 - **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Raw private-key construction is confined to `wallet` and low-level signing helpers allowlisted in `nektar-core/arch_test.go`.
-- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted **Brain** daemon, CLI (`ingest`, `materialize`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), and offline MIT iLang v5.0 (Hermes plugin lives in `github.com/kryptokrates/nektar-hermes`).
+- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted **Memory** daemon, CLI (`ingest`, `materialize`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), and offline MIT iLang v5.0 (Hermes plugin lives in `github.com/kryptokrates/nektar-hermes`).
 - **`github.com/kryptokrates/nektar`:** Headless **Rules & Proof Engine** (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`), and OpenTofu Hub IaC (`deploy/iac/`).
 - **`github.com/kryptokrates/nektar-tui`:** Standalone pure-Go interactive terminal workspace (`Bubble Tea v2` + `Lipgloss v2`) bundled by the installer and auto-launched by `nektar` (talks strictly over authenticated loopback HTTP/SSE to `:18420` & `:18422`).
 

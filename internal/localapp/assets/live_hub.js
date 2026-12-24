@@ -149,7 +149,7 @@ function buildUnifiedEvents() {
       label: fragRef,
       badge,
       cls,
-      tab: "brain",
+      tab: "memory",
       seq: a.seq || 0,
       source: "memory",
     });
@@ -170,7 +170,7 @@ function buildUnifiedEvents() {
       label: ev.label || ev.topic || ev.source,
       badge,
       cls,
-      tab: ev.source === "memory" ? "brain" : "law",
+      tab: ev.source === "memory" ? "memory" : "law",
       source: ev.source,
     });
   }
@@ -282,7 +282,7 @@ export function renderLiveView() {
   };
 
   const onlineLabel = state.judge.online && state.memory.online
-    ? "Protected · Brain & Active Law"
+    ? "Protected · Memory & Active Law"
     : state.host.booting ? "Starting engines…" : "Stopped";
 
   root.innerHTML = `
@@ -422,15 +422,15 @@ export function renderLiveView() {
     </div>`;
 
   root.querySelector("#hub-center-core").onclick = () => switchTab("law");
-  root.querySelector("#hub-node-public").onclick = () => switchTab("brain", { zone: "Public" });
-  root.querySelector("#hub-node-working").onclick = () => switchTab("brain", { zone: "Working Memory" });
-  root.querySelector("#hub-node-vault").onclick = () => switchTab("brain", { zone: "Locked Vault" });
+  root.querySelector("#hub-node-public").onclick = () => switchTab("memory", { zone: "Public" });
+  root.querySelector("#hub-node-working").onclick = () => switchTab("memory", { zone: "Working Memory" });
+  root.querySelector("#hub-node-vault").onclick = () => switchTab("memory", { zone: "Locked Vault" });
   const emptyConn = root.querySelector("#hub-connect-empty");
   if (emptyConn) emptyConn.onclick = () => openOverflowView("agents");
   const moreAgents = root.querySelector("#hub-more-agents");
   if (moreAgents) moreAgents.onclick = () => openOverflowView("agents");
   root.querySelectorAll("[data-hub-agent]").forEach((g) => {
-    g.onclick = () => switchTab("brain", { viewer: "agent", clientId: g.dataset.hubAgent });
+    g.onclick = () => switchTab("memory", { viewer: "agent", clientId: g.dataset.hubAgent });
   });
   root.querySelector("#live-new-frag").onclick = () => openNewFragmentModal({ space: sp });
   root.querySelector("#live-all-proofs").onclick = () => switchTab("proofs");
@@ -537,7 +537,7 @@ function renderNeedsYouAndDefenseDigest(container) {
   if (Number(state.hygiene.driftedNotes || 0) > 0 && !dismissed.drift) {
     rows.push(`<div class="alert-row">
       <span><strong>&lt;2 ms CodePin Drift:</strong> ${state.hygiene.driftedNotes} fragment(s) cite code files edited since commit</span>
-      <button class="ghost-btn sm" data-go-brain="1" type="button">Review in Brain →</button>
+      <button class="ghost-btn sm" data-go-memory="1" type="button">Review in Memory →</button>
     </div>`);
   }
 
@@ -623,8 +623,8 @@ function renderNeedsYouAndDefenseDigest(container) {
   });
   const gl = container.querySelector("[data-go-law]");
   if (gl) gl.onclick = () => switchTab("law");
-  const gb = container.querySelector("[data-go-brain]");
-  if (gb) gb.onclick = () => switchTab("brain");
+  const gb = container.querySelector("[data-go-memory]");
+  if (gb) gb.onclick = () => switchTab("memory");
   const gw = container.querySelector("[data-go-wallet]");
   if (gw) gw.onclick = () => openOverflowView("oracles", { subtab: "wallet" });
   container.querySelectorAll("[data-ro-sid]").forEach((b) => {
@@ -730,8 +730,8 @@ function renderLivePulse(el, filterBarEl, cntEl) {
     row.onclick = () => {
       if (item.tab === "law") switchTab("law");
       else if (["Public", "Working Memory", "Locked Vault"].includes(item.zone)) {
-        switchTab("brain", item.seq ? { selectSeq: item.seq, zone: item.zone } : { zone: item.zone });
-      } else switchTab("brain", item.seq ? { selectSeq: item.seq } : {});
+        switchTab("memory", item.seq ? { selectSeq: item.seq, zone: item.zone } : { zone: item.zone });
+      } else switchTab("memory", item.seq ? { selectSeq: item.seq } : {});
     };
   });
 }

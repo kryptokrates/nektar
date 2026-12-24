@@ -46,7 +46,7 @@ var poolPromotionRules = []string{
 	`allow_ingest_md(Agent, F) :- req_pool_eval(Agent, F), md_submitted(F), md_author(F, W), wallet_registered(W), md_clean_scan(F, "pass"), pool_sats_ok(F), pool_payers_ok(F), !forbid_ingest_md(F).`,
 }
 
-// SubmitPoolNoteInput submits a candidate Markdown / Brain-Pack note into the anti-poisoning quarantine pool.
+// SubmitPoolNoteInput submits a candidate Markdown / Memory-Pack note into the anti-poisoning quarantine pool.
 type SubmitPoolNoteInput struct {
 	ID           string `json:"id"`
 	Title        string `json:"title,omitempty"`
@@ -101,7 +101,7 @@ func extractInputParentTxIDs(tx *transaction.Transaction) []string {
 	return out
 }
 
-// CommunityPoolSubmission tracks a quarantined community Brain-Pack note and its settled multi-payer BSV endorsements.
+// CommunityPoolSubmission tracks a quarantined community Memory-Pack note and its settled multi-payer BSV endorsements.
 type CommunityPoolSubmission struct {
 	ID                string   `json:"id"`
 	Title             string   `json:"title,omitempty"`

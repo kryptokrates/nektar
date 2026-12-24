@@ -123,7 +123,7 @@ func TestCmdStatusInteractiveAndLineFlags(t *testing.T) {
 			t.Fatalf("cmdStatus --line failed: %v", err)
 		}
 	})
-	if !strings.Contains(out, "nektar") || !strings.Contains(out, "Brain") || !strings.Contains(out, "Rules") {
+	if !strings.Contains(out, "nektar") || !strings.Contains(out, "Memory") || !strings.Contains(out, "Rules") {
 		t.Fatalf("expected compact 1-line status output, got: %q", out)
 	}
 	if strings.Count(strings.TrimSpace(out), "\n") != 0 {

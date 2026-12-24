@@ -172,6 +172,9 @@ Two orthogonal axes govern everything in Nektar: **Space** (*where* — project 
 | Term | Plain English |
 |---|---|
 | **Memory** | The one encrypted local memory all your agents share (`nektar-memory`, `:18422`). |
+| **Fragment (`space#seq`)** | The single immutable, hash-addressed unit of truth (identified by `space#seq` and content digest `HDP`, linked via append-only `Refines`/`Supersedes`/`Contradicts`/`DerivedFrom` DAG edges). Files are strictly optional read-only projections. |
+| **HDP** | The cryptographic fragment digest committing payload + signed provenance (recomputed offline to detect any tampering). |
+| **Read-Only Projection** | A one-way `materialize` export (`.md`, Obsidian folder with `readOnlyChmod`, `.proof.html`, `.zip`) written to a separate directory — never authoritative over fragments. |
 | **Rules** | Deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
 | **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Memory notes and its Law Book *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
 | **Domain** | A topic inside a Space (e.g. `"billing"`). |

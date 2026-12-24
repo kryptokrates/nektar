@@ -713,18 +713,7 @@ func loadLocalDisciplineConfig(home string) localDisciplineConfig {
 }
 
 func saveLocalDisciplineConfig(home string, cfg localDisciplineConfig) error {
-	p := localDisciplineConfigPath(home)
-	if p == "" {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Clean(p), append(raw, '\n'), 0o600) //nolint:gosec // standard ~/.nektar/discipline.json path
+	return cli.SaveAtomicJSON(localDisciplineConfigPath(home), "discipline-*.tmp", cfg)
 }
 
 func appendPrevHermesShard(shards []string, hermesCredPath string) []string {

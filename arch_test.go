@@ -47,6 +47,54 @@ var packageLayer = map[string]int{
 	"e2e": 6,
 }
 
+// TestArchNoNewPolicyOrMemorySidecarJSON prevents silent introduction of unhashed JSON sidecars
+// outside the explicit OS/IPC/runtime allowlist.
+func TestArchNoNewPolicyOrMemorySidecarJSON(t *testing.T) {
+	allowed := map[string]bool{
+		"glass-wall.json": true, "glass-wall-learned.json": true, "discipline.json": true,
+		"gate-triggers.json": true, "daemon.json": true, "active-daemon.json": true,
+		"wallet-mode.json": true, "spend-guard.json": true, "active-profile.json": true,
+		"api-tokens.json": true, "handle-recovery.json": true, "identity.json": true,
+		"manifest.json": true, "proof.json": true, "nektar-overlay-schema.json": true,
+		"backups-bstore-index.json": true, "payee-settled.json": true, "gasp-cursors.json": true,
+	}
+	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+		ast.Inspect(f, func(n ast.Node) bool {
+			bl, ok := n.(*ast.BasicLit)
+			if !ok || bl.Kind != token.STRING {
+				return true
+			}
+			s := strings.Trim(bl.Value, `"`)
+			if strings.HasPrefix(s, "/.nektar/") && strings.HasSuffix(s, ".json") {
+				base := filepath.Base(s)
+				if !allowed[base] {
+					t.Errorf("%s: new ~/.nektar JSON sidecar %q — persist policy/memory as signed fragments instead", relPath, s)
+				}
+			}
+			return true
+		})
+	})
+}
+
+// TestArchNoSyntheticMDPaths forbids fake filename synthesis in production fragment write paths.
+func TestArchNoSyntheticMDPaths(t *testing.T) {
+	forbidden := []string{"facts/%04d.md", "note-%d.md", "memory/notes/inline-", "rules/ilang_", "vault/secret-"}
+	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+		ast.Inspect(f, func(n ast.Node) bool {
+			bl, ok := n.(*ast.BasicLit)
+			if !ok || bl.Kind != token.STRING {
+				return true
+			}
+			for _, bad := range forbidden {
+				if strings.Contains(bl.Value, bad) {
+					t.Errorf("%s: forbidden synthetic .md path literal %q — address Memory Fragments by (space, seq, hdp)", relPath, bad)
+				}
+			}
+			return true
+		})
+	})
+}
+
 func walkProdGoFiles(t *testing.T, roots []string, fn func(relPath string, f *ast.File)) {
 	t.Helper()
 	fset := token.NewFileSet()

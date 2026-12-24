@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -17,8 +18,8 @@ import (
 )
 
 const (
-	kvRuleDraftsV1 = "lawbook:rule_drafts:v1"
-	maxRuleDrafts  = 50
+	kindRuleDraft = "rule-draft"
+	maxRuleDrafts = 50
 )
 
 var (
@@ -117,19 +118,46 @@ func (s *Service) loadRuleDrafts() []RuleDraft {
 	if s == nil || s.db == nil {
 		return nil
 	}
-	var drafts []RuleDraft
-	_, _ = s.db.GetJSON(kvRuleDraftsV1, &drafts)
-	return drafts
+	frags, err := s.db.ListFragments(PoliciesShard)
+	if err != nil {
+		return nil
+	}
+	byID := make(map[string]RuleDraft)
+	var order []string
+	for _, f := range frags {
+		if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
+			continue
+		}
+		var env struct {
+			Kind  string    `json:"kind"`
+			Draft RuleDraft `json:"draft"`
+		}
+		if json.Unmarshal(f.Data, &env) != nil || env.Kind != kindRuleDraft || env.Draft.ID == "" {
+			continue
+		}
+		if _, seen := byID[env.Draft.ID]; !seen {
+			order = append(order, env.Draft.ID)
+		}
+		byID[env.Draft.ID] = env.Draft
+	}
+	out := make([]RuleDraft, 0, len(order))
+	for _, id := range slices.Backward(order) {
+		out = append(out, byID[id])
+		if len(out) >= maxRuleDrafts {
+			break
+		}
+	}
+	return out
 }
 
-func (s *Service) saveRuleDrafts(drafts []RuleDraft) error {
-	if s == nil || s.db == nil {
-		return errors.New("judge: store unavailable")
+func (s *Service) saveRuleDraftEvent(ctx context.Context, draft RuleDraft) error {
+	if s == nil {
+		return errors.New("judge: service unavailable")
 	}
-	if len(drafts) > maxRuleDrafts {
-		drafts = drafts[:maxRuleDrafts]
-	}
-	return s.db.SetJSON(kvRuleDraftsV1, drafts)
+	_, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, kindRuleDraft, map[string]any{
+		"kind": kindRuleDraft, "draft": draft,
+	}, false)
+	return err
 }
 
 func newRuleDraftID() string {
@@ -141,7 +169,7 @@ func newRuleDraftID() string {
 // CreateRuleDraft validates an agent- or human-drafted iLang rule deterministically,
 // strips any forged owner tags, generates a plain-English back-translation, and queues it
 // as "pending" without ever arming it automatically.
-func (s *Service) CreateRuleDraft(_ context.Context, in CreateRuleDraftInput) (*RuleDraft, error) {
+func (s *Service) CreateRuleDraft(ctx context.Context, in CreateRuleDraftInput) (*RuleDraft, error) {
 	src := strings.TrimSpace(in.ILangSource)
 	if src == "" {
 		return nil, errors.New("ilangSource is required")
@@ -182,8 +210,7 @@ func (s *Service) CreateRuleDraft(_ context.Context, in CreateRuleDraftInput) (*
 		ExplainedRules:      explained,
 		CreatedAt:           time.Now().Unix(),
 	}
-	drafts := append([]RuleDraft{draft}, s.loadRuleDrafts()...)
-	if err := s.saveRuleDrafts(drafts); err != nil {
+	if err := s.saveRuleDraftEvent(ctx, draft); err != nil {
 		return nil, err
 	}
 	return &draft, nil
@@ -260,7 +287,6 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 			Shard:  targetShard,
 			Tier:   0,
 			Domain: "general",
-			Path:   fmt.Sprintf("rules/ilang_%d.mg", time.Now().Unix()),
 			Rules:  lawRules,
 		})
 		if rErr != nil {
@@ -298,7 +324,7 @@ func (s *Service) DecideRuleDraft(ctx context.Context, id string, approve bool) 
 	if !approve {
 		drafts[idx].Status = "dismissed"
 		drafts[idx].DecidedAt = now
-		if err := s.saveRuleDrafts(drafts); err != nil {
+		if err := s.saveRuleDraftEvent(ctx, drafts[idx]); err != nil {
 			return nil, err
 		}
 		cp := drafts[idx]
@@ -314,7 +340,7 @@ func (s *Service) DecideRuleDraft(ctx context.Context, id string, approve bool) 
 	}
 	drafts[idx].Status = "approved"
 	drafts[idx].DecidedAt = now
-	if err := s.saveRuleDrafts(drafts); err != nil {
+	if err := s.saveRuleDraftEvent(ctx, drafts[idx]); err != nil {
 		return nil, err
 	}
 	cp := drafts[idx]

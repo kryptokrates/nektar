@@ -234,8 +234,8 @@ nektar share -out fix.proof.html</pre>
           </p>
           <div class="docs-code">
             <pre class="mono">nektar ingest ~/Obsidian/MyVault
-nektar materialize ~/Obsidian/MyVault -format obsidian</pre>
-            <button type="button" class="copy-mini" data-copy="nektar ingest ~/Obsidian/MyVault&#10;nektar materialize ~/Obsidian/MyVault -format obsidian">Copy</button>
+nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only</pre>
+            <button type="button" class="copy-mini" data-copy="nektar ingest ~/Obsidian/MyVault&#10;nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only">Copy</button>
           </div>
           <p>
             Supports <code>-format auto|md|obsidian|txt|llms-txt</code>. Obsidian exports preserve <code>[[wikilinks]]</code>, <code>#tags</code>, redacted <code>&gt; [!LOCKED]</code> placeholder stubs, and a read-only <code>_nektar/ACTIVE_RULES.md</code> summary. Pass <code>-unseal</code> only when you intentionally want <code>&gt; [!LOCK]</code> blocks written in plaintext locally.
@@ -387,7 +387,7 @@ nektar pr verify</pre>
             </tbody>
           </table>
           <p>
-            <strong>Dynamic URI templates:</strong> <code>nektar://memory/{space}/tree</code> · <code>nektar://memory/{space}/log</code> · <code>nektar://lawbook/{space}/schema</code> · <code>nektar://receipt/{token}</code>.
+            <strong>Dynamic URI templates:</strong> <code>nektar://memory/{space}/fragments</code> · <code>nektar://memory/{space}/log</code> · <code>nektar://lawbook/{space}/schema</code> · <code>nektar://receipt/{token}</code>.
           </p>
           <p>
             <strong>7 workflow prompts:</strong> <code>remember_fix</code> · <code>check_drift</code> · <code>prepare_pr_proof</code> · <code>handoff_session</code> · <code>author_lawbook</code> · <code>adjudicate_action</code> · <code>verify_receipt</code>.
@@ -679,7 +679,7 @@ nektar doctor --mainnet --hub</pre>
             roleText: 'Folders & Obsidian',
             keywords: 'ingest materialize obsidian vault wikilinks markdown txt llms-txt unseal',
             desc: 'Import any folder or Obsidian vault into encrypted fragments and rebuild read-only .md, Obsidian, .txt, or llms.txt views with zero plugins.',
-            example: 'nektar ingest ~/Obsidian/MyVault\nnektar materialize ~/Obsidian/MyVault -format obsidian'
+            example: 'nektar ingest ~/Obsidian/MyVault\nnektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only'
           },
           {
             id: 'assert',

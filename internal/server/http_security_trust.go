@@ -9,17 +9,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
-const (
-	kvKeyLifecycle  = "security_key_lifecycle_v1"
-	maxAuditEntries = 60
-)
+const maxAuditEntries = 60
 
 // AccessAuditEntry records a recall, grounded-answer, or verification clearance & SPV decision.
 type AccessAuditEntry struct {
@@ -36,28 +32,9 @@ type AccessAuditEntry struct {
 	Detail            string `json:"detail,omitempty"`
 }
 
-// KeyLifecycleEvent records a signing/confidentiality epoch creation, rotation, or revocation.
-type KeyLifecycleEvent struct {
-	ID               string `json:"id"`
-	Epoch            uint64 `json:"epoch"`
-	Action           string `json:"action"`
-	At               int64  `json:"at"`
-	PubKeyPrefix     string `json:"pubKeyPrefix"`
-	Reason           string `json:"reason"`
-	ValidBeforeEpoch uint64 `json:"validBeforeEpoch,omitempty"`
-}
-
-// KeyLifecycleState summarizes the active author signing & CLKA v3 confidentiality epoch.
-type KeyLifecycleState struct {
-	ActiveEpoch     uint64              `json:"activeEpoch"`
-	Status          string              `json:"status"`
-	Scheme          string              `json:"scheme"`
-	ActivePubPrefix string              `json:"activePubPrefix"`
-	RotatedCount    int                 `json:"rotatedCount"`
-	RevokedEpochs   []uint64            `json:"revokedEpochs"`
-	LastRotatedAt   int64               `json:"lastRotatedAt,omitempty"`
-	Events          []KeyLifecycleEvent `json:"events"`
-}
+// KeyLifecycleEvent & KeyLifecycleState are replayed from signed __revocations__ fragments.
+type KeyLifecycleEvent = judge.KeyLifecycleEvent
+type KeyLifecycleState = judge.KeyLifecycleState
 
 // TrustReportSummary powers the 4-point plain-English trust verdict in ReceiptXRay.
 type TrustReportSummary struct {
@@ -87,76 +64,11 @@ func (a *App) registerSecurityTrustRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/security/keys/revoke", a.withOperatorAuth(http.HandlerFunc(a.handleSecurityKeyRevoke)))
 }
 
-func (a *App) defaultKeyLifecycleState() KeyLifecycleState {
-	pubPrefix := ""
-	if a.mem != nil && a.mem.Chain() != nil {
-		pubPrefix = shortStr(a.mem.Chain().IdentityPubHex(), 16)
-	}
-	if pubPrefix == "" {
-		pubPrefix = "local-key"
-	}
-	now := time.Now().Unix()
-	return KeyLifecycleState{
-		ActiveEpoch:     1,
-		Status:          "active",
-		Scheme:          "CLKA v3 Two-Party ECDH · secp256k1",
-		ActivePubPrefix: pubPrefix,
-		RotatedCount:    0,
-		RevokedEpochs:   []uint64{},
-		Events: []KeyLifecycleEvent{
-			{
-				ID:           fmt.Sprintf("kl-%d-1", now),
-				Epoch:        1,
-				Action:       "created",
-				At:           now,
-				PubKeyPrefix: pubPrefix,
-				Reason:       "Initial identity & CLKA epoch initialized",
-			},
-		},
-	}
-}
-
-func (a *App) loadKeyLifecycleLocked() KeyLifecycleState {
-	st := a.defaultKeyLifecycleState()
-	if a.mem == nil || a.mem.DB() == nil {
-		return st
-	}
-	raw, ok, err := a.mem.DB().GetKV(kvKeyLifecycle)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return st
-	}
-	var parsed KeyLifecycleState
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil || parsed.ActiveEpoch == 0 {
-		return st
-	}
-	if parsed.RevokedEpochs == nil {
-		parsed.RevokedEpochs = []uint64{}
-	}
-	if parsed.Events == nil {
-		parsed.Events = []KeyLifecycleEvent{}
-	}
-	if parsed.ActivePubPrefix == "" {
-		parsed.ActivePubPrefix = st.ActivePubPrefix
-	}
-	if parsed.Scheme == "" {
-		parsed.Scheme = st.Scheme
-	}
-	return parsed
-}
-
-func (a *App) saveKeyLifecycleLocked(st KeyLifecycleState) {
-	if a.mem == nil || a.mem.DB() == nil {
-		return
-	}
-	if raw, err := json.Marshal(st); err == nil {
-		_ = a.mem.DB().SetKV(kvKeyLifecycle, string(raw))
-	}
-}
-
 func (a *App) buildKeyLifecycleState() KeyLifecycleState {
-	a.secMu.Lock()
-	defer a.secMu.Unlock()
-	return a.loadKeyLifecycleLocked()
+	if a == nil || a.mem == nil {
+		return KeyLifecycleState{}
+	}
+	return a.mem.KeyLifecycleState()
 }
 
 func (a *App) rotateLatticeEpochs(ctx context.Context) uint64 {
@@ -198,7 +110,7 @@ func (a *App) listAccessAudit(limit int) []AccessAuditEntry {
 			Allowed        bool   `json:"allowed"`
 			TimestampNs    int64  `json:"timestampNs"`
 		}
-		if json.Unmarshal(frags[i].Data, &p) != nil {
+		if json.Unmarshal(frags[i].Data, &p) != nil || p.Action == "" {
 			continue
 		}
 		outcome := "denied"
@@ -236,36 +148,13 @@ func (a *App) handleSecurityKeyRotate(w http.ResponseWriter, r *http.Request) {
 	if reason == "" {
 		reason = "Scheduled operator rotation"
 	}
-
 	rotEp := a.rotateLatticeEpochs(r.Context())
-
-	a.secMu.Lock()
-	st := a.loadKeyLifecycleLocked()
-	nextEpoch := max(rotEp, st.ActiveEpoch+1)
-	now := time.Now().Unix()
-	st.ActiveEpoch = nextEpoch
-	st.Status = "active"
-	st.RotatedCount++
-	st.LastRotatedAt = now
-	st.Events = append([]KeyLifecycleEvent{{
-		ID:               fmt.Sprintf("kl-%d-%d", now, nextEpoch),
-		Epoch:            nextEpoch,
-		Action:           "rotated",
-		At:               now,
-		PubKeyPrefix:     st.ActivePubPrefix,
-		Reason:           reason,
-		ValidBeforeEpoch: nextEpoch,
-	}}, st.Events...)
-	if len(st.Events) > 30 {
-		st.Events = st.Events[:30]
+	st, err := a.mem.RecordKeyLifecycleMutation(r.Context(), "rotated", 0, rotEp, reason)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
-	a.saveKeyLifecycleLocked(st)
-	a.secMu.Unlock()
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"keyLifecycle": st,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "keyLifecycle": st})
 }
 
 func (a *App) handleSecurityKeyRevoke(w http.ResponseWriter, r *http.Request) {
@@ -278,42 +167,13 @@ func (a *App) handleSecurityKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	if reason == "" {
 		reason = "Operator emergency revocation"
 	}
-
 	rotEp := a.rotateLatticeEpochs(r.Context())
-
-	a.secMu.Lock()
-	st := a.loadKeyLifecycleLocked()
-	targetEpoch := body.Epoch
-	if targetEpoch == 0 {
-		targetEpoch = st.ActiveEpoch
+	st, err := a.mem.RecordKeyLifecycleMutation(r.Context(), "revoked", body.Epoch, rotEp, reason)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
-	if !slices.Contains(st.RevokedEpochs, targetEpoch) {
-		st.RevokedEpochs = append(st.RevokedEpochs, targetEpoch)
-	}
-	nextEpoch := max(rotEp, max(st.ActiveEpoch+1, targetEpoch+1))
-	now := time.Now().Unix()
-	st.ActiveEpoch = nextEpoch
-	st.Status = "active"
-	st.RotatedCount++
-	st.LastRotatedAt = now
-	st.Events = append([]KeyLifecycleEvent{{
-		ID:           fmt.Sprintf("kl-%d-%d", now, targetEpoch),
-		Epoch:        targetEpoch,
-		Action:       "revoked",
-		At:           now,
-		PubKeyPrefix: st.ActivePubPrefix,
-		Reason:       reason,
-	}}, st.Events...)
-	if len(st.Events) > 30 {
-		st.Events = st.Events[:30]
-	}
-	a.saveKeyLifecycleLocked(st)
-	a.secMu.Unlock()
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"keyLifecycle": st,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "keyLifecycle": st})
 }
 
 func (a *App) handleFragmentClaimMutation(w http.ResponseWriter, r *http.Request) {

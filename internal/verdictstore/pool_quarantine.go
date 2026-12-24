@@ -281,6 +281,15 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 	}); err != nil {
 		return nil, err
 	}
+	if _, cErr := s.mem.Remember(ctx, judge.RememberInput{
+		Shard:  CommunityPoolShard,
+		Level:  0,
+		Class:  "pool-submission",
+		Text:   in.Markdown,
+		Source: "pool:" + authorHex,
+	}); cErr != nil {
+		return nil, cErr
+	}
 
 	s.mu.Lock()
 	var subs map[string]CommunityPoolSubmission
@@ -299,7 +308,9 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 		cp := prev
 		return &cp, nil
 	}
-	subs[id] = sub
+	metaOnly := sub
+	metaOnly.Markdown = "" // authoritative Markdown payload lives in CommunityPoolShard fragment
+	subs[id] = metaOnly
 	err = s.mem.DB().SetJSON(kvPoolSubmissions, subs)
 	s.mu.Unlock()
 	if err != nil {

@@ -223,6 +223,32 @@ func loadLocalAppTriggers() []localapp.TriggerStat {
 }
 
 func loadLocalAppGateDecisions() []localapp.GateDecision {
+	var resp struct {
+		OK     bool `json:"ok"`
+		Events []struct {
+			AtUnix    int64  `json:"atUnix"`
+			Agent     string `json:"agent"`
+			Allow     bool   `json:"allow"`
+			Reason    string `json:"reason"`
+			Receipt   string `json:"receipt"`
+			Space     string `json:"space"`
+			ToolClass string `json:"toolClass"`
+		} `json:"events"`
+	}
+	if daemonJudgeJSON("GET", "/v1/gate/events", nil, &resp) && resp.OK {
+		out := make([]localapp.GateDecision, 0, len(resp.Events))
+		for _, e := range resp.Events {
+			dec := "BLOCKED"
+			if e.Allow {
+				dec = "ALLOWED"
+			}
+			out = append(out, localapp.GateDecision{
+				AtUnix: e.AtUnix, Agent: e.Agent, Decision: dec,
+				RuleSpace: e.Space, ToolClass: e.ToolClass, Why: e.Reason, Receipt: e.Receipt,
+			})
+		}
+		return out
+	}
 	raw := loadGateTriggerFile().Recent
 	out := make([]localapp.GateDecision, 0, len(raw))
 	for _, d := range raw {
@@ -235,6 +261,14 @@ func loadLocalAppGateDecisions() []localapp.GateDecision {
 }
 
 func loadLocalAppDiscipline() localapp.DisciplineInfo {
+	var resp struct {
+		OK         bool                  `json:"ok"`
+		Discipline localDisciplineConfig `json:"discipline"`
+	}
+	if daemonJudgeJSON("GET", "/v1/glass-wall/discipline", nil, &resp) && resp.OK {
+		d := resp.Discipline
+		return localapp.DisciplineInfo{RequireVerify: d.RequireVerify, TDD: d.TDD, FreezePaths: d.FreezePaths}
+	}
 	d := loadLocalDisciplineConfig("")
 	return localapp.DisciplineInfo{RequireVerify: d.RequireVerify, TDD: d.TDD, FreezePaths: d.FreezePaths}
 }
@@ -278,6 +312,9 @@ func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string
 		msg = fmt.Sprintf("Mode: Freeze [%s]", strings.Join(paths, ", "))
 	default:
 		return "Mode unchanged", nil
+	}
+	if daemonJudgeJSON("POST", "/v1/glass-wall/discipline", disc, nil) {
+		return msg, nil
 	}
 	if err := saveLocalDisciplineConfig(home, disc); err != nil {
 		return "", err

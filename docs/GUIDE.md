@@ -77,7 +77,7 @@ Encrypted local fragments are always the single source of truth — Obsidian vau
 nektar ingest ~/Obsidian/MyVault
 
 # Reconstruct an Obsidian view with [[wikilinks]], #tags, redacted > [!LOCKED] placeholder stubs & _nektar/ACTIVE_RULES.md
-nektar materialize ~/Obsidian/MyVault -format obsidian
+nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only
 ```
 
 Locked paragraphs stay encrypted on disk so cloud sync and untrusted tools never see your secrets. Pass `-unseal` only when you explicitly want `> [!LOCK]` blocks written to disk in plaintext.

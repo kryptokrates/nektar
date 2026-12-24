@@ -25,7 +25,7 @@
 > **Overview:** Nektar is **Memory & Rules** underneath all your AI agents (`Claude Code`, `Cursor`, `Codex`, `Gemini`, zero-plugin `Obsidian`, and 24/7 assistants like `Hermes` and `OpenClaw`), wired in locally via **MCP and pre-tool-call hooks** (your prompts and model API calls stay direct with your provider) and shipped as pure-Go native binaries installed together by one command:
 > 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first **Memory** (`:18422`) with `<2 ms` drift checks, **Locked Vault** `[!LOCK]` isolation, and lossless reconstruction to `.md`, `.txt`, `llms.txt`, or Obsidian.
 > 2. **`nektar`** — Deterministic **Rules & Proof Engine** (`:18420`, internal package `internal/judge`), tool gate, scoped Handoff Keys, offline `.zip` / receipt verifier, Hub server, and single-door CLI (`nektar` launches the interactive workspace automatically).
-> 3. **`nektar-tui`** — Interactive terminal workspace (`Pulse · Memory · Rules · Receipts · History · Agents · Settings`), auto-installed alongside `nektar` (and self-installed on first run if missing) so typing `nektar` just works like `claude`.
+> 3. **`nektar-tui`** — Interactive terminal workspace (`3 flat views: 1 Now · 2 Memory · 3 Rules`), auto-installed alongside `nektar` so typing `nektar` just works like `claude`.
 >
 > **Two Orthogonal Axes Everywhere:**
 > - **`space` (Where):** Project namespace holding both your Memory notes and its Law Book (e.g., `space="finance"`, `space="personal"`).
@@ -165,8 +165,8 @@ Encrypted local fragments are always the single source of truth — Obsidian vau
 # Import an existing Obsidian vault into encrypted fragments (> [!LOCK] callouts stay in your Locked Vault)
 nektar ingest ~/Obsidian/MyVault
 
-# Reconstruct an Obsidian view with [[wikilinks]], #tags, redacted > [!LOCKED] stubs & _nektar/ACTIVE_RULES.md
-nektar materialize ~/Obsidian/MyVault -format obsidian
+# Reconstruct a separate read-only Obsidian projection with [[wikilinks]], #tags, redacted > [!LOCKED] stubs & _nektar/ACTIVE_RULES.md
+nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only
 # (Pass -unseal only when the user explicitly asks to decrypt > [!LOCK] blocks onto disk.)
 ```
 
@@ -218,7 +218,7 @@ All 9 tools carry MCP 2025-06-18 `title` and honest safety `annotations`, strict
 
 #### Compact MCP Resources (`<4 KB`), Dynamic Templates & 7 Workflow Prompts
 - **4 static resources:** `nektar://welcome`, `nektar://spaces`, `nektar://hygiene`, `nektar://rules`
-- **4 dynamic templates:** `nektar://memory/{space}/tree`, `nektar://memory/{space}/log`, `nektar://lawbook/{space}/schema`, `nektar://receipt/{token}`
+- **4 dynamic templates:** `nektar://memory/{space}/fragments`, `nektar://memory/{space}/log`, `nektar://lawbook/{space}/schema`, `nektar://receipt/{token}`
 - **7 workflow prompts:** `remember_fix`, `check_drift`, `prepare_pr_proof`, `handoff_session`, `author_lawbook`, `adjudicate_action`, `verify_receipt`
 
 Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools on `:18420`):

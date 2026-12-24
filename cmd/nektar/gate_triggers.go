@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,19 +15,32 @@ type gateTriggerCounter = cli.GateTriggerCounter
 
 var gateTriggerMu sync.Mutex
 
+func daemonJudgeJSON(method, path string, in, out any) bool {
+	info, ok := detectDaemon("", "")
+	if !ok || info == nil {
+		return false
+	}
+	return cli.DaemonJudgeJSON(info.URL, resolveLiveOperatorToken(info), method, path, in, out)
+}
+
 func gateTriggerFilePath() string {
 	if explicit := strings.TrimSpace(os.Getenv("NEKTAR_GATE_TRIGGERS_FILE")); explicit != "" {
 		return explicit
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return ""
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".nektar", "gate-triggers.json")
 	}
-	return filepath.Join(home, ".nektar", "gate-triggers.json")
+	return ""
 }
 
 func recordGateTrigger(harness string, allow bool, reason, receiptTok string) {
 	if strings.TrimSpace(os.Getenv("NEKTAR_NO_GATE_LOG")) == "1" {
+		return
+	}
+	if daemonJudgeJSON("POST", "/v1/gate/events", map[string]any{
+		"atUnix": time.Now().Unix(), "agent": harness, "allow": allow,
+		"reason": reason, "receipt": receiptTok,
+	}, nil) {
 		return
 	}
 	p := gateTriggerFilePath()
@@ -37,33 +49,9 @@ func recordGateTrigger(harness string, allow bool, reason, receiptTok string) {
 	}
 	gateTriggerMu.Lock()
 	defer gateTriggerMu.Unlock()
-
-	data := loadGateTriggerFileUnlocked(p)
+	data := cli.LoadGateTriggerFile(p)
 	cli.AppendGateDecision(&data, time.Now().Unix(), harness, allow, reason, receiptTok)
-
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return
-	}
-	encoded, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(encoded, '\n'), 0o600); err != nil { //nolint:gosec // local stats file
-		return
-	}
-	_ = os.Rename(tmp, p)
-}
-
-func loadGateTriggerFileUnlocked(p string) cli.GateTriggerFile {
-	data := cli.GateTriggerFile{Counters: make(map[string]cli.GateTriggerCounter)}
-	if raw, err := os.ReadFile(filepath.Clean(p)); err == nil { //nolint:gosec // local ~/.nektar/gate-triggers.json stats file
-		_ = json.Unmarshal(raw, &data)
-		if data.Counters == nil {
-			data.Counters = make(map[string]cli.GateTriggerCounter)
-		}
-	}
-	return data
+	_ = cli.SaveAtomicJSON(p, "gate-triggers-*.tmp", data)
 }
 
 func loadGateTriggerFile() cli.GateTriggerFile {
@@ -73,13 +61,9 @@ func loadGateTriggerFile() cli.GateTriggerFile {
 	}
 	gateTriggerMu.Lock()
 	defer gateTriggerMu.Unlock()
-	return loadGateTriggerFileUnlocked(p)
+	return cli.LoadGateTriggerFile(p)
 }
-
 func loadGateTriggerSummary() []gateTriggerCounter {
 	return cli.SortedGateCounters(loadGateTriggerFile().Counters)
 }
-
-func printGateTriggerSummary(data cli.GateTriggerFile) {
-	fmt.Print(cli.FormatGateTriggerReport(data, 20))
-}
+func printGateTriggerSummary(d cli.GateTriggerFile) { fmt.Print(cli.FormatGateTriggerReport(d, 20)) }

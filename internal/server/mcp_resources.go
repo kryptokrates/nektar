@@ -14,7 +14,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -297,21 +296,35 @@ func jsonResourceResult(uri string, payload any) *mcp.ReadResourceResult {
 
 func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "nektar://memory/{space}/tree",
-		Name:        "Space File Tree",
-		Description: "Active file tree snapshot of a Memory Space (default branch main).",
+		URITemplate: "nektar://memory/{space}/fragments",
+		Name:        "Space Fragment Stream",
+		Description: "Immutable hash-addressed Memory Fragments (space#seq, HDP, Access Zone, Domain, Epoch) in a Space.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		memName := extractMemoryFromResourceURI(req.Params.URI, "/tree")
+		memName := extractMemoryFromResourceURI(req.Params.URI, "/fragments")
 		if memName == "" {
-			return nil, fmt.Errorf("invalid space tree URI %q", req.Params.URI)
+			return nil, fmt.Errorf("invalid space fragments URI %q", req.Params.URI)
 		}
 		cc := CallerContextFor(ctx, policy.Principal{})
-		c, tr, _, err := tb.mem.RepoTreeAuthorized(ctx, memName, memrepo.DefaultBranch, "", cc.Principal, cc.DisallowBorg)
+		frags, err := tb.mem.DB().ListRecentShardFragments(memName, 120)
 		if err != nil {
 			return nil, err
 		}
-		return jsonResourceResult(req.Params.URI, map[string]any{"space": memName, "memory": memName, "repo": memName, "commit": c, "tree": tr}), nil
+		items := make([]map[string]any, 0, len(frags))
+		for _, f := range frags {
+			if f.Forgotten || (cc.DisallowBorg && f.BorgGroup != "") {
+				continue
+			}
+			if int64(f.Level) > cc.Principal.Level {
+				continue
+			}
+			items = append(items, map[string]any{
+				"space": f.Shard, "seq": f.Seq, "id": fmt.Sprintf("%s#%d", f.Shard, f.Seq),
+				"hdp": f.HDP, "zone": f.Level, "class": f.Class,
+				"supersedes": f.Supersedes, "createdAt": f.CreatedAt,
+			})
+		}
+		return jsonResourceResult(req.Params.URI, map[string]any{"space": memName, "fragments": items}), nil
 	})
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{

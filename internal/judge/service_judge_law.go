@@ -86,16 +86,6 @@ func (s *Service) AddRules(rules ...string) error {
 			nextCommitted = append(nextCommitted, cr)
 		}
 	}
-	nextRules := make([]string, 0, len(nextCommitted))
-	for _, cr := range nextCommitted {
-		nextRules = append(nextRules, cr.RuleText)
-	}
-	s.mu.Unlock()
-
-	if err := s.db.SetJSON("mangle_rules_v1", nextRules); err != nil {
-		return fmt.Errorf("memory: persist mangle rules: %w", err)
-	}
-	s.mu.Lock()
 	s.committedRules = nextCommitted
 	s.syncRulesFromCommittedLocked()
 	s.mu.Unlock()
@@ -181,16 +171,6 @@ func (s *Service) CommitOntologyAxioms(ctx context.Context, axioms []reasoning.O
 			nextCommitted = append(nextCommitted, cr)
 		}
 	}
-	nextRules := make([]string, 0, len(nextCommitted))
-	for _, cr := range nextCommitted {
-		nextRules = append(nextRules, cr.RuleText)
-	}
-	s.mu.Unlock()
-
-	if err := s.db.SetJSON("mangle_rules_v1", nextRules); err != nil {
-		return nil, fmt.Errorf("memory: persist ontology rules: %w", err)
-	}
-	s.mu.Lock()
 	s.committedRules = nextCommitted
 	s.syncRulesFromCommittedLocked()
 	head := s.ontologyHead
@@ -280,9 +260,6 @@ func (s *Service) setPolicyDAGNamedLocked(name string, rules []string) (*policy.
 	stored, _, err := s.CommitSystemAuditRecord(context.Background(), PoliciesShard, "mangle-policy-dag", payload, false)
 	if err != nil {
 		return nil, nil, fmt.Errorf("memory: commit PolicyDAG to %s: %w", PoliciesShard, err)
-	}
-	if err := s.db.SetJSON("mangle_policy_dag_v1", dag.Rules()); err != nil {
-		return nil, nil, fmt.Errorf("memory: persist PolicyDAG: %w", err)
 	}
 	s.mu.Lock()
 	s.policyDAG = dag

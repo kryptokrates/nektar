@@ -183,6 +183,6 @@ func TestKillSwitchPersistsAcrossRestart(t *testing.T) {
 	}
 	defer app2.Close()
 	if !killSwitchActive(mem2) || !port2.SpendGuard().KillSwitchActive() {
-		t.Fatal("expected persisted kill_switch KV to re-engage SpendGuard after restart")
+		t.Fatal("expected persisted kill-switch fragment in __policies__ to re-engage SpendGuard after restart")
 	}
 }

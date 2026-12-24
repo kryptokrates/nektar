@@ -4,6 +4,7 @@ package offers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -17,11 +18,7 @@ import (
 )
 
 const (
-	kvPublishedOffers        = "lawbook:published_offers:v1"
-	kvPublishedOffersByOffer = "lawbook:published_offers_by_offer:v1"
-	kvTrippedOfferProviders  = "lawbook:tripped_offer_providers:v1"
-	kvKnownOfferProviders    = "lawbook:known_offer_providers:v1"
-	MaxCallerQueryFacts      = 32
+	MaxCallerQueryFacts = 32
 )
 
 var (
@@ -184,12 +181,85 @@ func compositeKey(hubURLOrHost, offerID string) string {
 	return h + "|" + id
 }
 
-// Store persists local published offer allowlist policies and buyer provider circuit breakers in SQLite KV.
+// Store persists local published offer allowlist policies and buyer provider circuit breakers
+// as append-only fragments in __policies__ and __access__.
 type Store struct {
-	db *store.DB
+	db          *store.DB
+	appendFrag  FragAppendFunc
+	replayFrags FragReplayFunc
 }
 
-// NewStore wraps a SQLite store.DB for offer policy and circuit-breaker persistence.
+type trippedProviderRecord struct {
+	Tripped bool   `json:"tripped"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+func (s *Store) replayPublishedOffersByOffer() map[string]PublishedPolicy {
+	out := make(map[string]PublishedPolicy)
+	s.replayStateFrags(policiesShard, kindPublishedOffer, func(key string, payload json.RawMessage) {
+		if strings.TrimSpace(key) == "" {
+			return
+		}
+		if string(payload) == "null" {
+			delete(out, key)
+			return
+		}
+		var pol PublishedPolicy
+		if json.Unmarshal(payload, &pol) == nil {
+			out[key] = pol
+		}
+	})
+	return out
+}
+
+func (s *Store) replayPublishedOffersByShard() map[string]PublishedPolicy {
+	out := make(map[string]PublishedPolicy)
+	s.replayStateFrags(policiesShard, kindPublishedOfferByShard, func(key string, payload json.RawMessage) {
+		if strings.TrimSpace(key) == "" {
+			return
+		}
+		if string(payload) == "null" {
+			delete(out, key)
+			return
+		}
+		var pol PublishedPolicy
+		if json.Unmarshal(payload, &pol) == nil {
+			out[key] = pol
+		}
+	})
+	return out
+}
+
+func (s *Store) replayTrippedProviders() map[string]trippedProviderRecord {
+	out := make(map[string]trippedProviderRecord)
+	s.replayStateFrags(accessShard, kindTrippedOfferProvider, func(key string, payload json.RawMessage) {
+		if strings.TrimSpace(key) == "" {
+			return
+		}
+		var rec trippedProviderRecord
+		if json.Unmarshal(payload, &rec) == nil {
+			if rec.Tripped {
+				out[key] = rec
+			} else {
+				delete(out, key)
+			}
+		}
+	})
+	return out
+}
+
+func (s *Store) replayKnownOfferProviders() map[string]string {
+	out := make(map[string]string)
+	s.replayStateFrags(accessShard, kindKnownOfferProvider, func(key string, payload json.RawMessage) {
+		var pub string
+		if key != "" && json.Unmarshal(payload, &pub) == nil && pub != "" {
+			out[key] = pub
+		}
+	})
+	return out
+}
+
+// NewStore wraps a SQLite store.DB for fragment-backed offer policy and circuit-breaker persistence.
 func NewStore(db *store.DB) *Store {
 	return &Store{db: db}
 }
@@ -206,15 +276,13 @@ func (s *Store) GetForTunnel(rawHubHost, offerID, shard string) (*PublishedPolic
 	}
 	sh := strings.TrimSpace(shard)
 	if byOfferKey := compositeKey(rawHubHost, offerID); byOfferKey != "" {
-		var byOffer map[string]PublishedPolicy
-		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		byOffer := s.replayPublishedOffersByOffer()
 		if pol, ok := byOffer[byOfferKey]; ok && (sh == "" || pol.Shard == sh) {
 			return &pol, true
 		}
 	}
 	if h := hubHost(rawHubHost); h != "" && sh != "" {
-		var byOffer map[string]PublishedPolicy
-		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		byOffer := s.replayPublishedOffersByOffer()
 		for _, pol := range byOffer {
 			if pol.Shard == sh && hubHost(pol.HubURL) == h {
 				p := pol
@@ -225,11 +293,7 @@ func (s *Store) GetForTunnel(rawHubHost, offerID, shard string) (*PublishedPolic
 	if sh == "" {
 		return nil, false
 	}
-	var m map[string]PublishedPolicy
-	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
-	if m == nil {
-		return nil, false
-	}
+	m := s.replayPublishedOffersByShard()
 	pol, ok := m[sh]
 	if !ok {
 		return nil, false
@@ -242,8 +306,7 @@ func (s *Store) List() []PublishedPolicy {
 	if s == nil || s.db == nil {
 		return nil
 	}
-	var m map[string]PublishedPolicy
-	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
+	m := s.replayPublishedOffersByShard()
 	if len(m) == 0 {
 		return nil
 	}
@@ -261,23 +324,11 @@ func (s *Store) Save(pol PublishedPolicy) error {
 		return errors.New("offers: store unavailable")
 	}
 	if key := compositeKey(pol.HubURL, pol.OfferID); key != "" {
-		var byOffer map[string]PublishedPolicy
-		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
-		if byOffer == nil {
-			byOffer = make(map[string]PublishedPolicy)
-		}
-		byOffer[key] = pol
-		if err := s.db.SetJSON(kvPublishedOffersByOffer, byOffer); err != nil {
+		if err := s.putStateFrag(policiesShard, kindPublishedOffer, key, pol); err != nil {
 			return err
 		}
 	}
-	var m map[string]PublishedPolicy
-	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
-	if m == nil {
-		m = make(map[string]PublishedPolicy)
-	}
-	m[pol.Shard] = pol
-	return s.db.SetJSON(kvPublishedOffers, m)
+	return s.putStateFrag(policiesShard, kindPublishedOfferByShard, pol.Shard, pol)
 }
 
 // DeleteForOffer removes a published offer policy entry and restores any surviving sibling offer on the same shard.
@@ -288,34 +339,26 @@ func (s *Store) DeleteForOffer(hubURL, offerID, shard string) error {
 	sh := strings.TrimSpace(shard)
 	var remaining *PublishedPolicy
 	if key := compositeKey(hubURL, offerID); key != "" {
-		var byOffer map[string]PublishedPolicy
-		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
-		if byOffer != nil {
+		byOffer := s.replayPublishedOffersByOffer()
+		if _, existed := byOffer[key]; existed {
 			delete(byOffer, key)
-			_ = s.db.SetJSON(kvPublishedOffersByOffer, byOffer)
-			for _, pol := range byOffer {
-				if sh != "" && pol.Shard == sh {
-					p := pol
-					remaining = &p
-					break
-				}
+			_ = s.putStateFrag(policiesShard, kindPublishedOffer, key, nil)
+		}
+		for _, pol := range byOffer {
+			if sh != "" && pol.Shard == sh {
+				p := pol
+				remaining = &p
+				break
 			}
 		}
 	}
 	if sh == "" {
 		return nil
 	}
-	var m map[string]PublishedPolicy
-	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
-	if m == nil {
-		return nil
-	}
 	if remaining != nil {
-		m[sh] = *remaining
-	} else {
-		delete(m, sh)
+		return s.putStateFrag(policiesShard, kindPublishedOfferByShard, sh, *remaining)
 	}
-	return s.db.SetJSON(kvPublishedOffers, m)
+	return s.putStateFrag(policiesShard, kindPublishedOfferByShard, sh, nil)
 }
 
 // TripProvider locally circuit-breaks a provider pubkey after a rulesRoot mismatch or tampered proof.
@@ -327,13 +370,10 @@ func (s *Store) TripProvider(providerPubHex, reason string) {
 	if k == "" {
 		return
 	}
-	var m map[string]string
-	_, _ = s.db.GetJSON(kvTrippedOfferProviders, &m)
-	if m == nil {
-		m = make(map[string]string)
-	}
-	m[k] = strings.TrimSpace(reason)
-	_ = s.db.SetJSON(kvTrippedOfferProviders, m)
+	_ = s.putStateFrag(accessShard, kindTrippedOfferProvider, k, trippedProviderRecord{
+		Tripped: true,
+		Reason:  strings.TrimSpace(reason),
+	})
 }
 
 // IsProviderTripped reports whether providerPubHex has been circuit-broken locally.
@@ -345,13 +385,11 @@ func (s *Store) IsProviderTripped(providerPubHex string) (string, bool) {
 	if k == "" {
 		return "", false
 	}
-	var m map[string]string
-	_, _ = s.db.GetJSON(kvTrippedOfferProviders, &m)
-	if m == nil {
+	rec, ok := s.replayTrippedProviders()[k]
+	if !ok {
 		return "", false
 	}
-	reason, ok := m[k]
-	return reason, ok
+	return rec.Reason, true
 }
 
 // ResetProvider clears a previously tripped circuit breaker entry for providerPubHex.
@@ -363,13 +401,7 @@ func (s *Store) ResetProvider(providerPubHex string) {
 	if k == "" {
 		return
 	}
-	var m map[string]string
-	_, _ = s.db.GetJSON(kvTrippedOfferProviders, &m)
-	if m == nil {
-		return
-	}
-	delete(m, k)
-	_ = s.db.SetJSON(kvTrippedOfferProviders, m)
+	_ = s.putStateFrag(accessShard, kindTrippedOfferProvider, k, trippedProviderRecord{Tripped: false})
 }
 
 // RememberOfferProvider records the verified providerPubHex for (hubURL, offerID) so local
@@ -383,16 +415,10 @@ func (s *Store) RememberOfferProvider(hubURL, offerID, providerPubHex string) {
 	if ck == "" || pub == "" {
 		return
 	}
-	var m map[string]string
-	_, _ = s.db.GetJSON(kvKnownOfferProviders, &m)
-	if m == nil {
-		m = make(map[string]string)
-	}
-	if m[ck] == pub {
+	if s.replayKnownOfferProviders()[ck] == pub {
 		return
 	}
-	m[ck] = pub
-	_ = s.db.SetJSON(kvKnownOfferProviders, m)
+	_ = s.putStateFrag(accessShard, kindKnownOfferProvider, ck, pub)
 }
 
 // IsOfferTripped reports whether the known provider for (hubURL, offerID) is locally circuit-broken.
@@ -404,9 +430,7 @@ func (s *Store) IsOfferTripped(hubURL, offerID string) (string, bool) {
 	if ck == "" {
 		return "", false
 	}
-	var m map[string]string
-	_, _ = s.db.GetJSON(kvKnownOfferProviders, &m)
-	if pub := strings.TrimSpace(m[ck]); pub != "" {
+	if pub := strings.TrimSpace(s.replayKnownOfferProviders()[ck]); pub != "" {
 		if reason, tripped := s.IsProviderTripped(pub); tripped {
 			return reason, true
 		}

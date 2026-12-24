@@ -49,7 +49,7 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
 
 1. **Write Gate:** `Service.AssertFact` / `CommitRules` (`internal/judge/lawbook.go:186, 339`) checks `PolicyDAG` write permission and compiles optional `.ilang` packs (`internal/ilangpack`).
 2. **Monotonicity & Consistency:** Enforces base-zone prohibition monotonicity (`lawbook.go:249`) and transactional `CheckOntologyConsistency` (`lawbook_write_cache.go:344`) before sealing and updating `ABoxRoot` + `RulesRoot`.
-3. **Export `.zip`:** `ExportLawBookZip` (`lawbook_export.go:120`) unlocks only records permitted by `KeyRing` into human-readable `facts/*.mg` and `rules/*.mg` + signed `.nektar/{manifest,proof}.json`.
+3. **Export `.zip`:** `ExportLawBookZip` (`lawbook_export.go:160`) unlocks only records permitted by `KeyRing` into human-readable `facts/*.mg` and `rules/*.mg` + signed `.nektar/{manifest,proof}.json`.
 4. **Offline Buyer Verify:** `VerifyLawBookZip` (`lawbook_zip_verify.go:85`) recomputes Merkle roots from `.mg` text, validates rotation chains + SMT non-revocation + ECDSA signature, and runs `validateLawBookZipSemantics` (monotonicity + consistency) offline in Go and WASM.
 
 ## 3am Incident Runbook

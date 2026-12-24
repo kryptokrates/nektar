@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,16 +9,12 @@ import (
 )
 
 func TestGateTriggerCountersTrackCategoriesAndAgentsWithoutLeakingCommands(t *testing.T) {
-	statsFile := filepath.Join(t.TempDir(), "gate-triggers.json")
-	t.Setenv("NEKTAR_GATE_TRIGGERS_FILE", statsFile)
-	t.Setenv("NEKTAR_NO_GATE_LOG", "")
+	data := cli.GateTriggerFile{Counters: make(map[string]cli.GateTriggerCounter)}
+	now := time.Now().Unix()
+	cli.AppendGateDecision(&data, now, "cursor", false, `DENIED by Rules "safety" for shell("git push -f secret-repo")`, "nektarr1.abc123")
+	cli.AppendGateDecision(&data, now, "claude", true, `PROVEN (shell on safety)`, "")
+	cli.AppendGateDecision(&data, now, "hermes", false, `self-protection fence blocked access to .claude/settings.json`, "")
 
-	var out, errBuf bytes.Buffer
-	_ = emitGateDecision("cursor", false, `DENIED by Rules "safety" for shell("git push -f secret-repo")`, "nektarr1.abc123", &out, &errBuf)
-	_ = emitGateDecision("claude", true, `PROVEN (shell on safety)`, "", &out, &errBuf)
-	_ = emitGateDecision("hermes", false, `self-protection fence blocked access to .claude/settings.json`, "", &out, &errBuf)
-
-	data := loadGateTriggerFile()
 	if len(data.Counters) != 3 {
 		t.Fatalf("expected 3 categories, got %+v", data.Counters)
 	}

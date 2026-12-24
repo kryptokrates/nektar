@@ -281,9 +281,6 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 	}
 
 	targetPath := strings.TrimSpace(in.Path)
-	if targetPath == "" {
-		targetPath = fmt.Sprintf("facts/tier_%d_%s.json", in.Tier, core.ToHex(core.SHA256(payloadBytes))[:12])
-	}
 	remIn := RememberInput{
 		Shard:         shard,
 		Path:          targetPath,
@@ -466,9 +463,6 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 
 	body := strings.Join(normRules, "\n") + "\n"
 	targetPath := strings.TrimSpace(in.Path)
-	if targetPath == "" {
-		targetPath = fmt.Sprintf("rules/tier_%d_%s.mg", in.Tier, core.ToHex(core.SHA256([]byte(body)))[:12])
-	}
 	remIn := RememberInput{
 		Shard:         shard,
 		Path:          targetPath,

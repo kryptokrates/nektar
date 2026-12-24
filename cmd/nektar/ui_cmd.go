@@ -236,7 +236,7 @@ func loadLocalAppGateDecisions() []localapp.GateDecision {
 			return out
 		}
 	}
-	raw := loadGateTriggerFile().Recent
+	raw := loadDaemonGateTriggerFile("", "").Recent
 	out := make([]localapp.GateDecision, 0, len(raw))
 	for _, d := range raw {
 		out = append(out, localapp.GateDecision{AtUnix: d.AtUnix, Agent: d.Agent, Decision: d.Decision, Category: d.Category, RuleSpace: d.RuleSpace, ToolClass: d.ToolClass, Why: d.Why, Receipt: d.Receipt})
@@ -327,8 +327,6 @@ func runInteractiveHome(args []string) error {
 	fs := flag.NewFlagSet("nektar", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	tabFlag := fs.String("tab", "", "Initial sheet (brain|rules|sell|market|receipts|agents)")
-	_ = fs.Bool("no-anim", false, "Compatibility no-op")
-	_ = fs.Bool("inline", false, "Compatibility no-op")
 	trayOnly := fs.Bool("tray", false, "Start minimized in the Windows System Tray")
 	openUI := fs.Bool("open", false, "Open the native Nektar Control Panel window")
 	refresh := fs.Duration("refresh", 5*time.Second, "Auto-refresh interval")

@@ -30,8 +30,6 @@ type RootOptions struct {
 	DataDir    string
 	Network    string
 	Tab        string
-	NoAnim     bool
-	Inline     bool
 	Refresh    time.Duration
 	PrintMode  bool
 	StreamJSON bool
@@ -176,8 +174,6 @@ func bindRootFlags(root *cobra.Command, opts *RootOptions, mainnet, testnet, hel
 	f.BoolVar(&opts.AsJSON, "json", false, "Machine-readable JSON output (with -p)")
 	f.IntVar(&opts.Limit, "limit", 10, "Maximum Memory matches to return (with -p)")
 	f.StringVar(&opts.Tab, "tab", "now", "Initial cockpit view (now|memory|rules)")
-	f.BoolVar(&opts.NoAnim, "no-anim", false, "Skip the animated honey-droplet intro")
-	f.BoolVar(&opts.Inline, "inline", false, "Compatibility flag")
 	f.BoolVar(&opts.TrayOnly, "tray", false, "Start minimized in the Windows System Tray")
 	f.BoolVar(&opts.OpenUI, "open", false, "Open the native Nektar Control Panel window")
 	f.DurationVar(&opts.Refresh, "refresh", 5*time.Second, "Cockpit background refresh interval")

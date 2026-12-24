@@ -220,7 +220,6 @@ func cmdSeed(args []string) error {
 
 	rem, err := rt.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "welcome",
-		Path:       "README.md",
 		Text:       "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",
 		Source:     "nektar-seed",
 		Public:     true,

@@ -95,7 +95,8 @@ func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBo
 	return state, nil
 }
 
-// GetLawBookState returns the latest persisted ABoxRoot / RulesRoot / PolicyRoot summary for shard.
+// GetLawBookState returns the latest cached ABoxRoot / RulesRoot / PolicyRoot summary for shard,
+// rebuilding deterministically from fragments on a cold KV cache miss.
 func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 	sh := strings.TrimSpace(shard)
 	if sh == "" {
@@ -111,12 +112,44 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 		}
 		return &st, nil
 	}
-	return &LawBookStateSummary{
+	unlock := s.lockShard(sh)
+	defer unlock()
+	factsByTier, rulesByTier, entriesByTier, err := s.loadActiveShardLawBookOwnerLocked(context.Background(), sh)
+	if err != nil {
+		return nil, err
+	}
+	rulesDAG, err := reasoning.CompileTieredRulesDAG(rulesByTier)
+	if err != nil {
+		return nil, err
+	}
+	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
+	if err != nil {
+		return nil, err
+	}
+	factCount, ruleCount := 0, 0
+	for _, list := range factsByTier {
+		factCount += len(list)
+	}
+	for _, list := range rulesByTier {
+		ruleCount += len(list)
+	}
+	polRoot := ""
+	if dag := s.PolicyDAG(); dag != nil {
+		polRoot = dag.RootHex()
+	}
+	rebuilt := &LawBookStateSummary{
 		Shard:        sh,
-		ABoxRoot:     strings.Repeat("0", 64),
-		RulesRoot:    strings.Repeat("0", 64),
+		ABoxRoot:     aboxIdx.TopRootHex(),
+		RulesRoot:    rulesDAG.RootHex(),
+		PolicyRoot:   polRoot,
+		FactCount:    factCount,
+		RuleCount:    ruleCount,
 		CurrentEpoch: s.lattice.CurrentEpoch(sh),
-	}, nil
+	}
+	if factCount > 0 || ruleCount > 0 {
+		_ = s.db.SetJSON("lawbook_state:"+sh, rebuilt)
+	}
+	return rebuilt, nil
 }
 
 // ExportLawBookZip exports all facts and rules unlocked by `kr` (or an explicit owner KeyRing if kr==nil)

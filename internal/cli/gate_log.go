@@ -262,21 +262,14 @@ func SortedGateAgentCounters(m map[string]GateAgentCounter) []GateAgentCounter {
 	return out
 }
 
-// CountGateBlockedSince returns exact blocked count in the recent ring buffer since sinceUnix
-// (isWindowed=true), falling back to cumulative counter totals (isWindowed=false) for legacy files.
+// CountGateBlockedSince returns exact blocked count in the recent ring buffer since sinceUnix.
 func CountGateBlockedSince(data GateTriggerFile, sinceUnix int64) (blocked int64, isWindowed bool) {
-	if len(data.Recent) > 0 {
-		for _, ev := range data.Recent {
-			if ev.Decision == "BLOCKED" && ev.AtUnix >= sinceUnix {
-				blocked++
-			}
+	for _, ev := range data.Recent {
+		if ev.Decision == "BLOCKED" && ev.AtUnix >= sinceUnix {
+			blocked++
 		}
-		return blocked, true
 	}
-	for _, c := range data.Counters {
-		blocked += c.Blocked
-	}
-	return blocked, false
+	return blocked, true
 }
 
 // FormatGateTriggerReport renders category counts, per-agent totals, and recent secret-free decisions.

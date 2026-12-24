@@ -23,7 +23,6 @@ func cmdInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	getNet := registerNetworkFlags(fs, "")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Bool("no-open", false, "No-op compatibility flag (offline init never opens a browser)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -75,7 +74,6 @@ func cmdInit(args []string) error {
 	if rErr != nil || len(recalled) == 0 {
 		if _, wErr := rt.mem.Remember(ctx, judge.RememberInput{
 			Shard:     "welcome",
-			Path:      "README.md",
 			Text:      "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",
 			Source:    "nektar-init",
 			Public:    true,

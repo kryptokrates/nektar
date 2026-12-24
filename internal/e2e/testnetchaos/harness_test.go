@@ -889,7 +889,6 @@ func (h *TestnetHarness) SpawnChildDaemon(t *testing.T, ctx context.Context, dat
 		"NEKTAR_DATA_DIR="+dataDir,
 		"NEKTAR_API_TOKEN="+apiTok,
 		"NEKTAR_OPERATOR_TOKEN="+opTok,
-		"NEKTAR_NO_OPEN=1",
 	)
 	for k, v := range extraEnv {
 		env = append(env, k+"="+v)

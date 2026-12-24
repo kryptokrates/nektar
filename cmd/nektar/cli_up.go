@@ -199,7 +199,6 @@ func readTailText(path string, maxBytes int) string {
 type upFlags struct {
 	opts       backgroundDaemonOpts
 	handle     string
-	noOpen     bool
 	noMemory   bool
 	openOnly   bool
 	offline    bool
@@ -239,7 +238,6 @@ func parseUpFlags(args []string) (upFlags, error) {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	withHub := fs.Bool("hub", false, "Also start bare-origin LightBSV Overlay Hub on :18421")
 	handleFlag := fs.String("handle", "", "Optional LightBSV handle to claim (e.g. alice -> alice@nektar.run)")
-	noOpen := fs.Bool("no-open", false, "No-op compatibility flag (headless daemon never opens a browser)")
 	noMemory := fs.Bool("no-memory", false, "Do not auto-start the co-located nektar-memory companion")
 	openOnly := fs.Bool("open", false, "Launch the interactive terminal workspace (`nektar`) after starting")
 	offline := fs.Bool("offline", false, "Start daemon in strict offline mode (zero outbound network, anchoring, or Hub/P2P sync)")
@@ -267,7 +265,6 @@ func parseUpFlags(args []string) (upFlags, error) {
 			Quiet:         *asJSON,
 		},
 		handle:     strings.TrimSpace(*handleFlag),
-		noOpen:     *noOpen,
 		noMemory:   *noMemory,
 		openOnly:   *openOnly,
 		offline:    *offline,

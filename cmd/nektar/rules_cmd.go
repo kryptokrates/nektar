@@ -50,7 +50,7 @@ func cmdRules(args []string) error {
 		return printBuiltinSafetyPacks(*lang, *asJSON)
 	}
 	if *showTriggers {
-		data := loadGateTriggerFile()
+		data := loadDaemonGateTriggerFile(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir))
 		if *asJSON {
 			return printJSON(map[string]any{
 				"ok":       true,

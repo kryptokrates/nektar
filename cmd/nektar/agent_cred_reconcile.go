@@ -277,7 +277,8 @@ func shardHasLocalPolicyOrFacts(mem *judge.Service, shard string) bool {
 	if err != nil || st == nil {
 		return false
 	}
-	return st.FactCount > 0 || st.RuleCount > 0 || strings.Trim(st.PolicyRoot, "0") != ""
+	// PolicyRoot is node-global, so only shard-local facts or rules prove the shard is populated.
+	return st.FactCount > 0 || st.RuleCount > 0
 }
 
 func currentShardEpoch(mem *judge.Service, shard string) uint64 {

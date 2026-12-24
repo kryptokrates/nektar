@@ -88,12 +88,6 @@ func gateHookTargetsForHome(home string) []gateHookTarget {
 		return nil
 	}
 	agyDir := filepath.Join(home, ".gemini", "config")
-	if st, err := os.Stat(agyDir); err != nil || !st.IsDir() {
-		legacy := filepath.Join(home, ".gemini", "antigravity")
-		if st2, err2 := os.Stat(legacy); err2 == nil && st2.IsDir() {
-			agyDir = legacy
-		}
-	}
 	hermesDir := resolveHermesDirForProtect(home)
 	out := []gateHookTarget{
 		{
@@ -188,7 +182,7 @@ func resolveNektarGateExecutable() string {
 }
 
 func buildGateHookCommand(exeCmd, clientFlag, mode, shard, credPath string) string {
-	return fmt.Sprintf("%s gate -client %s -mode %s -shard %s -credential %q",
+	return fmt.Sprintf("%s gate -client %s -mode %s -space %s -credential %q",
 		exeCmd, clientFlag, mode, shard, filepath.ToSlash(credPath))
 }
 

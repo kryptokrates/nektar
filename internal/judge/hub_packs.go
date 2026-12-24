@@ -106,7 +106,6 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 				Shard:      sh,
 				Tier:       25,
 				Domain:     "general",
-				Path:       fmt.Sprintf("facts/pack_%s.mg", pack.ID),
 				Atoms:      plan.StarterFacts,
 				Annotation: fmt.Sprintf("%s verified default parameters", pack.Label),
 			}); fErr != nil {
@@ -118,7 +117,6 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 				Shard:  sh,
 				Tier:   0,
 				Domain: "general",
-				Path:   fmt.Sprintf("rules/pack_%s_l0.mg", pack.ID),
 				Rules:  plan.StarterRulesL0,
 			}); r0Err != nil {
 				return nil, r0Err
@@ -129,7 +127,6 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 				Shard:  sh,
 				Tier:   25,
 				Domain: "general",
-				Path:   fmt.Sprintf("rules/pack_%s_l25.mg", pack.ID),
 				Rules:  plan.StarterRulesL25,
 			}); r25Err != nil {
 				return nil, r25Err

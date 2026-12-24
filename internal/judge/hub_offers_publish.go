@@ -74,7 +74,6 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 			Shard:      sh,
 			Tier:       0,
 			Domain:     lattice.DefaultDomain,
-			Path:       "facts/public_oracle.mg",
 			Atoms:      []string{seedAtom},
 			Annotation: "Public-zone Live Oracle anchor atom",
 		})

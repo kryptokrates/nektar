@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,15 +18,16 @@ import (
 )
 
 const (
-	killSwitchKVKey   = "kill_switch"
+	kindKillSwitch    = "kill-switch"
 	anchorPolicyKVKey = "anchor_policy_v1"
 )
 
 func restoreKillSwitchFromKV(mem *judge.Service) {
-	if mem == nil || mem.DB() == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
+	if mem == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
 		return
 	}
-	if raw, ok, err := mem.DB().GetKV(killSwitchKVKey); err == nil && ok && strings.EqualFold(strings.TrimSpace(raw), "true") {
+	var enabled bool
+	if mem.LatestKeyedStateFrag(judge.PoliciesShard, kindKillSwitch, "default", &enabled) && enabled {
 		mem.Chain().SpendGuard().EngageKillSwitch()
 	}
 }
@@ -34,13 +36,7 @@ func setKillSwitchState(mem *judge.Service, enabled bool) {
 	if mem == nil {
 		return
 	}
-	if mem.DB() != nil {
-		val := "false"
-		if enabled {
-			val = "true"
-		}
-		_ = mem.DB().SetKV(killSwitchKVKey, val)
-	}
+	_ = mem.AppendKeyedStateFrag(context.Background(), judge.PoliciesShard, kindKillSwitch, "default", enabled)
 	if mem.Chain() != nil && mem.Chain().SpendGuard() != nil {
 		if enabled {
 			mem.Chain().SpendGuard().EngageKillSwitch()
@@ -57,12 +53,8 @@ func killSwitchActive(mem *judge.Service) bool {
 	if mem.Chain() != nil && mem.Chain().SpendGuard() != nil && mem.Chain().SpendGuard().KillSwitchActive() {
 		return true
 	}
-	if mem.DB() != nil {
-		if raw, ok, err := mem.DB().GetKV(killSwitchKVKey); err == nil && ok && strings.EqualFold(strings.TrimSpace(raw), "true") {
-			return true
-		}
-	}
-	return false
+	var enabled bool
+	return mem.LatestKeyedStateFrag(judge.PoliciesShard, kindKillSwitch, "default", &enabled) && enabled
 }
 
 // AnchorPolicyState controls automatic vs manual batch-anchor cadence.

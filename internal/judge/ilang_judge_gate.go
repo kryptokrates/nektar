@@ -235,26 +235,11 @@ func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*il
 	if err != nil {
 		return nil, nil, err
 	}
-	var retiredPolicyClauses []string
-	if cur := s.PolicyDAG(); cur != nil {
-		for _, r := range cur.Rules() {
-			// Prune retired v1.0.0-v1.0.2 overly-broad `target_contains:recovery` clauses on pack upgrade.
-			if strings.Contains(r, `, "recovery")`) {
-				retiredPolicyClauses = append(retiredPolicyClauses, r)
-			}
-		}
-	}
 	policyRules := append([]string(nil), pack.PolicyDAGRules...)
-	if pack.ID != "wallet_spend_guard" && len(retiredPolicyClauses) > 0 {
-		if wsPack, wErr := ilangpack.GetPack("wallet_spend_guard"); wErr == nil {
-			policyRules = append(policyRules, wsPack.PolicyDAGRules...)
-		}
-	}
 	dag, err := s.CommitPolicy(ctx, CommitPolicyInput{
-		Name:        "default",
-		Merge:       true,
-		Rules:       policyRules,
-		RemoveRules: retiredPolicyClauses,
+		Name:  "default",
+		Merge: true,
+		Rules: policyRules,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -268,23 +253,10 @@ func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*il
 			_, rErr := s.CommitRules(ctx, CommitRulesInput{
 				Shard: sh,
 				Tier:  0,
-				Path:  fmt.Sprintf("rules/pack_%s.mg", pack.ID),
 				Rules: pack.LawBookRulesL0,
 			})
 			if rErr != nil {
 				return nil, nil, rErr
-			}
-		}
-		if pack.ID != "wallet_spend_guard" && len(retiredPolicyClauses) > 0 {
-			if wsPack, wErr := ilangpack.GetPack("wallet_spend_guard"); wErr == nil && len(wsPack.LawBookRulesL0) > 0 && !s.HasAllShardRulesAtTier(ctx, sh, 0, wsPack.LawBookRulesL0) {
-				if _, wErr2 := s.CommitRules(ctx, CommitRulesInput{
-					Shard: sh,
-					Tier:  0,
-					Path:  "rules/pack_wallet_spend_guard.mg",
-					Rules: wsPack.LawBookRulesL0,
-				}); wErr2 != nil {
-					return nil, nil, wErr2
-				}
 			}
 		}
 	}

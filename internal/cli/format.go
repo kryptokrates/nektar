@@ -304,7 +304,7 @@ func ProtectArgsForPack(packID, effNet, dataDir string) []string {
 func BuildTestRuleArgs(input, space, effNet, dataDir string) []string {
 	args := []string{"protect", "--test", input, "--json"}
 	if s := strings.TrimSpace(space); s != "" {
-		args = append(args, "--shard", s)
+		args = append(args, "--space", s)
 	}
 	if n := strings.TrimSpace(effNet); n != "" {
 		args = append(args, "--network", n)

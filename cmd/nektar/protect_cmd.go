@@ -605,7 +605,7 @@ func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag str
 		"tool_name":       "Bash",
 		"tool_input":      map[string]any{"command": cmdText},
 	})
-	gateArgs := []string{"-client", "hermes", "-mode", mode, "-shard", shard, "-credential", credPath}
+	gateArgs := []string{"-client", "hermes", "-mode", mode, "-space", shard, "-credential", credPath}
 	if info, ok := detectDaemon(dataDir, netFlag); ok && info != nil {
 		gateArgs = append(gateArgs, "-server", info.URL)
 	}

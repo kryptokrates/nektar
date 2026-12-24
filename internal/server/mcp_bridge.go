@@ -247,7 +247,6 @@ func DetectAnyLiveDaemonInHome(home, preferredDir string) (*DaemonInfo, bool) {
 		add(ActiveDaemonPointerPath(home))
 		add(filepath.Join(home, ".nektar", "test", "daemon.json"))
 		add(filepath.Join(home, ".nektar", "main", "daemon.json"))
-		add(filepath.Join(home, ".nektar", "daemon.json"))
 	}
 	for _, p := range cands {
 		if info, ok := detectLiveDaemonAtFile(p); ok {

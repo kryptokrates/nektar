@@ -37,7 +37,6 @@ func (a *App) bridgePromotedCommunityNoteToMemory(ctx context.Context, sub verdi
 	}
 	payload, err := json.Marshal(map[string]any{
 		"space": "community-pool",
-		"path":  "memory/imports/community-pool/" + sub.ID + ".md",
 		"level": 0,
 		"text":  sub.Markdown,
 		"tags":  []string{"community-pool", "promoted"},

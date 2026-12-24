@@ -1,13 +1,12 @@
 package offers
 
 import (
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
 	"time"
 )
-
-const kvTrustedOfferMounts = "lawbook:trusted_offer_mounts:v1"
 
 // ErrOfferNotMounted is returned fail-closed when an AI agent attempts to query an external
 // paid Hub offer that the local human owner has not activated as a Trusted Mount.
@@ -39,13 +38,30 @@ type TrustedMount struct {
 	UpdatedAt      int64  `json:"updatedAt"`
 }
 
+func (s *Store) replayMounts() map[string]TrustedMount {
+	out := make(map[string]TrustedMount)
+	s.replayStateFrags(policiesShard, kindTrustedOfferMount, func(key string, payload json.RawMessage) {
+		if strings.TrimSpace(key) == "" {
+			return
+		}
+		if string(payload) == "null" {
+			delete(out, key)
+			return
+		}
+		var tm TrustedMount
+		if json.Unmarshal(payload, &tm) == nil {
+			out[key] = tm
+		}
+	})
+	return out
+}
+
 // ListMounts returns all configured Trusted Mounts sorted by HubURL and OfferID.
 func (s *Store) ListMounts() []TrustedMount {
 	if s == nil || s.db == nil {
 		return []TrustedMount{}
 	}
-	var m map[string]TrustedMount
-	_, _ = s.db.GetJSON(kvTrustedOfferMounts, &m)
+	m := s.replayMounts()
 	if len(m) == 0 {
 		return []TrustedMount{}
 	}
@@ -72,8 +88,7 @@ func (s *Store) GetMount(hubURL, offerID string) (*TrustedMount, bool) {
 	if id == "" {
 		return nil, false
 	}
-	var m map[string]TrustedMount
-	_, _ = s.db.GetJSON(kvTrustedOfferMounts, &m)
+	m := s.replayMounts()
 	if len(m) == 0 {
 		return nil, false
 	}
@@ -114,11 +129,7 @@ func (s *Store) SaveMount(in TrustedMount) (TrustedMount, error) {
 	if in.MaxPriceSats == 0 {
 		return TrustedMount{}, errors.New("offers: maxPriceSats must be > 0 for Trusted Mount")
 	}
-	var m map[string]TrustedMount
-	_, _ = s.db.GetJSON(kvTrustedOfferMounts, &m)
-	if m == nil {
-		m = make(map[string]TrustedMount)
-	}
+	m := s.replayMounts()
 	if prev, exists := m[key]; exists {
 		in.Queries = prev.Queries
 		in.SpentSats = prev.SpentSats
@@ -133,8 +144,7 @@ func (s *Store) SaveMount(in TrustedMount) (TrustedMount, error) {
 		}
 	}
 	in.UpdatedAt = time.Now().Unix()
-	m[key] = in
-	if err := s.db.SetJSON(kvTrustedOfferMounts, m); err != nil {
+	if err := s.putStateFrag(policiesShard, kindTrustedOfferMount, key, in); err != nil {
 		return TrustedMount{}, err
 	}
 	return in, nil
@@ -149,13 +159,7 @@ func (s *Store) DeleteMount(hubURL, offerID string) error {
 	if key == "" {
 		return errors.New("offers: hubUrl and offerId are required")
 	}
-	var m map[string]TrustedMount
-	_, _ = s.db.GetJSON(kvTrustedOfferMounts, &m)
-	if m == nil {
-		return nil
-	}
-	delete(m, key)
-	return s.db.SetJSON(kvTrustedOfferMounts, m)
+	return s.putStateFrag(policiesShard, kindTrustedOfferMount, key, nil)
 }
 
 // RecordMountSpend increments settled query count and satoshis spent on a Trusted Mount.
@@ -167,13 +171,11 @@ func (s *Store) RecordMountSpend(hubURL, offerID string, sats uint64) {
 	if key == "" {
 		return
 	}
-	var m map[string]TrustedMount
-	_, _ = s.db.GetJSON(kvTrustedOfferMounts, &m)
+	m := s.replayMounts()
 	if v, ok := m[key]; ok {
 		v.Queries++
 		v.SpentSats += sats
-		m[key] = v
-		_ = s.db.SetJSON(kvTrustedOfferMounts, m)
+		_ = s.putStateFrag(policiesShard, kindTrustedOfferMount, key, v)
 	}
 }
 

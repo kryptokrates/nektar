@@ -1,13 +1,56 @@
 package offers
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 )
+
+func attachTestFragHooks(st *Store, db *store.DB) {
+	type env struct {
+		Kind    string          `json:"kind"`
+		Key     string          `json:"key"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	st.SetFragHooks(func(_ context.Context, shard, kind, key string, payload any) error {
+		pb, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(env{Kind: kind, Key: key, Payload: pb})
+		if err != nil {
+			return err
+		}
+		now := time.Now().Unix()
+		prov := core.Provenance{Source: "offers-test", Time: now}
+		hdp := core.ComputeHDPV2(raw, prov)
+		leaf := core.ComputeLeaf(core.Fragment{Data: raw, Provenance: prov, HDP: hdp})
+		_, _, err = db.AppendFragment(store.FragmentRecord{
+			Shard: shard, HDP: core.ToHex(hdp), Leaf: core.ToHex(leaf),
+			Data: raw, Provenance: core.SerializeProvenance(prov),
+			Class: kind, RecordClass: core.RecordClassFragment, CreatedAt: now, BatchN: -1, LeafIndex: -1,
+		})
+		return err
+	}, func(shard, kind string, fn func(key string, payload json.RawMessage)) {
+		frags, err := db.ListFragments(shard)
+		if err != nil {
+			return
+		}
+		for _, f := range frags {
+			var e env
+			if !f.Forgotten && json.Unmarshal(f.Data, &e) == nil && e.Kind == kind && len(e.Payload) > 0 {
+				fn(e.Key, e.Payload)
+			}
+		}
+	})
+}
 
 func TestRejectCallerQueryFactRuleInjectionAndCapOverflow(t *testing.T) {
 	allowed := map[string]bool{
@@ -60,6 +103,7 @@ func TestProviderCircuitBreakerTrippedPersistenceAndReset(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	st := NewStore(db)
+	attachTestFragHooks(st, db)
 	pubHex := "02" + "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12"
 
 	if _, tripped := st.IsProviderTripped(pubHex); tripped {
@@ -70,6 +114,7 @@ func TestProviderCircuitBreakerTrippedPersistenceAndReset(t *testing.T) {
 
 	// Re-open Store over the same SQLite DB to prove circuit breaker survives daemon restart.
 	restarted := NewStore(db)
+	attachTestFragHooks(restarted, db)
 	reason, tripped := restarted.IsProviderTripped(pubHex)
 	if !tripped || reason == "" {
 		t.Fatalf("expected dishonest oracle to remain circuit-broken across restart, got tripped=%v reason=%q", tripped, reason)

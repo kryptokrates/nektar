@@ -983,7 +983,6 @@ func (h *LoadHarness) SpawnChildDaemon(t *testing.T, ctx context.Context, dataDi
 		"NEKTAR_DATA_DIR="+dataDir,
 		"NEKTAR_API_TOKEN="+apiTok,
 		"NEKTAR_OPERATOR_TOKEN="+opTok,
-		"NEKTAR_NO_OPEN=1",
 		"NEKTAR_ISOLATED_DAEMON=1",
 	)
 	for k, v := range extraEnv {

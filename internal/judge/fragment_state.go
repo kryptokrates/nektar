@@ -46,6 +46,11 @@ func (s *Service) AppendKeyedStateFrag(ctx context.Context, shard, kind, key str
 	return s.appendKeyedStateFrag(ctx, shard, kind, key, payload)
 }
 
+// LatestKeyedStateFrag loads the newest signed, HDP-verified state fragment matching (shard, kind, key).
+func (s *Service) LatestKeyedStateFrag(shard, kind, key string, dst any) bool {
+	return s.latestKeyedStateFrag(shard, kind, key, dst)
+}
+
 // ReplayStateFrags replays valid state fragments of the given kind in chronological sequence order.
 func (s *Service) ReplayStateFrags(shard, kind string, fn func(key string, payload json.RawMessage)) {
 	s.replayStateFrags(shard, kind, fn)

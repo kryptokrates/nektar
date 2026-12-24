@@ -143,6 +143,7 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		bus:            base.EventBus(),
 	}
 	base.SetHooks(svc.buildEngineHooks())
+	svc.offers.SetFragHooks(svc.AppendKeyedStateFrag, svc.ReplayStateFrags)
 	_ = db.RecoverStaleBRC181Escalations(time.Now().Unix())
 	if err := svc.hydrateLawShards(context.Background(), pc, rules); err != nil {
 		_ = base.Close()

@@ -47,7 +47,6 @@ func cmdStatus(args []string) error {
 	asLine := fs.Bool("line", false, "Single-line status snippet for Claude Code /statusline or shell prompts")
 	interactive := fs.Bool("i", false, "Open the interactive Nektar terminal cockpit (`nektar`)")
 	uiFlag := fs.Bool("ui", false, "Alias for -i: open the interactive Nektar terminal cockpit")
-	noAnim := fs.Bool("no-anim", false, "Skip intro animation when launching with -i/--ui")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -67,9 +66,6 @@ func cmdStatus(args []string) error {
 		}
 		if n := strings.TrimSpace(*netName); n != "" {
 			uiArgs = append(uiArgs, "--network", n)
-		}
-		if *noAnim {
-			uiArgs = append(uiArgs, "--no-anim")
 		}
 		return runInteractiveHome(uiArgs)
 	}
@@ -143,7 +139,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 	case disc.RequireVerify || disc.TDD:
 		mode = "Strict"
 	}
-	blocked24h, is24h := cli.CountGateBlockedSince(loadGateTriggerFile(), time.Now().Add(-24*time.Hour).Unix())
+	blocked24h, is24h := cli.CountGateBlockedSince(loadDaemonGateTriggerFile(dataDirFlag, netStr), time.Now().Add(-24*time.Hour).Unix())
 	cwd, _ := os.Getwd()
 	resolvedDir := resolveMemoryDataDir(dataDirFlag, netStr)
 	sum := cli.StatusSummary{

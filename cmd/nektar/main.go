@@ -288,8 +288,7 @@ func shouldPersistActiveProfile(dataDirFlag, effectiveNet string) bool {
 func persistActiveNetworkProfile(effectiveNet, _ string) error {
 	norm := core.NormalizeNetworkDefault(effectiveNet)
 	return core.WriteActiveProfile("", core.ActiveProfile{
-		Network:        norm,
-		MainnetConfirm: norm == "main",
+		Network: norm,
 	})
 }
 

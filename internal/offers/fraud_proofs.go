@@ -1,6 +1,7 @@
 package offers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -10,13 +11,19 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 )
 
-const (
-	kvOracleFraudProofs = "lawbook:oracle_fraud_proofs:v1"
-	maxStoredFraudProof = 256
-)
+func (s *Store) replayFraudProofs() map[string]core.OracleFraudProof {
+	out := make(map[string]core.OracleFraudProof)
+	s.replayStateFrags(accessShard, kindOracleFraudProof, func(key string, payload json.RawMessage) {
+		var fp core.OracleFraudProof
+		if key != "" && json.Unmarshal(payload, &fp) == nil {
+			out[key] = fp
+		}
+	})
+	return out
+}
 
-// RecordAndVerifyFraudProof verifies an ECDSA OracleFraudProof offline, persists it locally,
-// and immediately trips the local circuit breaker for fp.ProviderPubHex.
+// RecordAndVerifyFraudProof verifies an ECDSA OracleFraudProof offline, persists it as a
+// signed fragment in __access__, and immediately trips the local circuit breaker for fp.ProviderPubHex.
 func (s *Store) RecordAndVerifyFraudProof(fp core.OracleFraudProof) (core.OracleFraudProof, error) {
 	if s == nil || s.db == nil {
 		return core.OracleFraudProof{}, errors.New("offers: store unavailable")
@@ -29,28 +36,7 @@ func (s *Store) RecordAndVerifyFraudProof(fp core.OracleFraudProof) (core.Oracle
 	if fp.ReportedAt <= 0 {
 		fp.ReportedAt = time.Now().Unix()
 	}
-
-	var stored map[string]core.OracleFraudProof
-	_, _ = s.db.GetJSON(kvOracleFraudProofs, &stored)
-	if stored == nil {
-		stored = make(map[string]core.OracleFraudProof)
-	}
-	if _, exists := stored[fp.ID]; !exists && len(stored) >= maxStoredFraudProof {
-		// Evict oldest proof if cap reached so fresh fraud proofs always land.
-		var oldestID string
-		var oldestTS int64
-		for id, cur := range stored {
-			if oldestID == "" || cur.ReportedAt < oldestTS {
-				oldestID = id
-				oldestTS = cur.ReportedAt
-			}
-		}
-		if oldestID != "" {
-			delete(stored, oldestID)
-		}
-	}
-	stored[fp.ID] = fp
-	if err := s.db.SetJSON(kvOracleFraudProofs, stored); err != nil {
+	if err := s.putStateFrag(accessShard, kindOracleFraudProof, fp.ID, fp); err != nil {
 		return core.OracleFraudProof{}, err
 	}
 	s.TripProvider(fp.ProviderPubHex, fmt.Sprintf("slashed by verified OracleFraudProof %s (%s)", fp.Kind, fp.ID))
@@ -63,8 +49,7 @@ func (s *Store) ListFraudProofs(providerPubHex string) []core.OracleFraudProof {
 		return nil
 	}
 	filter := strings.ToLower(strings.TrimSpace(providerPubHex))
-	var stored map[string]core.OracleFraudProof
-	_, _ = s.db.GetJSON(kvOracleFraudProofs, &stored)
+	stored := s.replayFraudProofs()
 	if len(stored) == 0 {
 		return nil
 	}

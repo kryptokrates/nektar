@@ -40,7 +40,7 @@ func TestLoad01_ColdStartAndMCPStorm(t *testing.T) {
 		"USERPROFILE":    fakeHome,
 		"NEKTAR_HOME":    fakeHome,
 		"NEKTAR_NETWORK": "testnet",
-	}, "up", "--offline", "--testnet", "--data-dir", initDir, "--no-open", "--json")
+	}, "up", "--offline", "--testnet", "--data-dir", initDir, "--json")
 	coldDur := time.Since(cStart)
 	coldRec.Record(coldDur, err)
 	if err != nil {

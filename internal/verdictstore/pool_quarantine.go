@@ -275,7 +275,6 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 		Title:          strings.TrimSpace(in.Title),
 		AuthorPubHex:   authorHex,
 		AuthorPKHHex:   authorPKH,
-		QuarantinePath: "memory/imports/" + id + ".md",
 		Markdown:       in.Markdown,
 		ContentSHA256:  contentSHA,
 		CleanScan:      len(bans) == 0,

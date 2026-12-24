@@ -13,7 +13,7 @@ import (
 func TestInteractiveHomeRefusesNonTTYWithoutHanging(t *testing.T) {
 	t.Setenv("NEKTAR_NO_TTY", "1")
 	t.Setenv("NEKTAR_FORCE_TTY", "")
-	err := runInteractiveHome([]string{"--no-anim"})
+	err := runInteractiveHome(nil)
 	if err == nil {
 		t.Fatal("expected runInteractiveHome to return actionable error when stdout is not a TTY")
 	}
@@ -114,7 +114,7 @@ func TestCmdStatusInteractiveAndLineFlags(t *testing.T) {
 	if err := cmdStatus([]string{"--line", "--json"}); err == nil || !strings.Contains(err.Error(), "cannot combine") {
 		t.Fatalf("expected incompatible flag error for `status --line --json`, got: %v", err)
 	}
-	if err := cmdStatus([]string{"-i", "--no-anim"}); err == nil || !strings.Contains(err.Error(), "TTY") {
+	if err := cmdStatus([]string{"-i"}); err == nil || !strings.Contains(err.Error(), "TTY") {
 		t.Fatalf("expected `status -i` to fail fast on non-TTY, got: %v", err)
 	}
 

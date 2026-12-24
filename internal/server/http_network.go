@@ -16,7 +16,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 // SwitchNetworkInput configures an atomic 1-toggle profile switch (`POST /v1/network/switch`).
@@ -171,7 +170,7 @@ func (tb *Toolbox) ExecSwitchNetwork(ctx context.Context, in SwitchNetworkInput)
 	spec := core.SpecForNetwork(raw)
 	targetURL := fmt.Sprintf("http://127.0.0.1:%d", spec.DefaultHTTPPort)
 	targetDir := core.ProfileDataDir("", raw)
-	profRec := core.ActiveProfile{Network: raw, MainnetConfirm: raw == "main"}
+	profRec := core.ActiveProfile{Network: raw}
 	isolated := os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" || strings.HasPrefix(tb.dataDir, os.TempDir())
 	if !isolated {
 		if err := core.WriteActiveProfile("", profRec); err != nil {
@@ -221,7 +220,7 @@ func autoStartSiblingDaemon(ctx context.Context, raw string, defaultPort int) (b
 	if eErr != nil || exePath == "" {
 		return false, ""
 	}
-	upArgs := []string{"up", "--network", raw, "--no-open", "--json"}
+	upArgs := []string{"up", "--network", raw, "--json"}
 	sCtx, sCancel := context.WithTimeout(ctx, 20*time.Second)
 	defer sCancel()
 	cmd := exec.CommandContext(sCtx, exePath, upArgs...)
@@ -265,25 +264,24 @@ type persistedSpendGuardLimits struct {
 	MaxFeePerTxSats uint64 `json:"maxFeePerTxSats,omitempty"`
 }
 
-const spendGuardLimitsKVKey = "spend_guard_limits_v1"
+const kindSpendGuardLimits = "spend-guard-limits"
 
-func persistSpendGuardLimitsKV(db *store.DB, maxFee, maxDay uint64) {
-	if db == nil {
+func persistSpendGuardLimitsKV(ctx context.Context, mem *judge.Service, maxFee, maxDay uint64) {
+	if mem == nil {
 		return
 	}
-	_ = db.SetJSON(spendGuardLimitsKVKey, persistedSpendGuardLimits{
+	_ = mem.AppendKeyedStateFrag(ctx, judge.PoliciesShard, kindSpendGuardLimits, "default", persistedSpendGuardLimits{
 		MaxPerDaySats:   maxDay,
 		MaxFeePerTxSats: maxFee,
 	})
 }
 
 func restoreSpendGuardLimitsFromKV(mem *judge.Service) {
-	if mem == nil || mem.DB() == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
+	if mem == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
 		return
 	}
 	var saved persistedSpendGuardLimits
-	ok, err := mem.DB().GetJSON(spendGuardLimitsKVKey, &saved)
-	if err != nil || !ok || (saved.MaxPerDaySats == 0 && saved.MaxFeePerTxSats == 0) {
+	if !mem.LatestKeyedStateFrag(judge.PoliciesShard, kindSpendGuardLimits, "default", &saved) || (saved.MaxPerDaySats == 0 && saved.MaxFeePerTxSats == 0) {
 		return
 	}
 	mem.Chain().SpendGuard().SetLimits(saved.MaxFeePerTxSats, saved.MaxPerDaySats)
@@ -307,7 +305,7 @@ func (tb *Toolbox) ExecUpdateSpendGuard(ctx context.Context, in UpdateSpendGuard
 		maxFee = curFee
 	}
 	sg.SetLimits(maxFee, maxDay)
-	persistSpendGuardLimitsKV(tb.mem.DB(), maxFee, maxDay)
+	persistSpendGuardLimitsKV(ctx, tb.mem, maxFee, maxDay)
 	spent, newDay, newFee, txCnt := sg.Stats()
 	if tb.sessionAudit != nil {
 		_, _ = tb.sessionAudit.AppendEvent("spendguard_updated", map[string]any{

@@ -52,11 +52,6 @@ func resolveExistingHubDir(dirFlag string, explicit bool) string {
 	if hasHub(dirFlag) || explicit {
 		return dirFlag
 	}
-	home, _ := os.UserHomeDir()
-	legacy := filepath.Join(home, "nektar-hub")
-	if hasHub(legacy) {
-		return legacy
-	}
 	return dirFlag
 }
 

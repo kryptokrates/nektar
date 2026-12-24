@@ -126,16 +126,16 @@ func TestUpOfflineAcceptsNoOpenFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = w
-	initErr := cmdInit([]string{"--no-open", "--json", "--network", "memory", "--data-dir", dir})
+	initErr := cmdInit([]string{"--json", "--network", "memory", "--data-dir", dir})
 	_ = w.Close()
 	os.Stdout = origStdout
 	outBytes, _ := io.ReadAll(r)
 	if initErr != nil {
-		t.Fatalf("cmdInit --no-open --json failed: %v\noutput:\n%s", initErr, string(outBytes))
+		t.Fatalf("cmdInit --json failed: %v\noutput:\n%s", initErr, string(outBytes))
 	}
 	var parsed map[string]any
 	if err := json.Unmarshal(outBytes, &parsed); err != nil {
-		t.Fatalf("expected valid JSON output from cmdInit --no-open --json: %v\nraw:\n%s", err, string(outBytes))
+		t.Fatalf("expected valid JSON output from cmdInit --json: %v\nraw:\n%s", err, string(outBytes))
 	}
 	if ok, _ := parsed["ok"].(bool); !ok {
 		t.Fatalf("expected ok=true in cmdInit output, got: %v", parsed)

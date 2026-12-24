@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,7 +16,7 @@ import (
 
 // DaemonJudgeJSON sends a short-timeout loopback JSON request to the local Rules daemon (:18420).
 func DaemonJudgeJSON(baseURL, token, method, path string, in, out any) bool {
-	if strings.TrimSpace(baseURL) == "" || strings.TrimSpace(os.Getenv("NEKTAR_GATE_TRIGGERS_FILE")) != "" {
+	if strings.TrimSpace(baseURL) == "" {
 		return false
 	}
 	var body io.Reader
@@ -77,45 +75,6 @@ func FetchDaemonGateEvents(baseURL, token string) ([]DaemonGateDecisionView, boo
 		return nil, false
 	}
 	return resp.Events, true
-}
-
-// LoadGateTriggerFile reads a local gate-trigger spool JSON safely.
-func LoadGateTriggerFile(p string) GateTriggerFile {
-	data := GateTriggerFile{Counters: make(map[string]GateTriggerCounter)}
-	if raw, err := os.ReadFile(filepath.Clean(p)); err == nil { //nolint:gosec // local stats file
-		_ = json.Unmarshal(raw, &data)
-	}
-	if data.Counters == nil {
-		data.Counters = make(map[string]GateTriggerCounter)
-	}
-	return data
-}
-
-// SaveAtomicJSON writes encoded JSON to p using CreateTemp + 0600 + Rename.
-func SaveAtomicJSON(p, tmpPattern string, v any) error {
-	if strings.TrimSpace(p) == "" {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmpF, err := os.CreateTemp(filepath.Dir(p), tmpPattern)
-	if err != nil {
-		return err
-	}
-	tmp := tmpF.Name()
-	_, wErr := tmpF.Write(append(raw, '\n'))
-	_ = tmpF.Close()
-	_ = os.Chmod(tmp, 0o600) //nolint:gosec // private owner state file
-	if wErr != nil || os.Rename(tmp, filepath.Clean(p)) != nil {
-		_ = os.Remove(tmp)
-		return wErr
-	}
-	return nil
 }
 
 // HostGlassWallStatus reads live Glass Wall status from GET /v1/glass-wall/config.

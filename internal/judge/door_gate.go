@@ -224,7 +224,6 @@ func (s *Service) ensureDefaultDoorGovernanceRule(ctx context.Context, shard str
 	_, err := s.CommitRules(ctx, CommitRulesInput{
 		Shard: sh,
 		Tier:  0,
-		Path:  "rules/doors_default.mg",
 		Rules: []string{
 			`can_unlock_door(Caller, Vault, Door) :- door_request_verified(Caller, Vault, Door), !forbid_door(Caller, Vault, Door), !revoked_device(Caller).`,
 		},
@@ -572,7 +571,6 @@ func (s *Service) proveAndEmitDoorVerdict(
 	if _, err := s.AssertFact(ctx, AssertFactInput{
 		Shard:      shard,
 		Tier:       0,
-		Path:       fmt.Sprintf("facts/door_auth_%s.mg", strings.ToLower(doorIdent)),
 		Atoms:      []string{fmt.Sprintf(`door_request_verified(%q, %q, %q)`, callerPub, vault, doorIdent)},
 		Annotation: fmt.Sprintf("basis=%s space=%s", authBasis, space),
 	}); err != nil {

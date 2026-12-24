@@ -32,7 +32,7 @@ func TestTestnetChaos01_OnboardAndMCP(t *testing.T) {
 		"USERPROFILE":    fakeHome,
 		"NEKTAR_HOME":    fakeHome,
 		"NEKTAR_NETWORK": "testnet",
-	}, "up", "--offline", "--testnet", "--data-dir", initDir, "--no-open", "--json")
+	}, "up", "--offline", "--testnet", "--data-dir", initDir, "--json")
 	if err != nil {
 		t.Fatalf("compiled `nektar up --offline --testnet` failed: %v\n%s", err, out)
 	}

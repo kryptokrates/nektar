@@ -10,13 +10,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 )
@@ -25,29 +25,6 @@ const (
 	defaultProtectShard    = "safety"
 	localGateAgentBaseName = "local-gate"
 )
-
-var spendLimitRe = regexp.MustCompile(`^([0-9]+)\s*([a-zA-Z]*)$`)
-
-func parseSpendLimitSpec(raw string) (amountStr, currency string, err error) {
-	clean := strings.TrimSpace(raw)
-	m := spendLimitRe.FindStringSubmatch(clean)
-	if len(m) != 3 {
-		return "", "", fmt.Errorf("invalid --spend-limit %q (examples: 50eur, 5000sats, 25usd, 100chf)", raw)
-	}
-	amountStr = m[1]
-	currency = strings.ToLower(strings.TrimSpace(m[2]))
-	if currency == "" {
-		currency = "sats"
-	}
-	switch currency {
-	case "sats", "sat":
-		currency = "sats"
-	case "eur", "usd", "chf":
-	default:
-		return "", "", fmt.Errorf("unsupported currency %q in --spend-limit (supported: sats, eur, usd, chf)", currency)
-	}
-	return amountStr, currency, nil
-}
 
 func resolveLocalGateIdentityAndCredPaths() (idPath, credPath string) {
 	return resolveLocalGateIdentityAndCredPathsForHome("")
@@ -409,6 +386,9 @@ Flags:
 	off := fs.Bool("off", false, "Disarm IDE pre-tool safety hooks without touching memory hooks")
 	statusOnly := fs.Bool("status", false, "Show current Safety Shield status")
 	testTarget := fs.String("test", "", "Test a shell command against the live Safety Shield and print its signed receipt")
+	fromFrag := fs.String("from-fragment", "", "Promote Memory Fragment <space>#<seq> directly into an enforced Active Law gate")
+	fragTpl := fs.String("template", "auto", "Active Law template for --from-fragment (auto|forbid_cmd|forbid_write|mangle)")
+	fragPat := fs.String("target", "", "Optional target pattern or clause for --from-fragment")
 	noHooks := fs.Bool("no-hooks", false, "Compile pack and mint credential without modifying IDE hook configs")
 	noDaemon := fs.Bool("no-daemon", false, "Apply rules directly without starting background daemon")
 	homeFlag := fs.String("home", "", "Home directory override for IDE hook discovery")
@@ -484,12 +464,30 @@ Flags:
 	if strings.TrimSpace(*testTarget) != "" {
 		return runProtectLiveTest(strings.TrimSpace(*testTarget), shardVal, *strict, *dataDir, getNet(), *asJSON)
 	}
+	if strings.TrimSpace(*fromFrag) != "" {
+		effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		compURL := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
+		if compURL == "" {
+			compURL = "http://" + companionAddrForNetwork(effNet)
+		}
+		out, fErr := cli.PromoteFragmentViaCompanionHTTP(ctx, compURL, readCompanionBearerToken(effNet), *fromFrag, shardVal, *fragTpl, *fragPat)
+		if fErr != nil {
+			return fErr
+		}
+		if *asJSON {
+			return printJSON(out)
+		}
+		fmt.Printf("✓ Armed Active Law gate from fragment %s (%v -> %v)\n", strings.TrimSpace(*fromFrag), out["templateKind"], out["targetPattern"])
+		return nil
+	}
 
 	selectedPack := strings.TrimSpace(*packFlag)
 	params := make(map[string]string)
 	switch {
 	case strings.TrimSpace(*spendLimit) != "":
-		amt, cur, pErr := parseSpendLimitSpec(*spendLimit)
+		amt, cur, pErr := cli.ParseSpendLimitSpec(*spendLimit)
 		if pErr != nil {
 			return pErr
 		}

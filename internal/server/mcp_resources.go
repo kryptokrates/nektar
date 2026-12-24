@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -362,7 +363,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 		if sp == "" {
 			sp = "safety"
 		}
-		if comp, ok := tb.fetchCompanionResourceJSON(ctx, "/v1/spaces/"+sp+"/active-law"); ok {
+		if comp, ok := tb.fetchCompanionResourceJSON(ctx, "/v1/spaces/"+url.PathEscape(sp)+"/active-law"); ok {
 			return jsonResourceResult(req.Params.URI, comp), nil
 		}
 		maxT := 0

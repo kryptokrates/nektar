@@ -3,6 +3,7 @@ package localapp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -48,6 +49,12 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 			curMode = m
 			return "ok", nil
 		},
+		VerifyPayload: func(_ context.Context, filename string, rawBytes []byte, textInput string) (string, error) {
+			if len(rawBytes) > 0 {
+				return "verified:" + filename, nil
+			}
+			return "verified:" + textInput, nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("newBridgeServer: %v", err)
@@ -63,8 +70,17 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 	}
 	rawIndex, _ := io.ReadAll(respIndex.Body)
 	_ = respIndex.Body.Close()
-	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "tile-brain") || !strings.Contains(string(rawIndex), "/logo.svg") {
-		t.Fatalf("expected embedded Control Panel HTML, got code=%d len=%d", respIndex.StatusCode, len(rawIndex))
+	if respIndex.StatusCode != http.StatusOK || !strings.Contains(string(rawIndex), "tab-brain") || !strings.Contains(string(rawIndex), "tab-law") || !strings.Contains(string(rawIndex), "/logo.svg") {
+		t.Fatalf("expected Startpage-Unified Control Panel HTML, got code=%d len=%d", respIndex.StatusCode, len(rawIndex))
+	}
+	respFont, err := cli.Get(b.baseURL + "/fonts/plus-jakarta-sans-latin.woff2")
+	if err != nil {
+		t.Fatalf("GET offline WOFF2 font: %v", err)
+	}
+	fontBytes, _ := io.ReadAll(respFont.Body)
+	_ = respFont.Body.Close()
+	if respFont.StatusCode != http.StatusOK || len(fontBytes) < 20_000 {
+		t.Fatalf("expected embedded offline WOFF2 font (>=20KB), got code=%d len=%d", respFont.StatusCode, len(fontBytes))
 	}
 
 	rebindReq, _ := http.NewRequest(http.MethodGet, b.baseURL+"/", nil)
@@ -129,5 +145,13 @@ func TestBridgeSessionAuthHostGuardAndLoopbackProxy(t *testing.T) {
 	code, _ = doAuth(http.MethodGet, "/api/memory/v1/health", nil)
 	if code != http.StatusOK || gotMemBearer != "Bearer mem-http-tok" {
 		t.Fatalf("memory proxy failed to inject server-side bearer token: code=%d bearer=%q", code, gotMemBearer)
+	}
+
+	code, vOut := doAuth(http.MethodPost, "/api/host/verify", map[string]any{
+		"filename":      "card.proof.html",
+		"payloadBase64": base64.StdEncoding.EncodeToString([]byte("<html>proof</html>")),
+	})
+	if code != http.StatusOK || vOut["ok"] != true || vOut["detail"] != "verified:card.proof.html" {
+		t.Fatalf("expected in-memory /api/host/verify to succeed without path prompt, got code=%d out=%+v", code, vOut)
 	}
 }

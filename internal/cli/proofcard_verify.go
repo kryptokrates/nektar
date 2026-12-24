@@ -1,15 +1,22 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -103,4 +110,43 @@ func ExtractVerifiedProofCardZip(label string, rawHTML []byte) ([]byte, error) {
 		return nil, fmt.Errorf("TAMPER DETECTED in Proof Card archive payload: SHA-256 %s != signed %s", gotZip, meta.ArchiveSha256)
 	}
 	return zipBytes, nil
+}
+
+// PromoteFragmentViaCompanionHTTP parses `<space>#<seq>` and posts `/v1/spaces/{space}/active-law` to nektar-memory.
+func PromoteFragmentViaCompanionHTTP(ctx context.Context, memURL, memToken, ref, targetSpace, templateKind, targetPattern string) (map[string]any, error) {
+	sp, seqStr, ok := strings.Cut(strings.TrimSpace(ref), "#")
+	seq, err := strconv.ParseInt(strings.TrimSpace(seqStr), 10, 64)
+	if !ok || strings.TrimSpace(sp) == "" || err != nil || seq <= 0 {
+		return nil, errors.New("invalid --from-fragment (expected <space>#<seq>, e.g. project/nektar#42)")
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"space":         strings.TrimSpace(sp),
+		"seq":           seq,
+		"targetSpace":   strings.TrimSpace(targetSpace),
+		"templateKind":  strings.TrimSpace(templateKind),
+		"targetPattern": strings.TrimSpace(targetPattern),
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(memURL, "/")+"/v1/spaces/"+url.PathEscape(strings.TrimSpace(sp))+"/active-law", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(memToken) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(memToken))
+	}
+	resp, err := (&http.Client{}).Do(req) //nolint:gosec // verified local loopback companion
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	if resp.StatusCode >= 300 {
+		if msg, okM := out["error"].(string); okM && msg != "" {
+			return nil, errors.New(msg)
+		}
+		return nil, fmt.Errorf("companion HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return out, nil
 }

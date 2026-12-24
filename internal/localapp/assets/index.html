@@ -1,74 +1,74 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nektar — Brain &amp; Rules</title>
+  <title>nektar — Brain &amp; Active Law</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <link rel="stylesheet" href="/theme.css">
 </head>
 <body>
   <div id="app" class="shell">
-    <!-- Minimal Svelte-style HeaderBar: Logo + Space | + + ⋯ -->
+    <!-- Sticky Frosted Espresso Topbar (1040px, zero slide-over drawers) -->
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand-cluster">
-          <button id="home-brand-btn" class="brand-btn" type="button">
+          <button id="home-brand-btn" class="brand-btn" type="button" title="Live Hub (Alt+1)">
             <img src="/logo.svg" class="brand-logo" alt="nektar">
-            <span class="brand-name">nektar</span>
+            <span>nektar</span>
           </button>
-          <span class="top-sep" aria-hidden="true"></span>
-          <label class="space-picker" title="Space">
-            <select id="space-select" class="space-select" aria-label="Active Space"></select>
+          <span id="status-dot" class="dot dot-boot" title="Engine status"></span>
+          <label class="space-pill-wrap" title="Active Memory Space">
+            <select id="space-select" class="space-select" aria-label="Active Memory Space"></select>
           </label>
         </div>
 
-        <div class="topbar-actions">
-          <div class="menu-wrap">
-            <button id="add-menu-btn" class="primary-btn sm" type="button" aria-label="New">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-              <span>New</span>
-            </button>
-            <div id="add-menu" class="popover hidden">
-              <button class="pop-item" type="button" data-add="note">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/></svg>
-                <span>Note</span>
-              </button>
-              <button class="pop-item" type="button" data-add="rule">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                <span>Rule</span>
-              </button>
-              <button class="pop-item" type="button" data-add="sell">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-                <span>Sell Space</span>
-              </button>
-            </div>
-          </div>
+        <nav class="pill-tabs" role="tablist" aria-label="Primary Views">
+          <button id="tab-live" class="pill-tab on" role="tab" type="button" data-tab="live" title="Alt+1">
+            <span>Live</span>
+          </button>
+          <button id="tab-brain" class="pill-tab" role="tab" type="button" data-tab="brain" title="Alt+2">
+            <span>Brain</span>
+            <span id="badge-brain" class="tab-badge hidden">0</span>
+          </button>
+          <button id="tab-law" class="pill-tab" role="tab" type="button" data-tab="law" title="Alt+3">
+            <span>Active Law</span>
+            <span id="badge-law" class="tab-badge hidden">0</span>
+          </button>
+          <button id="tab-proofs" class="pill-tab" role="tab" type="button" data-tab="proofs" title="Alt+4">
+            <span>Proofs</span>
+          </button>
+        </nav>
 
+        <div class="topbar-actions">
+          <button id="cmdk-btn" class="kbd-btn" type="button" title="Jump &amp; Commands (Ctrl+K)">
+            <span>Jump</span>
+            <span>Ctrl+K</span>
+          </button>
+          <button id="new-fragment-btn" class="primary-btn sm" type="button">
+            <span>+ Fragment</span>
+          </button>
           <div class="menu-wrap">
-            <button id="more-menu-btn" class="icon-btn square" type="button" aria-label="Menu">
+            <button id="more-menu-btn" class="icon-btn" type="button" aria-label="More">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+              <span id="oracle-live-dot" class="live-indicator-dot hidden"></span>
             </button>
             <div id="more-menu" class="popover hidden">
-              <button class="pop-item" type="button" data-nav="agents">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/></svg>
-                <span>Agents</span>
+              <button class="pop-item" type="button" data-overflow="agents">
+                <span>Agents &amp; Health</span>
               </button>
-              <button class="pop-item" type="button" data-nav="receipts">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                <span>Receipts</span>
+              <button class="pop-item" type="button" data-overflow="oracles">
+                <span>Creator / Live Oracles</span>
+                <span id="oracle-menu-pill" class="pill pill-amber hidden">live</span>
               </button>
-              <button class="pop-item" type="button" data-nav="market">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg>
-                <span>Market</span>
+              <button class="pop-item" type="button" id="menu-materialize-btn">
+                <span>Materialize .md Exit…</span>
               </button>
-              <button class="pop-item" type="button" data-nav="settings">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <button class="pop-item" type="button" data-overflow="settings">
                 <span>Settings</span>
               </button>
               <div class="pop-sep"></div>
               <button id="power-btn" class="pop-item danger" type="button">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
                 <span id="power-label">Stop Nektar</span>
               </button>
             </div>
@@ -77,113 +77,36 @@
       </div>
     </header>
 
-    <!-- Ultra-Calm Main Surface -->
-    <main class="page-column">
+    <main class="app-main">
       <section id="engine-banner" class="banner banner-warn hidden"></section>
 
-      <!-- Hero Status Row (unified single protection mode) -->
-      <section class="hero-row">
-        <div class="hero-status">
-          <span id="status-dot" class="dot dot-boot"></span>
-          <h1 id="hero-title" class="hero-title">Starting…</h1>
-          <span id="hero-meta" class="hero-meta"></span>
-        </div>
-        <button id="open-settings-btn" class="icon-btn square" type="button" title="Settings" aria-label="Settings">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </section>
+      <!-- 1. LIVE TAB: Interactive Startpage Hub SVG + Defense Digest + Fragment Todos & Pulse -->
+      <section id="view-live"></section>
 
-      <!-- 3 Big Quiet Tiles: Brain · Rules · Market -->
-      <section class="tile-grid">
-        <button id="tile-brain" class="tile" type="button">
-          <div class="tile-top">
-            <span class="tile-ico amber">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-            </span>
-            <span id="tile-brain-badge" class="pill vault hidden">0 locked</span>
-          </div>
-          <div id="tile-brain-num" class="tile-num">–</div>
-          <div class="tile-label">Brain</div>
-        </button>
+      <!-- 2. BRAIN TAB: 2-Pane Fragment Stream + .md Preview + View-As + Lineage & Handoff Keys -->
+      <section id="view-brain" class="hidden"></section>
 
-        <button id="tile-rules" class="tile" type="button">
-          <div class="tile-top">
-            <span class="tile-ico ok">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-            </span>
-            <span id="tile-rules-badge" class="pill ok hidden">0 agents</span>
-          </div>
-          <div id="tile-rules-num" class="tile-num">–</div>
-          <div class="tile-label">Rules</div>
-        </button>
+      <!-- 3. ACTIVE LAW TAB: Animated .flow Gate Tester + Fragment Law + Authority + Skip Hashes -->
+      <section id="view-law" class="hidden"></section>
 
-        <button id="tile-market" class="tile" type="button">
-          <div class="tile-top">
-            <span class="tile-ico neutral">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-            </span>
-            <span id="market-badge" class="pill amber hidden"></span>
-          </div>
-          <div id="tile-market-num" class="tile-num">0</div>
-          <div class="tile-label">Market</div>
-        </button>
-      </section>
+      <!-- 4. PROOFS TAB: In-Memory Offline Verify Dropzone + Signed Verdicts + Access Log -->
+      <section id="view-proofs" class="hidden"></section>
 
-      <!-- Actionable Alert (only shown when needed) -->
-      <section id="needs-you-section" class="alert-strip-wrap hidden">
-        <div id="needs-you-list" class="stack-list"></div>
-      </section>
-
-      <!-- Quiet Two-Column Bottom: Todos + Activity -->
-      <div class="mid-grid">
-        <section class="card section-card">
-          <div class="section-head">
-            <h2 class="section-title">Todos <span id="todos-count" class="count-pill">0</span></h2>
-            <button id="toggle-add-todo" class="icon-btn square sm" type="button" aria-label="Add todo">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
-          </div>
-          <form id="todo-form" class="inline-form hidden">
-            <input id="todo-input" class="text-input" type="text" placeholder="Add task…" autocomplete="off">
-            <button class="primary-btn sm" type="submit">Add</button>
-          </form>
-          <div id="todos-list" class="todo-list"></div>
-        </section>
-
-        <section class="card section-card">
-          <div class="section-head">
-            <h2 class="section-title">Activity</h2>
-            <button id="open-receipts-link" class="link-btn subtle" type="button">All →</button>
-          </div>
-          <div id="pulse-list" class="pulse-list"></div>
-        </section>
-      </div>
+      <!-- OVERFLOW IN-PLACE VIEW: Agents & Health · Creator Oracles · Settings -->
+      <section id="view-overflow" class="hidden"></section>
     </main>
 
-    <!-- Slide-Over Focused Sheet -->
-    <aside id="sheet-backdrop" class="sheet-backdrop hidden">
-      <div class="sheet-panel">
-        <div class="sheet-header">
-          <button id="sheet-back-btn" class="back-btn" type="button">← Back</button>
-          <h2 id="sheet-title" class="sheet-title">Details</h2>
-          <div id="sheet-actions" class="sheet-head-actions"></div>
-        </div>
-        <div id="sheet-body" class="sheet-body"></div>
-      </div>
-    </aside>
-
-    <!-- Modal Dialog -->
+    <!-- Modal Dialog (also used for + Fragment, Handoff Keys, Ctrl+K Jump) -->
     <div id="modal-backdrop" class="modal-backdrop hidden">
       <div class="modal-card">
         <div class="modal-head">
           <h3 id="modal-title" class="modal-title">Action</h3>
-          <button id="modal-close" class="icon-btn square sm" type="button">×</button>
+          <button id="modal-close" class="icon-btn sm" type="button" aria-label="Close">×</button>
         </div>
         <div id="modal-body" class="modal-body"></div>
       </div>
     </div>
 
-    <!-- Toast -->
     <div id="toast" class="toast hidden"></div>
   </div>
 

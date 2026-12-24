@@ -130,8 +130,8 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 		require.Less(t, len(rRaw), 4096, "static resource %s exceeded <4 KB budget (%d bytes)", uri, len(rRaw))
 	}
 
-	// Resource templates (`nektar://memory/{m}/tree`, `/log`).
-	for _, tmplURI := range []string{"nektar://memory/playground-lab/tree", "nektar://memory/playground-lab/log"} {
+	// Resource templates (`nektar://memory/{space}/fragments`, `/log`).
+	for _, tmplURI := range []string{"nektar://memory/playground-lab/fragments", "nektar://memory/playground-lab/log"} {
 		st, readRes, rRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 7, "resources/read", map[string]any{"uri": tmplURI})
 		require.Equal(t, http.StatusOK, st, "template %s: %s", tmplURI, string(rRaw))
 		require.Nil(t, readRes["error"], "template %s error: %s", tmplURI, string(rRaw))

@@ -9,7 +9,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"log"
 	"sort"
 	"strings"
@@ -624,27 +623,8 @@ func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error)
 	switch strings.ToLower(strings.TrimSpace(in.Action)) {
 	case "", "config":
 		return tb.verdictStore.ConfigSnapshot(), nil
-	case "pool_list":
-		subs := tb.verdictStore.ListCommunityNotes()
-		return map[string]any{"count": len(subs), "submissions": subs}, nil
-	case "pool_submit":
-		return tb.verdictStore.SubmitCommunityNote(ctx, verdictstore.SubmitPoolNoteInput{
-			ID:           in.SubmissionID,
-			Title:        in.Title,
-			AuthorPubHex: in.AuthorPubHex,
-			Markdown:     in.Markdown,
-		})
-	case "pool_endorse":
-		return tb.verdictStore.EndorseCommunityNoteWithBSV(ctx, verdictstore.EndorsePoolNoteInput{
-			SubmissionID:   in.SubmissionID,
-			PayerPubHex:    in.PayerPubHex,
-			PayerSigHex:    in.PayerSigHex,
-			PaymentBeefHex: in.PaymentBeefHex,
-		})
-	case "pool_evaluate":
-		return tb.verdictStore.EvaluateAndPromoteCommunityNote(ctx, in.AgentID, in.SubmissionID)
 	default:
-		return nil, fmt.Errorf("unsupported store action %q (expected config|pool_list|pool_submit|pool_endorse|pool_evaluate)", in.Action)
+		return nil, fmt.Errorf("unsupported store action %q (expected config)", in.Action)
 	}
 }
 

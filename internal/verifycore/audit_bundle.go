@@ -32,6 +32,7 @@ type AuditFragmentEvidence struct {
 	Class               string                           `json:"class,omitempty"`
 	Distilled           bool                             `json:"distilled,omitempty"`
 	DeltaPatchHash      string                           `json:"deltaPatchHash,omitempty"`
+	OriginHash          string                           `json:"originHash,omitempty"`
 	HDP                 string                           `json:"hdp"`
 	Leaf                string                           `json:"leaf"`
 	MPERoot             string                           `json:"mpeRoot"`
@@ -398,6 +399,14 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 		}
 		deltaB = db
 	}
+	var originB []byte
+	if s := strings.TrimSpace(ev.OriginHash); s != "" {
+		ob, oErr := hex.DecodeString(s)
+		if oErr != nil || len(ob) != 32 {
+			return "", fmt.Errorf("fragment %s#%d invalid 32-byte OriginHash", ev.Shard, ev.Seq)
+		}
+		originB = ob
+	}
 	return core.ToHex(core.ComputeLeafWithEH(core.Fragment{
 		HDP:            hdpBytes,
 		MPERoot:        mpeBytes,
@@ -410,6 +419,7 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 		Tainted:        ev.Tainted,
 		Distilled:      ev.Distilled,
 		DeltaPatchHash: deltaB,
+		OriginHash:     originB,
 	}, ehBytes)), nil
 }
 

@@ -140,7 +140,7 @@ func cmdVerify(args []string) error {
 	if isLawBookJSONOnDisk(target) {
 		return verifyLawBookJSONFileCLI(target, *queryAtom, *expectedPub)
 	}
-	// Standard JSON bundle stream (nektar-bundle/json).
+	// Canonical MemoryPacket (nektar-memory-packet).
 	if isBundleJSONFileOnDisk(target) {
 		return verifyBundleJSONFileCLI(target, *netName, *offlineStructural, *asJSON)
 	}

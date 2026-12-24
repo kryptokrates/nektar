@@ -223,7 +223,7 @@ func cmdRemember(args []string) error {
 }
 
 func cmdShare(args []string) error {
-	return delegateToMemoryCompanion("share", "Preview Shared vs. Private secrets and export a signed JSON snapshot.", args)
+	return delegateToMemoryCompanion("share", "Preview Shared vs. Private secrets and export a signed MemoryPacket.", args)
 }
 
 func cmdHandoff(args []string) error {
@@ -231,7 +231,7 @@ func cmdHandoff(args []string) error {
 }
 
 func cmdAdopt(args []string) error {
-	return delegateToMemoryCompanion("adopt", "Verify a .receipt.json or signed JSON snapshot offline and adopt the solution.", args)
+	return delegateToMemoryCompanion("adopt", "Verify and import a canonical MemoryPacket (nektar-memory-packet) with full Origin & TransferHop lineage.", args)
 }
 
 func cmdUndo(args []string) error {

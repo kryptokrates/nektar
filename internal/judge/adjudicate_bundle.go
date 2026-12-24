@@ -326,6 +326,14 @@ func resolveBundleSealDomain(kr *lattice.KeyRing, shard string) string {
 	return lattice.DefaultDomain
 }
 
+func originHashHex(originJSON string) string {
+	s := strings.TrimSpace(originJSON)
+	if s == "" {
+		return ""
+	}
+	return core.ToHex(core.SHA256([]byte(s)))
+}
+
 func (s *Service) buildKeyRingCitationEvidence(
 	ctx context.Context,
 	ref reasoning.FragmentRef,
@@ -363,6 +371,7 @@ func (s *Service) buildKeyRingCitationEvidence(
 		Class:            rec.Class,
 		Distilled:        rec.Distilled,
 		DeltaPatchHash:   rec.DeltaPatchHash,
+		OriginHash:       originHashHex(rec.OriginJSON),
 		HDP:              rec.HDP,
 		Leaf:             rec.Leaf,
 		Data:             plain,

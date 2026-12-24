@@ -372,7 +372,7 @@ Flags:
 		fs.PrintDefaults()
 	}
 
-	packFlag := fs.String("pack", "", "Rule pack: soul_baseline | overnight_autopilot | web_chat_shield | wallet_spend_guard | community_md_pool")
+	packFlag := fs.String("pack", "", "Rule pack: soul_baseline | overnight_autopilot | web_chat_shield | wallet_spend_guard")
 	autopilot := fs.Bool("autopilot", false, "Shortcut for -pack overnight_autopilot")
 	webShield := fs.Bool("web-shield", false, "Shortcut for -pack web_chat_shield")
 	spendLimit := fs.String("spend-limit", "", "Arm wallet_spend_guard with automatic cap (e.g. 50eur, 5000sats, 25usd)")

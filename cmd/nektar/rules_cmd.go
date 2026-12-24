@@ -368,7 +368,6 @@ func printBuiltinSafetyPacks(lang string, asJSON bool) error {
 		"overnight_autopilot": "nektar protect --autopilot",
 		"web_chat_shield":     "nektar protect --web-shield",
 		"wallet_spend_guard":  "nektar protect --spend-limit 50eur",
-		"community_md_pool":   "nektar protect --pack community_md_pool",
 	}
 	_ = lang
 	for _, p := range packs {

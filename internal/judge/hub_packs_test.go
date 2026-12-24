@@ -21,7 +21,6 @@ func TestApplyParameterizedPackAll5DefaultsPassBuiltInSelfTests(t *testing.T) {
 		{"overnight_autopilot", map[string]string{"agent_id": "nightly-bot"}},
 		{"web_chat_shield", map[string]string{"agent_id": "support-bot"}},
 		{"wallet_spend_guard", map[string]string{"agent_id": "max", "currency": "usd", "max_amount": "400"}},
-		{"community_md_pool", map[string]string{"agent_id": "alice", "min_tip_sats": "250"}},
 	}
 
 	for _, tc := range cases {

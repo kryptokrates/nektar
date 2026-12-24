@@ -187,15 +187,7 @@ type MCPVerifyJudgeInput struct {
 }
 
 type MCPStoreInput struct {
-	Action         string `json:"action" jsonschema:"config|pool_list|pool_submit|pool_endorse|pool_evaluate"`
-	SubmissionID   string `json:"submissionId,omitempty" jsonschema:"Community pool submission ID"`
-	Title          string `json:"title,omitempty" jsonschema:"Community Markdown note title"`
-	AuthorPubHex   string `json:"authorPubHex,omitempty" jsonschema:"Author compressed secp256k1 pubkey hex"`
-	Markdown       string `json:"markdown,omitempty" jsonschema:"Community Markdown content for quarantine"`
-	PayerPubHex    string `json:"payerPubHex,omitempty" jsonschema:"Endorsing payer compressed secp256k1 pubkey hex"`
-	PayerSigHex    string `json:"payerSigHex,omitempty" jsonschema:"Endorsing payer signature hex"`
-	PaymentBeefHex string `json:"paymentBeefHex,omitempty" jsonschema:"Settled SPV AtomicBEEF endorsement payment hex"`
-	AgentID        string `json:"agentId,omitempty" jsonschema:"Agent ID for pool_evaluate"`
+	Action string `json:"action" jsonschema:"config"`
 }
 
 func isNonOperatorCaller(auth CallerAuth) bool {

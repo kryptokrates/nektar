@@ -219,9 +219,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	app.freshness = newFreshnessManager(app)
 	tb.SetFreshness(app.freshness)
 	tb.SetCompanionVerifier(app.tryVerifyCompanionReceipt)
-	if vs != nil {
-		vs.SetOnPoolPromote(app.bridgePromotedCommunityNoteToMemory)
-	}
 	if mem != nil && mem.Chain() != nil && mem.Chain().WalletInterface() != nil {
 		if aSrv, aErr := auth104.New(bgCtx, auth104.Config{
 			Wallet:     mem.Chain().WalletInterface(),

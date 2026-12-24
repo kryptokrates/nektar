@@ -114,35 +114,11 @@ func (s *Store) HasOfferPriceResolver() bool {
 	return s.offerPriceResolver != nil
 }
 
-// Config configures metered Live Pay-Per-Answer BRC-105 Oracles and the 3-Payer Anti-Poisoning Community Pool.
+// Config configures metered Live Pay-Per-Answer BRC-105 Oracles.
 type Config struct {
-	VerdictPriceSats       uint64 // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
-	CheckoutHMACSecret     string // optional shared secret for enterprise fiat checkout tokens
-	AllowZeroConf          *bool  // optional explicit 0-conf policy (nil defaults to false on "main", true on non-main networks)
-	PoolMinEndorsementSats uint64 // optional per-endorsement satoshi floor (0 uses network default: 1,000 on main, 25 on non-main)
-	PoolMinSettledSats     uint64 // optional cumulative settled satoshi floor (0 uses network default: 3,000 on main, 75 on non-main)
-}
-
-func (s *Store) effectivePoolSatsFloors() (minEndorse uint64, minSettled uint64) {
-	s.mu.RLock()
-	eFloor, sFloor := s.cfg.PoolMinEndorsementSats, s.cfg.PoolMinSettledSats
-	s.mu.RUnlock()
-	isMain := s.mem != nil && s.mem.Chain() != nil && s.mem.Chain().Network() == "main"
-	if eFloor == 0 {
-		if isMain {
-			eFloor = MainnetPoolMinEndorsementSats
-		} else {
-			eFloor = DefaultPoolMinEndorsementSats
-		}
-	}
-	if sFloor == 0 {
-		if isMain {
-			sFloor = MainnetPoolMinSettledSats
-		} else {
-			sFloor = DefaultPoolMinSettledSats
-		}
-	}
-	return eFloor, sFloor
+	VerdictPriceSats   uint64 // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
+	CheckoutHMACSecret string // optional shared secret for enterprise fiat checkout tokens
+	AllowZeroConf      *bool  // optional explicit 0-conf policy (nil defaults to false on "main", true on non-main networks)
 }
 
 func (s *Store) allowZeroConf() bool {
@@ -163,31 +139,19 @@ type brc105TxInflightEntry struct {
 	refs int
 }
 
-// Store powers Live Pay-Per-Answer BRC-105 Oracles (zero .zip piracy) and the 3-Payer Anti-Poisoning Community Pool.
+// Store powers Live Pay-Per-Answer BRC-105 Oracles.
 type Store struct {
 	mu                 sync.RWMutex
 	mem                *judge.Service
 	cfg                Config
 	offerPriceResolver BRC105OfferPriceResolver
-	onPoolPromote      func(ctx context.Context, sub CommunityPoolSubmission) error
 	idempotentBodies   map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
 	idempotentBytes    int
 	inflightMu         sync.Mutex
 	inflightTx         map[string]*brc105TxInflightEntry
 }
 
-// SetOnPoolPromote registers a hook invoked whenever a quarantined Community Pool note earns a formal PROVEN verdict
-// (used by the server to bridge promoted Markdown notes into loopback nektar-memory).
-func (s *Store) SetOnPoolPromote(fn func(ctx context.Context, sub CommunityPoolSubmission) error) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.onPoolPromote = fn
-	s.mu.Unlock()
-}
-
-// New creates a Live BRC-105 Oracle & Anti-Poisoning Pool Store backed by mem.
+// New creates a Live BRC-105 Oracle Store backed by mem.
 func New(mem *judge.Service, cfg Config) (*Store, error) {
 	if mem == nil {
 		return nil, errors.New("verdictstore: judge service is required")
@@ -277,18 +241,14 @@ func (s *Store) SettlementStats() SettlementSummary {
 	return out
 }
 
-// ConfigSnapshot returns the active BRC-105 live-oracle and anti-poisoning pool configuration (without exposing HMAC secret).
+// ConfigSnapshot returns the active BRC-105 live-oracle configuration (without exposing HMAC secret).
 func (s *Store) ConfigSnapshot() map[string]any {
-	minEndorse, minSettled := s.effectivePoolSatsFloors()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return map[string]any{
-		"verdictPriceSats":            s.cfg.VerdictPriceSats,
-		"fiatCheckoutEnabled":         strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
-		"acceptZeroConf":              s.allowZeroConf(),
-		"liveOracleEnabled":           true,
-		"communityPoolMinPayers":      DefaultPoolMinUniquePayers,
-		"communityPoolMinEndorseSats": minEndorse,
-		"communityPoolMinSats":        minSettled,
+		"verdictPriceSats":    s.cfg.VerdictPriceSats,
+		"fiatCheckoutEnabled": strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
+		"acceptZeroConf":      s.allowZeroConf(),
+		"liveOracleEnabled":   true,
 	}
 }

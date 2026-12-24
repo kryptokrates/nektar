@@ -230,7 +230,7 @@ func (s *Service) GetPinnedProvenanceOwnerPub(space string) string {
 }
 
 // ApplyILangPack compiles and installs one of the canonical embedded .ilang compliance modules
-// ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard", "community_md_pool") into the active PolicyDAG (and commits any L0
+// ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard") into the active PolicyDAG (and commits any L0
 // Rules safety clauses to shard when shard is non-empty).
 func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*ilangpack.PackSpec, *policy.PolicyDAG, error) {
 	pack, err := ilangpack.GetPack(packID)

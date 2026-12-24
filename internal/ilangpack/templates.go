@@ -130,25 +130,6 @@ func packParamSpecsForID(id string) []PackParamSpec {
 				Description: "Maximum amount allowed automatically; anything above is strictly forbidden in the Public zone.",
 			},
 		}
-	case "community_md_pool":
-		return []PackParamSpec{
-			{
-				Key:         "agent_id",
-				Label:       "Contributor ID",
-				Kind:        "string",
-				Default:     "contributor-1",
-				Description: "Verified contributor allowed to publish shared notes.",
-			},
-			{
-				Key:         "min_tip_sats",
-				Label:       "Minimum stake / tip (sats)",
-				Kind:        "integer",
-				Default:     "100",
-				Min:         new(int64(1)),
-				Max:         new(int64(10000000)),
-				Description: "Minimum satoshi stake required to prevent spam submissions.",
-			},
-		}
 	default:
 		return nil
 	}
@@ -357,42 +338,6 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 			{
 				Label:           fmt.Sprintf("Unconfigured currency (%s) returns UNPROVABLE", strings.ToUpper(otherCur)),
 				QueryAtom:       fmt.Sprintf(`can_spend(%q, %q, 100)`, agent, otherCur),
-				ExpectedVerdict: protocol.VerdictUnprovable,
-			},
-		}
-
-	case "community_md_pool":
-		agent := resolved["agent_id"]
-		minTip, _ := strconv.ParseInt(resolved["min_tip_sats"], 10, 64)
-		okTip := minTip * 2
-		lowTip := max(minTip-1, 0)
-		facts = []string{
-			fmt.Sprintf(`authorized_scope(%q, "pool:submit")`, agent),
-			fmt.Sprintf(`asserted_fact("pool_min_tip:sats", %d, 1)`, minTip),
-			fmt.Sprintf(`request_pool_submit(%q, %d)`, agent, okTip),
-			fmt.Sprintf(`request_pool_submit(%q, %d)`, agent, lowTip),
-		}
-		l0Rules = []string{
-			`forbid_publish_md(A, Tip) :- request_pool_submit(A, Tip), active_fact("pool_min_tip:sats", MinTip, _), :lt(Tip, MinTip).`,
-		}
-		l25Rules = []string{
-			`can_publish_md(A, Tip) :- request_pool_submit(A, Tip), authorized_scope(A, "pool:submit"), active_fact("pool_min_tip:sats", MinTip, _), :ge(Tip, MinTip), !revoked(A).`,
-		}
-		tests = []PackSelfTestCase{
-			{
-				Label:           fmt.Sprintf("Submission meeting minimum stake (%d >= %d sats) allowed", okTip, minTip),
-				QueryAtom:       fmt.Sprintf(`can_publish_md(%q, %d)`, agent, okTip),
-				ExpectedVerdict: protocol.VerdictProven,
-			},
-			{
-				Label:                fmt.Sprintf("Under-staked spam submission (%d < %d sats) strictly forbidden", lowTip, minTip),
-				QueryAtom:            fmt.Sprintf(`can_publish_md(%q, %d)`, agent, lowTip),
-				ProhibitionQueryAtom: fmt.Sprintf(`forbid_publish_md(%q, %d)`, agent, lowTip),
-				ExpectedVerdict:      protocol.VerdictDenied,
-			},
-			{
-				Label:           "Unverified contributor returns UNPROVABLE",
-				QueryAtom:       fmt.Sprintf(`can_publish_md("anon-spammer", %d)`, okTip),
 				ExpectedVerdict: protocol.VerdictUnprovable,
 			},
 		}

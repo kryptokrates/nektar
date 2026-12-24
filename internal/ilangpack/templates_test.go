@@ -10,8 +10,8 @@ func TestRenderParameterizedPackAllCanonicalDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListPacks: %v", err)
 	}
-	if len(packs) != 5 {
-		t.Fatalf("expected 5 canonical packs, got %d", len(packs))
+	if len(packs) != 4 {
+		t.Fatalf("expected 4 canonical packs, got %d", len(packs))
 	}
 	for _, p := range packs {
 		if len(p.Parameters) < 2 {

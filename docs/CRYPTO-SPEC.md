@@ -40,7 +40,7 @@
     U32LE(len(normRecordClass)) || normRecordClass ||
     U32LE(max(level, 0)) ||
     boolByte(public) || boolByte(tainted) || boolByte(distilled) ||
-    pad32(deltaPatchHash)
+    pad32(deltaPatchHash) [|| pad32(originHash)  /* only when OriginJSON non-empty */]
   )
   ```
 - **Frozen historical exception (`protocol/legacy_anchor_v2.go`):** `TagBatchMetaV2` (`"nektar:batch-meta:v2"`) is frozen read-only solely to replay real BSV Mainnet block `#977626` (`bought/mainnet-v1` anchor `n=0`). Enforced by `TestArchNoNewWritersToTagBatchMetaV2`.

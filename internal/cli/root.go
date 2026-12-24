@@ -315,7 +315,7 @@ Sync, Expansion & Infrastructure:
   sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
   ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
   materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments
-  store       [expansion] Live BRC-105 Oracles & 3-Payer Anti-Poisoning Pool
+  store       [expansion] Live BRC-105 Pay-Per-Answer Oracles
   trace       Inspect hash-chained transition records and lineage
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status

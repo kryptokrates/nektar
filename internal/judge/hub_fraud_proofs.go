@@ -16,10 +16,8 @@ import (
 	"github.com/kryptokrates/nektar-core/protocol"
 )
 
-const communityPoolRevocationShard = "community-md-pool"
-
-// RecordOracleFraudProof verifies fp offline, trips the local circuit breaker, bans the slashed wallet
-// in the Community Pool Rules, and best-effort broadcasts fp to hubURL so all other buyers are protected.
+// RecordOracleFraudProof verifies fp offline, trips the local circuit breaker,
+// and best-effort broadcasts fp to hubURL so all other buyers are protected.
 func (s *Service) RecordOracleFraudProof(ctx context.Context, fp protocol.OracleFraudProof, hubURL string) (protocol.OracleFraudProof, error) {
 	if s == nil || s.offers == nil {
 		return protocol.OracleFraudProof{}, fmt.Errorf("memory: offers store unavailable")
@@ -27,14 +25,6 @@ func (s *Service) RecordOracleFraudProof(ctx context.Context, fp protocol.Oracle
 	verified, err := s.offers.RecordAndVerifyFraudProof(fp)
 	if err != nil {
 		return protocol.OracleFraudProof{}, err
-	}
-	// Also assert Public-zone wallet revocation in community-md-pool so a slashed oracle cannot promote pool notes.
-	if _, aErr := s.AssertFact(ctx, AssertFactInput{
-		Shard: communityPoolRevocationShard,
-		Tier:  0,
-		Atoms: []string{fmt.Sprintf("revoked_wallet(%q)", verified.ProviderPubHex)},
-	}); aErr != nil {
-		log.Printf("judge: assert revoked_wallet for slashed oracle %s: %v", verified.ProviderPubHex, aErr)
 	}
 	if base := strings.TrimRight(strings.TrimSpace(hubURL), "/"); base != "" {
 		s.bestEffortBroadcastFraudProof(ctx, base, verified)

@@ -20,7 +20,7 @@ import (
 
 func cmdStore(args []string) error {
 	if len(args) > 0 && isHelpArg(args[0]) {
-		fmt.Println("Usage: nektar store <status|config|list|submit|endorse|evaluate> [flags]")
+		fmt.Println("Usage: nektar store <status|config> [flags]")
 		return nil
 	}
 	sub := "status"
@@ -30,14 +30,6 @@ func cmdStore(args []string) error {
 		rest = args[1:]
 	}
 	fs := flag.NewFlagSet("store "+sub, flag.ContinueOnError)
-	id := fs.String("id", "", "Community pool submission ID")
-	title := fs.String("title", "", "Community Markdown note title")
-	authorPub := fs.String("author-pub", "", "Author compressed pubkey hex")
-	mdFile := fs.String("file", "", "Path to Markdown file for submission")
-	payerPub := fs.String("payer-pub", "", "Endorsing payer compressed pubkey hex")
-	payerSig := fs.String("payer-sig", "", "Endorsing payer signature hex")
-	paymentBeef := fs.String("payment-beef", "", "Settled SPV AtomicBEEF endorsement payment hex")
-	agentID := fs.String("agent", "local-agent", "Agent ID for evaluate")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON (with status)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
@@ -46,24 +38,13 @@ func cmdStore(args []string) error {
 	}
 	ctx := context.Background()
 	effNet := getNet()
-	f := storeCLIFlags{
-		id: *id, title: *title, authorPub: *authorPub, mdFile: *mdFile,
-		payerPub: *payerPub, payerSig: *payerSig, paymentBeef: *paymentBeef, agentID: *agentID, asJSON: *asJSON,
-	}
 	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
-		return runLiveStoreSubcommand(ctx, info, sub, f)
+		return runLiveStoreSubcommand(ctx, info, sub, *asJSON)
 	}
-	return runOfflineStoreSubcommand(ctx, effNet, *dataDir, sub, f)
+	return runOfflineStoreSubcommand(ctx, effNet, *dataDir, sub, *asJSON)
 }
 
-type storeCLIFlags struct {
-	id, title, authorPub, mdFile    string
-	payerPub, payerSig, paymentBeef string
-	agentID                         string
-	asJSON                          bool
-}
-
-func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub string, f storeCLIFlags) error {
+func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub string, asJSON bool) error {
 	switch sub {
 	case "status":
 		cfgOut, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/status", nil)
@@ -71,9 +52,8 @@ func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub st
 			cfgOut, _ = callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
 		}
 		stOut, _ := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/status", nil)
-		poolOut, _ := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/pool/submissions", nil)
-		sum := cli.BuildStoreCreatorSummary(true, cfgOut, stOut, poolOut, collectLiveUnprovableAtoms(ctx, info))
-		if f.asJSON {
+		sum := cli.BuildStoreCreatorSummary(true, cfgOut, stOut, collectLiveUnprovableAtoms(ctx, info))
+		if asJSON {
 			return printPrettyJSON(sum)
 		}
 		fmt.Print(formatConsoleText(cli.FormatStoreCreatorStatus(sum)))
@@ -81,28 +61,8 @@ func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub st
 	case "config":
 		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
 		return firstErrOrPrint(out, err)
-	case "list", "pool-list":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/pool/submissions", nil)
-		return firstErrOrPrint(out, err)
-	case "submit", "pool-submit":
-		rawMD, err := readCLIInputFile(f.mdFile)
-		if err != nil {
-			return err
-		}
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/submit", verdictstore.SubmitPoolNoteInput{
-			ID: f.id, Title: f.title, AuthorPubHex: f.authorPub, Markdown: string(rawMD),
-		})
-		return firstErrOrPrint(out, err)
-	case "endorse", "pool-endorse":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/endorse", verdictstore.EndorsePoolNoteInput{
-			SubmissionID: f.id, PayerPubHex: f.payerPub, PayerSigHex: f.payerSig, PaymentBeefHex: f.paymentBeef,
-		})
-		return firstErrOrPrint(out, err)
-	case "evaluate", "pool-evaluate":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/evaluate", map[string]string{"agentId": f.agentID, "submissionId": f.id})
-		return firstErrOrPrint(out, err)
 	default:
-		return fmt.Errorf("unknown store subcommand %q (expected status|config|list|submit|endorse|evaluate)", sub)
+		return fmt.Errorf("unknown store subcommand %q (expected status|config)", sub)
 	}
 }
 
@@ -120,7 +80,7 @@ func collectLiveUnprovableAtoms(ctx context.Context, info *server.DaemonInfo) []
 	return atoms
 }
 
-func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string, f storeCLIFlags) error {
+func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string, asJSON bool) error {
 	rt, err := openRuntime(ctx, effNet, dataDir, "")
 	if err != nil {
 		return err
@@ -132,26 +92,11 @@ func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string,
 	}
 	switch sub {
 	case "status":
-		return runOfflineStoreStatus(ctx, rt, vs, f.asJSON)
+		return runOfflineStoreStatus(ctx, rt, vs, asJSON)
 	case "config":
 		return printPrettyJSON(vs.ConfigSnapshot())
-	case "list", "pool-list":
-		return printPrettyJSON(vs.ListCommunityNotes())
-	case "submit", "pool-submit":
-		rawMD, rErr := readCLIInputFile(f.mdFile)
-		if rErr != nil {
-			return rErr
-		}
-		res, sErr := vs.SubmitCommunityNote(ctx, verdictstore.SubmitPoolNoteInput{ID: f.id, Title: f.title, AuthorPubHex: f.authorPub, Markdown: string(rawMD)})
-		return firstErrOrPrint(res, sErr)
-	case "endorse", "pool-endorse":
-		res, eErr := vs.EndorseCommunityNoteWithBSV(ctx, verdictstore.EndorsePoolNoteInput{SubmissionID: f.id, PayerPubHex: f.payerPub, PayerSigHex: f.payerSig, PaymentBeefHex: f.paymentBeef})
-		return firstErrOrPrint(res, eErr)
-	case "evaluate", "pool-evaluate":
-		res, vErr := vs.EvaluateAndPromoteCommunityNote(ctx, f.agentID, f.id)
-		return firstErrOrPrint(res, vErr)
 	default:
-		return fmt.Errorf("unknown store subcommand %q (expected status|config|list|submit|endorse|evaluate)", sub)
+		return fmt.Errorf("unknown store subcommand %q (expected status|config)", sub)
 	}
 }
 
@@ -174,7 +119,7 @@ func runOfflineStoreStatus(ctx context.Context, rt *runtimeBundle, vs *verdictst
 		}
 	}
 	wrap := map[string]any{"config": vs.ConfigSnapshot(), "settlement": vs.SettlementStats(), "tunnel": map[string]any{"offerCount": len(pols), "tunnelOfferCount": tunOffers}}
-	sum := cli.BuildStoreCreatorSummary(false, wrap, server.BuildStatus(ctx, rt.mem), vs.ListCommunityNotes(), atoms)
+	sum := cli.BuildStoreCreatorSummary(false, wrap, server.BuildStatus(ctx, rt.mem), atoms)
 	if asJSON {
 		return printPrettyJSON(sum)
 	}

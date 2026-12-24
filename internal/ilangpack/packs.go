@@ -97,18 +97,6 @@ var canonicalPackOrder = []packDescriptor{
 		requireQuorum:        true,
 		maxExternalClearance: 25,
 	},
-	{
-		id:                   "community_md_pool",
-		file:                 "packs/community_md_pool.ilang",
-		label:                "Community Skills & .md Anti-Poisoning",
-		region:               "Shared Knowledge & Tips",
-		jurisdiction:         "COMMUNITY_MD_POOL",
-		summary:              "Anti-poisoning guardrails for shared .md teaching pools & community skills: requires settled SPV & multi-payer quorum, caps pool clearance <= L25, and blocks writes to soul/ or handoff/CURRENT.md.",
-		requireSettledSPV:    true,
-		minKeyEpoch:          1,
-		requireQuorum:        true,
-		maxExternalClearance: 25,
-	},
 }
 
 // CompileAndValidate lowers an iLang v5.0 source document into Mangle atoms, Rules, and PolicyDAG clauses,
@@ -178,7 +166,7 @@ func ListPacks() ([]PackSpec, error) {
 }
 
 // GetPack returns a single compiled canonical .ilang rule pack by ID
-// ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard", "community_md_pool").
+// ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard").
 func GetPack(id string) (*PackSpec, error) {
 	normID := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", "_"))
 	for _, desc := range canonicalPackOrder {
@@ -186,7 +174,7 @@ func GetPack(id string) (*PackSpec, error) {
 			return loadPackDescriptor(desc)
 		}
 	}
-	return nil, fmt.Errorf("ilangpack: unknown rule pack %q (expected soul_baseline, overnight_autopilot, web_chat_shield, wallet_spend_guard, or community_md_pool)", id)
+	return nil, fmt.Errorf("ilangpack: unknown rule pack %q (expected soul_baseline, overnight_autopilot, web_chat_shield, or wallet_spend_guard)", id)
 }
 
 func loadPackDescriptor(desc packDescriptor) (*PackSpec, error) {

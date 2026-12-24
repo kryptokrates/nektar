@@ -11,8 +11,8 @@ func TestEmbeddedPacksCompileAndEnforcePolicyDAG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListPacks: %v", err)
 	}
-	if len(packs) != 5 {
-		t.Fatalf("expected 5 embedded Hermes-first packs, got %d", len(packs))
+	if len(packs) != 4 {
+		t.Fatalf("expected 4 embedded Hermes-first packs, got %d", len(packs))
 	}
 
 	var allRules []string
@@ -126,27 +126,5 @@ func TestEmbeddedPacksCompileAndEnforcePolicyDAG(t *testing.T) {
 		"keyring_epoch": "2",
 	}); err != nil || !allow {
 		t.Fatalf("expected WALLET_SPEND_GUARD settled+quorum+epoch2 L25 to be permitted, got allow=%v err=%v", allow, err)
-	}
-
-	// 5. Community Skills & .md Anti-Poisoning: requires settled SPV + quorum, <= L25, and blocks soul/ writes.
-	if allow, err := dag.AuthorizeWithContext(owner, "disclose", resL25, map[string]string{
-		"jurisdiction":  "COMMUNITY_MD_POOL",
-		"spv_settled":   "true",
-		"quorum_signed": "false",
-	}); err != nil || allow {
-		t.Fatalf("expected COMMUNITY_MD_POOL without quorum to be denied, got allow=%v err=%v", allow, err)
-	}
-	if allow, err := dag.AuthorizeWithContext(owner, "read", resL25, map[string]string{
-		"ilang_verb":  "WRIT",
-		"gate_target": "/workspace/soul/soul.md",
-	}); err != nil || allow {
-		t.Fatalf("expected COMMUNITY_MD_POOL WRIT to soul/ to be denied, got allow=%v err=%v", allow, err)
-	}
-	if allow, err := dag.AuthorizeWithContext(owner, "disclose", resL25, map[string]string{
-		"jurisdiction":  "COMMUNITY_MD_POOL",
-		"spv_settled":   "true",
-		"quorum_signed": "true",
-	}); err != nil || !allow {
-		t.Fatalf("expected COMMUNITY_MD_POOL L25 settled+quorum to be permitted, got allow=%v err=%v", allow, err)
 	}
 }

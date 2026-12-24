@@ -67,8 +67,8 @@ func TestPhase2SideChannelsAndClearanceVerification(t *testing.T) {
 	if err := json.Unmarshal(storedFrag.KeyedMeta, &env); err != nil {
 		t.Fatalf("unmarshal KeyedMeta: %v", err)
 	}
-	if env.Scheme != lattice.SchemeV4GGM || env.PolicyHash == "" || env.Timestamp <= 0 || env.RefRoot == "" {
-		t.Fatalf("expected CLKA v4 GGM context-bound envelope, got %+v", env)
+	if env.Scheme != lattice.SchemeV5GGM || env.PolicyHash == "" || env.Timestamp <= 0 || env.RefRoot == "" {
+		t.Fatalf("expected CLKA v5 GGM context-bound envelope, got %+v", env)
 	}
 
 	// O-07: Encrypted BlobObject.ContentSHA256 must NOT equal unsalted SHA256(plaintext).

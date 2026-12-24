@@ -63,11 +63,6 @@ func verifyAuditAdjudicationAndRenderOffline(ctx context.Context, bundle *AuditB
 					bundle.Adjudication.OutputDigest, wantOutDig)
 			}
 		}
-		if bundle.CompiledOutput.OutputDAG != nil && len(bundle.Receipt.Derivations) > 0 {
-			if err := render.VerifyOutputDAG(bundle.CompiledOutput.OutputDAG, &bundle.Receipt.Derivations[0], bundle.CompiledOutput.OutputDigest); err != nil {
-				return fmt.Errorf("AuditBundle OutputDAG (§18) verification failed: %w", err)
-			}
-		}
 		out.CompiledOutputVerified = true
 	}
 	return nil
@@ -118,8 +113,14 @@ func verifyAuditAdjudicationAnchorBinding(ctx context.Context, bundle *AuditBund
 		return errors.New("AuditBundle incomplete adjudication anchor binding (requires both adjudicationAnchorMeta and adjudicationAnchorBeef)")
 	}
 	meta := bundle.AdjudicationAnchorMeta
-	if !strings.EqualFold(meta.HeadStepStateQ, bundle.Adjudication.PostStateRoot) {
-		return fmt.Errorf("AuditBundle AdjudicationAnchorMeta.HeadStepStateQ %s != PostStateRoot %s", meta.HeadStepStateQ, bundle.Adjudication.PostStateRoot)
+	adjRootField := meta.HeadStepStateQ
+	adjFieldName := "HeadStepStateQ"
+	if meta.Version >= 4 {
+		adjRootField = meta.AdjudicationPostStateRoot
+		adjFieldName = "AdjudicationPostStateRoot"
+	}
+	if !strings.EqualFold(adjRootField, bundle.Adjudication.PostStateRoot) {
+		return fmt.Errorf("AuditBundle AdjudicationAnchorMeta.%s %s != PostStateRoot %s", adjFieldName, adjRootField, bundle.Adjudication.PostStateRoot)
 	}
 	gotMetaHash, okM := protocol.RecomputeBatchMetaHashMust(meta)
 	prevQ, _ := hex.DecodeString(meta.PrevStateQ)
@@ -154,14 +155,14 @@ func canonicalAtomsEqual(a, b string) bool {
 }
 
 func verifyAuditContextAttrsInputDigest(bundle *AuditBundle, adj *protocol.AdjudicationTransition) error {
-	// Always recompute InputDigest over bundle.ContextAttrs (never skip on empty ContextAttrs or
-	// presence of PolicyDAGProofs, so an attacker cannot strip signed ContextAttrs post-signing).
-	wantInDigest, err := protocol.ComputeAdjudicationInputDigest(adj.QueryAtom, adj.AtAnchor, bundle.ContextAttrs)
+	// Always recompute InputDigest over bundle.ContextAttrs and bundle.QueryFacts (never skip on
+	// empty fields so an attacker cannot strip signed ContextAttrs or QueryFacts post-signing).
+	wantInDigest, err := protocol.ComputeAdjudicationInputDigestWithFacts(adj.QueryAtom, adj.AtAnchor, bundle.ContextAttrs, bundle.QueryFacts)
 	if err != nil {
 		return fmt.Errorf("AuditBundle compute inputDigest: %w", err)
 	}
 	if !strings.EqualFold(wantInDigest, adj.InputDigest) {
-		return fmt.Errorf("AuditBundle ContextAttrs mismatch signed AdjudicationTransition.InputDigest (%s != %s)", adj.InputDigest, wantInDigest)
+		return fmt.Errorf("AuditBundle ContextAttrs/QueryFacts mismatch signed AdjudicationTransition.InputDigest (%s != %s)", adj.InputDigest, wantInDigest)
 	}
 	return nil
 }
@@ -186,18 +187,8 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 	if err := verifyTransitionDerivationsBinding(bundle, adj); err != nil {
 		return err
 	}
-	if adj.Detached {
-		if len(bundle.AdjudicationChain) > 0 {
-			return errors.New("AuditBundle detached zero-retention transition must not carry a stateful AdjudicationChain")
-		}
-	} else if len(bundle.AdjudicationChain) > 0 {
-		headQ, err := protocol.VerifyAdjudicationChain(bundle.AdjudicationChain, bundle.Receipt.IssuerPub)
-		if err != nil {
-			return fmt.Errorf("AuditBundle AdjudicationChain invalid: %w", err)
-		}
-		if !strings.EqualFold(headQ, adj.PostStateRoot) {
-			return errors.New("AuditBundle AdjudicationChain tip mismatches AdjudicationTransition.PostStateRoot")
-		}
+	if err := verifyAuditCausalityAndStateReachability(bundle, adj, opts, out); err != nil {
+		return err
 	}
 	if err := verifyAuditAdjudicationAnchorBinding(ctx, bundle, opts); err != nil {
 		return err

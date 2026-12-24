@@ -15,7 +15,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -119,15 +118,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cardURL, err := receipt.EncodeProofCardBundleURL("", rawBundle)
-	if err != nil {
-		log.Fatalf("encode Proof Card URL: %v", err)
-	}
 
 	fmt.Println("3. Safe Share Summary:")
 	fmt.Println("   [SHARED]  Verified fix, passing test check, derivation proof, and signer signature")
-	fmt.Println("   [PRIVATE] L80 customer merchant record stays encrypted and excluded from Proof Card")
+	fmt.Println("   [PRIVATE] L80 customer merchant record stays encrypted and excluded from receipt JSON")
 	fmt.Println()
-	fmt.Printf("4. 1-Click Proof Card (verified offline=%v, %d citations checked, no account needed):\n", ver.OK, ver.CitationsVerified)
-	fmt.Printf("   %s\n", cardURL)
+	fmt.Printf("4. Offline Receipt JSON (%d bytes, verified offline=%v, %d citations checked, no account needed)\n", len(rawBundle), ver.OK, ver.CitationsVerified)
 }

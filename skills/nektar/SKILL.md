@@ -2,7 +2,7 @@
 name: nektar
 description: >
   Shared local Agent Memory, Rules, zero-token verification-before-completion gates, and
-  offline self-verifying .proof.html Proof Cards across Hermes, OpenClaw, Claude Code, Codex, Cursor,
+  offline signed .zip / .receipt.json proofs across Hermes, OpenClaw, Claude Code, Codex, Cursor,
   Windsurf, and parallel Git worktrees. Layers cleanly underneath workflow skills like obra/superpowers and gstack.
 ---
 
@@ -32,5 +32,5 @@ Optional zero-token engineering discipline gates (enforced in `<5 ms` by hooks w
 5. **Formal allow/deny checks (`adjudicate`):** For policy or spend boundaries, call `adjudicate(space="<space>", queryAtom="<atom>")` and respect `DENIED` / `UNPROVABLE` fail-closed.
 6. **Checkable offline proofs (`verify` & `nektar share`):**
    - Only cite a `nektarr1.*` receipt literally returned by `adjudicate`, `verify`, or `nektar share` — never invent a receipt token.
-   - Generate a secret-scrubbed offline Proof Card with `nektar share -open` and verify any `.proof.html`, `.receipt.json`, or `.zip` archive offline via `nektar verify <file>`.
+   - Export a secret-scrubbed offline proof bundle with `nektar share -out fix.zip` and verify any `.receipt.json`, signed JSON snapshot, or `.zip` archive offline in the local Nektar app or via `nektar verify <file>`.
    - Epistemic honesty: proofs establish that cited records and verification steps were recorded and unaltered — never that an external axiom is objectively true in the real world.

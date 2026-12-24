@@ -34,6 +34,7 @@ var bannedSection2ImportSubstrings = []string{
 	"onnxruntime",
 	"jdkato/prose",
 	"gonum.org/v1/gonum/mat",
+	"archive/zip",
 }
 
 var section2PureFormalPkgs = map[string]bool{

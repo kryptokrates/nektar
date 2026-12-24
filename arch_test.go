@@ -18,9 +18,10 @@ const moduleInternalPrefix = "github.com/kryptokrates/nektar/internal/"
 // packageLayer defines Nektar's directed architectural layering for Rules internal/* packages.
 // Foundational verifiable storage, crypto, wallet, chain, memrepo, lattice, and hub packages live in nektar-core.
 var packageLayer = map[string]int{
-	// Layer 0: pure-Go shell AST canonicalizer & peer-auth IPC transport helper.
+	// Layer 0: pure-Go shell AST canonicalizer, peer-auth IPC transport helper, and Prometheus text scraper.
 	"shellcanon": 0,
 	"ipcutil":    0,
+	"promscrape": 0,
 
 	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, iLang compiler packs, 3-Zone GlassWall.
 	"glasswall": 1,
@@ -523,6 +524,7 @@ func TestArchAllowedDependencies(t *testing.T) {
 	allowed := map[string]map[string]bool{
 		"shellcanon":   {},
 		"ipcutil":      {},
+		"promscrape":   {},
 		"glasswall":    {"reasoning": true, "shellcanon": true},
 		"reasoning":    {},
 		"policy":       {"reasoning": true},
@@ -533,7 +535,7 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"evalsuite":    {},
 		"judge":        {"glasswall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "verifycore": true},
 		"verdictstore": {"ilangpack": true, "judge": true},
-		"server":       {"glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
+		"server":       {"glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
 		"cli":          {"glasswall": true, "reasoning": true},
 		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
 	}

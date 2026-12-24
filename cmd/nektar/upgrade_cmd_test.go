@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -24,27 +23,18 @@ import (
 
 func buildTestReleaseArchive(t *testing.T, goos string, binPayload []byte) ([]byte, string) {
 	t.Helper()
+	binName := "nektar"
+	goarch := runtime.GOARCH
 	if goos == "windows" {
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		fw, err := zw.Create("nektar.exe")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := fw.Write(binPayload); err != nil {
-			t.Fatal(err)
-		}
-		if err := zw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return buf.Bytes(), "nektar-windows-amd64.zip"
+		binName = "nektar.exe"
+		goarch = "amd64"
 	}
-	assetName := fmt.Sprintf("nektar-%s-%s.tar.gz", goos, runtime.GOARCH)
+	assetName := fmt.Sprintf("nektar-%s-%s.tar.gz", goos, goarch)
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
 	if err := tw.WriteHeader(&tar.Header{
-		Name:     "nektar",
+		Name:     binName,
 		Mode:     0o755,
 		Size:     int64(len(binPayload)),
 		Typeflag: tar.TypeReg,

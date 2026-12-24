@@ -91,22 +91,6 @@ func wireLocalAppActions(cfg *localapp.Config, opts cli.RootOptions, effNet stri
 		}
 		return "Armed " + packID + " & synced IDE hooks", nil
 	}
-	cfg.OpenProofCard = func(ctx context.Context) (string, error) {
-		if _, err := runSelfCLICaptured(ctx, "proof"); err != nil {
-			return "", err
-		}
-		return "Exported & opened latest offline .proof.html Proof Card", nil
-	}
-	cfg.CopyPRProof = func(ctx context.Context, space string) (string, error) {
-		out, err := runSelfCLICaptured(ctx, cli.BuildScopedSpaceArgs([]string{"pr", "--md"}, "--space", space)...)
-		if err != nil {
-			return "", err
-		}
-		if err := cli.CopyToClipboard(ctx, string(out)); err != nil {
-			return "", err
-		}
-		return "Copied secret-safe PR Proof Markdown to clipboard", nil
-	}
 	cfg.CopyHandoffSpace = func(ctx context.Context, space string) (string, error) {
 		if _, err := runSelfCLICaptured(ctx, cli.BuildScopedSpaceArgs([]string{"handoff", "-copy"}, "-space", space)...); err != nil {
 			return "", err
@@ -185,12 +169,9 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		if len(rawBytes) == 0 {
 			return cfg.VerifyToken(ctx, textInput)
 		}
-		ext := ".zip"
+		ext := ".json"
 		low := strings.ToLower(strings.TrimSpace(filename))
-		switch {
-		case strings.HasSuffix(low, ".proof.html") || strings.HasSuffix(low, ".html"):
-			ext = ".proof.html"
-		case strings.HasSuffix(low, ".json"):
+		if strings.HasSuffix(low, ".receipt.json") {
 			ext = ".receipt.json"
 		}
 		tmpF, err := os.CreateTemp("", "nektar-verify-*"+ext)

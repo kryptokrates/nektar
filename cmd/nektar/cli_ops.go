@@ -549,7 +549,7 @@ func splitCSV(raw string) []string {
 func cmdOpen(args []string) error {
 	for _, a := range args {
 		if isHelpArg(a) {
-			fmt.Println("Usage: nektar open [-data-dir <dir>] [--testnet]\n\nOpen the latest self-verifying Nektar Proof Card in your browser (requires running daemon).")
+			fmt.Println("Usage: nektar open [-data-dir <dir>] [--testnet]\n\nOpen the local Nektar desktop control panel (requires running daemon).")
 			return nil
 		}
 	}
@@ -563,5 +563,5 @@ func cmdOpen(args []string) error {
 	if info, ok := detectDaemon(*dataDir, effNet); !ok || info == nil {
 		return fmt.Errorf("no running Nektar daemon detected (%s) — start your node first with `nektar up`", effNet)
 	}
-	return cmdProof(args)
+	return runInteractiveHome(args)
 }

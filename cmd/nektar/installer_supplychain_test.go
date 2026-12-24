@@ -1,8 +1,9 @@
 package main
 
 import (
-	"archive/zip"
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,18 +21,26 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-func buildSingleFileZip(t *testing.T, entryName string, payload []byte) []byte {
+func buildSingleFileTarGz(t *testing.T, entryName string, payload []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	w, err := zw.Create(entryName)
-	if err != nil {
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     entryName,
+		Mode:     0o755,
+		Size:     int64(len(payload)),
+		Typeflag: tar.TypeReg,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write(payload); err != nil {
+	if _, err := tw.Write(payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := zw.Close(); err != nil {
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
@@ -84,29 +93,29 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 		t.Skip("powershell.exe not available")
 	}
 
-	nektarZip := buildSingleFileZip(t, "nektar.exe", []byte("MZ-synthetic-nektar-bin"))
-	nektarSum := sha256.Sum256(nektarZip)
-	nektarSumsTxt := fmt.Sprintf("%s  nektar-windows-amd64.zip\n", hex.EncodeToString(nektarSum[:]))
+	nektarTgz := buildSingleFileTarGz(t, "nektar.exe", []byte("MZ-synthetic-nektar-bin"))
+	nektarSum := sha256.Sum256(nektarTgz)
+	nektarSumsTxt := fmt.Sprintf("%s  nektar-windows-amd64.tar.gz\n", hex.EncodeToString(nektarSum[:]))
 
-	memZipClean := buildSingleFileZip(t, "nektar-memory.exe", []byte("MZ-synthetic-nektar-memory-bin"))
-	memSum := sha256.Sum256(memZipClean)
-	memSumsTxt := fmt.Sprintf("%s  nektar-memory-windows-amd64.zip\n", hex.EncodeToString(memSum[:]))
+	memTgzClean := buildSingleFileTarGz(t, "nektar-memory.exe", []byte("MZ-synthetic-nektar-memory-bin"))
+	memSum := sha256.Sum256(memTgzClean)
+	memSumsTxt := fmt.Sprintf("%s  nektar-memory-windows-amd64.tar.gz\n", hex.EncodeToString(memSum[:]))
 
 	var tamperCompanion atomic.Bool
 	tamperCompanion.Store(true)
 
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/nektar/nektar-windows-amd64.zip":
-			_, _ = w.Write(nektarZip)
+		case "/nektar/nektar-windows-amd64.tar.gz":
+			_, _ = w.Write(nektarTgz)
 		case "/nektar/SHA256SUMS":
 			_, _ = w.Write([]byte(nektarSumsTxt))
 		case "/nektar/SHA256SUMS.ed25519":
 			http.NotFound(w, r)
-		case "/memory/nektar-memory-windows-amd64.zip":
-			payload := append([]byte(nil), memZipClean...)
+		case "/memory/nektar-memory-windows-amd64.tar.gz":
+			payload := append([]byte(nil), memTgzClean...)
 			if tamperCompanion.Load() {
-				payload[len(payload)-4] ^= 0xff // flip 1 byte in companion ZIP!
+				payload[len(payload)-4] ^= 0xff // flip 1 byte in companion tar.gz!
 			}
 			_, _ = w.Write(payload)
 		case "/memory/SHA256SUMS":
@@ -137,9 +146,9 @@ func TestInstallerSupplyChain_POSIXSyntaxAndCompanionSHA256FailClosed(t *testing
 	)
 	outBad, errBad := cmdBad.CombinedOutput()
 	if errBad == nil {
-		t.Fatalf("SECURITY FAILURE: install.ps1 succeeded despite 1-byte tampered nektar-memory.zip!\nout=%s", string(outBad))
+		t.Fatalf("SECURITY FAILURE: install.ps1 succeeded despite 1-byte tampered nektar-memory.tar.gz!\nout=%s", string(outBad))
 	}
-	if !strings.Contains(string(outBad), "SHA-256 mismatch for nektar-memory-windows-amd64.zip") {
+	if !strings.Contains(string(outBad), "SHA-256 mismatch for nektar-memory-windows-amd64.tar.gz") {
 		t.Fatalf("expected SHA-256 mismatch error for nektar-memory, got err=%v out=%s", errBad, string(outBad))
 	}
 	if _, statErr := os.Stat(filepath.Join(badInstallDir, "nektar-memory.exe")); statErr == nil {

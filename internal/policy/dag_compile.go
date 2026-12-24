@@ -29,8 +29,8 @@ func normalizeAndValidateDAGRule(raw string) (string, *parse.SourceUnit, error) 
 	if err != nil {
 		return "", nil, fmt.Errorf("policy: parse Mangle policy rule %q: %w", trimmed, err)
 	}
-	if len(u.Clauses) == 0 {
-		return "", nil, fmt.Errorf("policy: Mangle policy rule %q produced no clauses", trimmed)
+	if len(u.Clauses) != 1 {
+		return "", nil, fmt.Errorf("policy: Mangle policy rule %q must contain exactly one clause (got %d)", trimmed, len(u.Clauses))
 	}
 	for _, cl := range u.Clauses {
 		if len(cl.Premises) == 0 {
@@ -40,7 +40,7 @@ func normalizeAndValidateDAGRule(raw string) (string, *parse.SourceUnit, error) 
 	return trimmed, &u, nil
 }
 
-func ensurePolicyDAGDecls(unit *parse.SourceUnit) {
+func ensurePolicyDAGDecls(unit *parse.SourceUnit) error {
 	known := make(map[string]bool)
 	for _, d := range unit.Decls {
 		known[fmt.Sprintf("%s/%d", d.DeclaredAtom.Predicate.Symbol, d.DeclaredAtom.Predicate.Arity)] = true
@@ -75,15 +75,24 @@ func ensurePolicyDAGDecls(unit *parse.SourceUnit) {
 		}
 	}
 	if extra.Len() > 0 {
-		if declUnit, err := parse.Unit(strings.NewReader(extra.String())); err == nil {
-			unit.Decls = append(unit.Decls, declUnit.Decls...)
+		declUnit, err := parse.Unit(strings.NewReader(extra.String()))
+		if err != nil {
+			return fmt.Errorf("policy: parse synthesized PolicyDAG declarations: %w", err)
 		}
+		unit.Decls = append(unit.Decls, declUnit.Decls...)
 	}
+	return nil
 }
 
 // CompilePolicyDAG validates stratification and range-safety of Mangle policy rules and builds
 // their canonical Merkle commitment (`PolicyDAG.RootHex`). When rules is empty, DefaultPolicyDAGRules is used.
+// Whenever rules reference active_jurisdiction("r"), isolated Merkle-rooted subgraphs G_r are compiled
+// and bound into TagPolicyDAGRootV3.
 func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
+	return compilePolicyDAGCore(rules, true)
+}
+
+func normalizeAndStratifyPolicyDAG(rules []string) ([]string, error) {
 	if len(rules) == 0 {
 		rules = DefaultPolicyDAGRules
 	}
@@ -110,7 +119,9 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 	if len(normRules) == 0 {
 		return nil, errors.New("policy: PolicyDAG requires at least one rule")
 	}
-	ensurePolicyDAGDecls(&combined)
+	if err := ensurePolicyDAGDecls(&combined); err != nil {
+		return nil, err
+	}
 	info, err := analysis.AnalyzeOneUnit(combined, nil)
 	if err != nil {
 		return nil, fmt.Errorf("policy: analyze PolicyDAG: %w", err)
@@ -128,17 +139,23 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 	}); sErr != nil {
 		return nil, fmt.Errorf("policy: unstratified PolicyDAG: %w", sErr)
 	}
-
 	sort.Strings(normRules)
+	return normRules, nil
+}
+
+func compilePolicyDAGCore(rules []string, buildSubgraphs bool) (*PolicyDAG, error) {
+	normRules, err := normalizeAndStratifyPolicyDAG(rules)
+	if err != nil {
+		return nil, err
+	}
 	leaves := make([][]byte, len(normRules))
 	committed := make([]reasoning.CommittedRule, len(normRules))
 	for i, rt := range normRules {
 		rh := reasoning.ComputeRuleHash(rt)
 		leaves[i] = computePolicyRuleLeaf(i, rh)
-		ref := reasoning.FragmentRef{Shard: "__policies__", Seq: int64(i + 1)}
 		committed[i] = reasoning.CommittedRule{
 			RuleText: rt,
-			Ref:      &ref,
+			Ref:      nil, // populated via WithRuleFragmentRefs once committed to __policies__
 			RuleHash: rh,
 		}
 	}
@@ -169,10 +186,20 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 	if err != nil {
 		return nil, fmt.Errorf("policy: precompile PolicyDAG: %w", err)
 	}
+	var jb *jurisdictionBundle
+	if buildSubgraphs {
+		jb, err = buildJurisdictionSubgraphs(normRules)
+		if err != nil {
+			return nil, err
+		}
+	}
 	topRoot := computePolicyDAGTopRoot(tree.Root, len(normRules), forbidRoot, len(forbidRules))
+	if jb != nil && len(jb.subgraphs) > 0 {
+		topRoot = computePolicyDAGTopRootV3(tree.Root, len(normRules), forbidRoot, len(forbidRules), jb.mapRoot, len(jb.subgraphs))
+	}
 	c, _ := lru.New[string, bool](4096)
 	pc, _ := lru.New[string, cachedPolicyOutcome](4096)
-	return &PolicyDAG{
+	out := &PolicyDAG{
 		rules:           normRules,
 		committedRules:  committed,
 		compiled:        compiledProg,
@@ -186,7 +213,15 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 		rootHex:         core.ToHex(topRoot),
 		cache:           c,
 		proofCache:      pc,
-	}, nil
+	}
+	if jb != nil {
+		out.global = jb.global
+		out.subgraphs = jb.subgraphs
+		out.jurisdictionEntries = jb.entries
+		out.jurisdictionMapRoot = jb.mapRoot
+		out.jurisdictionMapRootHex = core.ToHex(jb.mapRoot)
+	}
+	return out, nil
 }
 
 type parsedDAGRule struct {

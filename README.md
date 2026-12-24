@@ -33,7 +33,7 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 - **2. Rules Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep. **Tamper-evident by default:** every 20 seconds a free 32-byte fingerprint is timestamped on public Hubs, so history can't be quietly rewritten later (`--offline` turns it off).
 - **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (which project, which topic, which `Access Zone`, which dates) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
 
-*Optional expansion for creators:* **Poison-Proof BSV Live Oracle & Community Pool Exchange** — share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
+*Optional expansion for creators:* **Poison-Proof BSV Live Oracle & Community Pool Exchange** — share signed offline `.zip` proof bundles, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
 
 ### Three Plain-English Access Zones
 
@@ -76,7 +76,7 @@ That's it. `nektar setup` detects Claude Code, Cursor, Codex, Gemini, OpenClaw, 
 nektar demo -open
 ```
 
-Runs a quick two-agent demo (Agent A fixes a bug and passes tests → Agent B immediately reuses the verified fix) and opens a real offline `.proof.html` Proof Card in your browser.
+Runs a quick two-agent demo (Agent A fixes a bug and passes tests → Agent B immediately reuses the verified fix) and verifies the signed offline `.zip` proof bundle.
 
 ---
 
@@ -89,11 +89,11 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 | `nektar` | Shows a live Memory + Rules status overview (connected agents, saved fixes, active rules). |
 | `nektar setup` | Connects your AI tools and starts the local background engine. |
 | `nektar protect` | Arms Rules packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`). Run `nektar rules` to read them in plain English. |
-| `nektar proof` | Opens your latest 1-click `.proof.html` Proof Card (`nektar share -open -copy` to preview **Working Memory** / **Locked Vault** boundaries & copy a PR/Slack summary). |
+| `nektar proof` | Previews **Working Memory** / **Locked Vault** boundaries and exports a signed offline `.zip` proof bundle (verify in the local Nektar app or `nektar verify`). |
 | `nektar handoff --copy` | Generates a compact, secret-scrubbed context packet to switch mid-task between Claude Code, Cursor, Codex, Gemini, or Hermes. |
 | `nektar undo` | Cancels a recent auto-saved memory within 5 minutes before it is timestamped. |
-| `nektar verify` | Audits your workspace (memory, code drift, Rules; `--strict` for CI) — or checks any `.proof.html`, PR `.md`, `.zip` Memory-Pack, or `.receipt.json` offline. |
-| `nektar adopt <file>` | Safely verifies and imports someone else's `.proof.html` fix or Memory-Pack into quarantine before active recall. |
+| `nektar verify` | Audits your workspace (memory, code drift, Rules; `--strict` for CI) — or checks any PR `.md`, `.zip` Memory-Pack, or `.receipt.json` offline (or in the local Nektar app). |
+| `nektar adopt <file>` | Safely verifies and imports someone else's `.zip` fix, `.receipt.json`, or Memory-Pack into quarantine before active recall. |
 
 ---
 
@@ -101,7 +101,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 
 > [!IMPORTANT]
 > - **Your data stays on your device:** **Working Memory** and **Locked Vault** passages stay encrypted locally on your machine. Wrap any sensitive paragraph in `> [!LOCK]` to keep it out of search, chat bots, and exports. Forgotten inline API keys are auto-swapped into **Secret Doors** (`{{NAME}}`).
-> - **\$0 forever & zero lock-in:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in **Device sync**, and Hub-sponsored timestamping (a 32-byte anonymous fingerprint, disabled with `--offline`) need zero account, zero subscription, and zero wallet. Leave anytime with `nektar materialize ~/Notes -format md` (or `-format obsidian`) — and if `nektar.run` disappears tomorrow, every `.proof.html`, `.receipt.json`, and `.zip` snapshot still verifies 100% offline.
+> - **\$0 forever & zero lock-in:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in **Device sync**, and Hub-sponsored timestamping (a 32-byte anonymous fingerprint, disabled with `--offline`) need zero account, zero subscription, and zero wallet. Leave anytime with `nektar materialize ~/Notes -format md` (or `-format obsidian`) — and if `nektar.run` disappears tomorrow, every `.receipt.json` and `.zip` snapshot still verifies 100% offline in the local Nektar app or `nektar verify`.
 > - **Fail-safe on both sides:** Protected commands and governed writes **fail closed** (`DENIED` / `UNPROVABLE` — never guess when Nektar stops or lacks proof), while read-only memory prefetch fails open on timeout (`<140 ms` budget) so typing never freezes.
 > - **What a Proof Card or `.zip` proves (and doesn't):** Proofs verify that records, steps, and rules were **saved, executed in order, consistent, and not altered afterward** — never that a human claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.
 

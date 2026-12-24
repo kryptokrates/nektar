@@ -11,9 +11,9 @@
 >    **What would you like to do with Nektar first?**
 >    1. **Launch the live terminal workspace (`nektar`)** — Open the interactive dashboard (`Pulse · Memory · Rules · Receipts · History · Agents · Settings`) right in your shell, just like `claude`.
 >    2. **One-command auto-setup & Rules (`nektar setup`)** — Connect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw to one shared **Working Memory** AND arm baseline prompt-injection / safety rules.
->    3. **Run the 60-second Memory + Rules demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
+>    3. **Run the 60-second Memory + Rules demo (`nektar demo`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, and watch `git push --force` get blocked outside the AI with a signed receipt.
 >    4. **Arm Rules packs (`nektar protect` / `nektar rules`)** — Protect `soul.md` / `MEMORY.md` from prompt injection (`--web-shield`, `--autopilot`), block `rm -rf`, force-push, and `.env`/`~/.ssh` leaks, and inspect rules in plain English.
->    5. **Share, adopt, or verify a secret-safe Proof Card or Memory-Pack (`nektar share -open` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card, `.receipt.json`, or `.zip` Memory-Pack offline.
+>    5. **Share, adopt, or verify a secret-safe Proof Bundle or Memory-Pack (`nektar share -out fix.zip` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export a signed `.zip` bundle, and verify any `.receipt.json` or `.zip` Memory-Pack offline in the local Nektar app or CLI.
 >    6. **Hand off scoped memory, check health, or host a Hub (`nektar clearance` / `nektar doctor`)** — Issue an expiring Handoff Key for a teammate (never the **Locked Vault**), run diagnostics, commit custom Rules, or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
@@ -80,20 +80,20 @@ nektar
 # 2. One-command auto setup (also run automatically by the installer): wires all detected agents & arms baseline Rules
 nektar setup
 
-# 2. Experience the 60-second Memory + Shield demo (memory reuse + DENIED force-push receipt + .proof.html Proof Card)
-nektar demo -open
+# 2. Experience the 60-second Memory + Shield demo (memory reuse + DENIED force-push receipt + signed .zip bundle)
+nektar demo
 
 # 3. Inspect active safety rules in plain English, test a blocked command, or arm specialized packs
 nektar rules
 nektar protect --test "git push --force origin main"
 nektar protect --spend-limit 50eur
 
-# 4. Open your latest 1-click .proof.html Proof Card, search fixes (~10 ms), or undo within 5 minutes
+# 4. Preview & export a signed offline proof bundle, search fixes (~10 ms), or undo within 5 minutes
 nektar proof
 nektar ask "how did we fix the webhook retry bug"
 nektar undo -list
-nektar share -open
-nektar verify fix.proof.html
+nektar share -out fix.zip
+nektar verify fix.zip
 
 # 5. Optional: import any folder as fragments, materialize safe views on demand, or sync over nektar:// Git remotes
 nektar-memory ingest ~/Notes/MyProject

@@ -137,15 +137,15 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 	if proven.Verdict != protocol.VerdictProven || proven.Bundle == nil {
 		t.Fatalf("Test #0 FAIL: expected PROVEN with bundle, got %s", proven.Verdict)
 	}
-	zipBytes, man, err := env.svc.ExportLawBookZip(env.ctx, shard, nil)
+	lbBytes, man, err := env.svc.ExportLawBookJSON(env.ctx, shard, nil)
 	if err != nil {
-		t.Fatalf("Test #0 ExportLawBookZip: %v", err)
+		t.Fatalf("Test #0 ExportLawBookJSON: %v", err)
 	}
 	if len(man.ILangBindings) == 0 || man.ILangBindings[0].CompilerVersion != ilangcore.CompilerVersion {
-		t.Fatalf("Test #0 FAIL: expected signed ILangBindings in Rules .zip, got %+v", man.ILangBindings)
+		t.Fatalf("Test #0 FAIL: expected signed ILangBindings in JSON Rules, got %+v", man.ILangBindings)
 	}
-	if zvr, zErr := verifycore.VerifyLawBookZip(zipBytes, man.IssuerPub); zErr != nil || !zvr.OK {
-		t.Fatalf("Test #0 FAIL: offline VerifyLawBookZip failed: err=%v res=%+v", zErr, zvr)
+	if zvr, zErr := verifycore.VerifyLawBookJSON(lbBytes, man.IssuerPub); zErr != nil || !zvr.OK {
+		t.Fatalf("Test #0 FAIL: offline VerifyLawBookJSON failed: err=%v res=%+v", zErr, zvr)
 	}
 	return proven.Bundle
 }

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"codeberg.org/TauCeti/mangle-go/ast"
+	"codeberg.org/TauCeti/mangle-go/parse"
 	lru "github.com/hashicorp/golang-lru/v2"
 
 	"github.com/kryptokrates/nektar-core/core"
@@ -29,28 +31,36 @@ var DefaultPolicyDAGRules = []string{
 
 // PolicyRuleInclusion proves one canonical Mangle policy rule belongs to PolicyDAG.RootHex (§14).
 type PolicyRuleInclusion struct {
-	Index     int                 `json:"index"`
-	BatchSize int                 `json:"batchSize"`
-	RuleText  string              `json:"ruleText"`
-	RuleHash  string              `json:"ruleHash"`
-	LeafHex   string              `json:"leafHex"`
-	Proof     *merkle.MerkleProof `json:"proof"`
+	Index       int                    `json:"index"`
+	BatchSize   int                    `json:"batchSize"`
+	RuleText    string                 `json:"ruleText"`
+	RuleHash    string                 `json:"ruleHash"`
+	LeafHex     string                 `json:"leafHex"`
+	FragmentRef *reasoning.FragmentRef `json:"fragmentRef,omitempty"`
+	Proof       *merkle.MerkleProof    `json:"proof"`
 }
 
 // PolicyDAGProof is a self-contained, zero-omission Merkle-committed deductive authorization proof (§14).
-// Committing both AllRulesRoot and ForbidRulesRoot (+ exact counts) into RootHex prevents a malicious
-// prover from omitting any forbid/negated-stratum clause when verifying !forbid(...) offline.
+// Committing AllRulesRoot, ForbidRulesRoot (+ exact counts), and optional per-jurisdiction subgraph
+// roots G_r into RootHex prevents omitting any forbid clause or swapping jurisdiction subgraphs offline.
 type PolicyDAGProof struct {
-	RootHex            string                         `json:"rootHex"`
-	AllRulesRootHex    string                         `json:"allRulesRootHex"`
-	AllRulesCount      int                            `json:"allRulesCount"`
-	ForbidRulesRootHex string                         `json:"forbidRulesRootHex"`
-	ForbidRulesCount   int                            `json:"forbidRulesCount"`
-	ContextAttrs       map[string]string              `json:"contextAttrs,omitempty"`
-	GoalAtom           string                         `json:"goalAtom"`
-	Derivation         *reasoning.DerivationStep      `json:"derivation"`
-	Rules              map[string]PolicyRuleInclusion `json:"rules"`
-	ForbidRules        []PolicyRuleInclusion          `json:"forbidRules,omitempty"`
+	RootHex                string                         `json:"rootHex"`
+	AllRulesRootHex        string                         `json:"allRulesRootHex"`
+	AllRulesCount          int                            `json:"allRulesCount"`
+	ForbidRulesRootHex     string                         `json:"forbidRulesRootHex"`
+	ForbidRulesCount       int                            `json:"forbidRulesCount"`
+	Jurisdiction           string                         `json:"jurisdiction,omitempty"`
+	JurisdictionRootHex    string                         `json:"jurisdictionRootHex,omitempty"`
+	JurisdictionMapRootHex string                         `json:"jurisdictionMapRootHex,omitempty"`
+	JurisdictionCount      int                            `json:"jurisdictionCount,omitempty"`
+	JurisdictionIndex      int                            `json:"jurisdictionIndex,omitempty"`
+	JurisdictionProof      *merkle.MerkleProof            `json:"jurisdictionProof,omitempty"`
+	InheritanceEdge        *PolicyEdgeCommitment          `json:"inheritanceEdge,omitempty"`
+	ContextAttrs           map[string]string              `json:"contextAttrs,omitempty"`
+	GoalAtom               string                         `json:"goalAtom"`
+	Derivation             *reasoning.DerivationStep      `json:"derivation"`
+	Rules                  map[string]PolicyRuleInclusion `json:"rules"`
+	ForbidRules            []PolicyRuleInclusion          `json:"forbidRules,omitempty"`
 }
 
 type cachedPolicyOutcome struct {
@@ -60,17 +70,23 @@ type cachedPolicyOutcome struct {
 
 // PolicyDAG is an immutable, Merkle-committed Mangle Horn-clause policy graph (§14).
 type PolicyDAG struct {
-	rules           []string
-	committedRules  []reasoning.CommittedRule
-	compiled        *reasoning.CompiledProgram
-	inclusions      map[string]PolicyRuleInclusion
-	allRulesRoot    []byte
-	allRulesRootHex string
-	forbidRules     []PolicyRuleInclusion
-	forbidRoot      []byte
-	forbidRootHex   string
-	rootBytes       []byte
-	rootHex         string
+	rules                  []string
+	committedRules         []reasoning.CommittedRule
+	compiled               *reasoning.CompiledProgram
+	inclusions             map[string]PolicyRuleInclusion
+	allRulesRoot           []byte
+	allRulesRootHex        string
+	forbidRules            []PolicyRuleInclusion
+	forbidRoot             []byte
+	forbidRootHex          string
+	global                 *PolicyDAG
+	subgraphs              map[string]*PolicyDAG
+	jurisdictionEntries    map[string]PolicyJurisdictionEntry
+	jurisdictionMapRoot    []byte
+	jurisdictionMapRootHex string
+	inheritanceEdge        *PolicyEdgeCommitment
+	rootBytes              []byte
+	rootHex                string
 
 	cache      *lru.Cache[string, bool]
 	proofCache *lru.Cache[string, cachedPolicyOutcome]
@@ -81,6 +97,9 @@ func clonePolicyDAGProof(src *PolicyDAGProof) *PolicyDAGProof {
 		return nil
 	}
 	cp := *src
+	if src.InheritanceEdge != nil {
+		cp.InheritanceEdge = clonePolicyEdge(src.InheritanceEdge)
+	}
 	if len(src.ContextAttrs) > 0 {
 		cp.ContextAttrs = make(map[string]string, len(src.ContextAttrs))
 		maps.Copy(cp.ContextAttrs, src.ContextAttrs)
@@ -183,19 +202,25 @@ func (d *PolicyDAG) RootHex() string {
 	return d.rootHex
 }
 
-// HasActionRule reports whether d contains at least one permit rule referencing action (or an unbound action variable).
+// HasActionRule reports whether d contains at least one permit/3 clause matching action
+// (or an unbound action argument). Malformed rules fail closed by returning true.
 func (d *PolicyDAG) HasActionRule(action string) bool {
 	if d == nil {
 		return false
 	}
-	needle := fmt.Sprintf("%q", action)
 	for _, r := range d.rules {
-		head, _, hasBody := strings.Cut(r, ":-")
-		if !strings.HasPrefix(strings.TrimSpace(head), "permit(") {
-			continue
-		}
-		if strings.Contains(head, needle) || !strings.Contains(head, `"`) || (hasBody && strings.Contains(r, needle)) {
+		u, err := parse.Unit(strings.NewReader(r + "\n"))
+		if err != nil || len(u.Clauses) == 0 {
 			return true
+		}
+		for _, cl := range u.Clauses {
+			if cl.Head.Predicate.Symbol != "permit" || cl.Head.Predicate.Arity != 3 {
+				continue
+			}
+			c, isConst := cl.Head.Args[1].(ast.Constant)
+			if !isConst || c.Type != ast.StringType || c.Symbol == action {
+				return true
+			}
 		}
 	}
 	return false
@@ -296,9 +321,7 @@ func (d *PolicyDAG) Authorize(principal Principal, action string, resource Resou
 	if d == nil {
 		return false, errors.New("policy: nil PolicyDAG")
 	}
-	cacheKey := fmt.Sprintf("%s|%s|%d|%s|%s|%d|%s|%s|%t",
-		principal.Type, principal.ID, principal.Level, action,
-		resource.Type, resource.Level, resource.Shard, resource.Class, resource.Distilled)
+	cacheKey := buildPolicyCacheKey(principal, action, resource, nil)
 	if d.cache != nil {
 		if allow, ok := d.cache.Get(cacheKey); ok {
 			return allow, nil
@@ -334,6 +357,54 @@ func (d *PolicyDAG) EvaluateAndProve(principal Principal, action string, resourc
 	return d.EvaluateAndProveWithContext(principal, action, resource, nil)
 }
 
+func evalPolicyStep(evalDAG *PolicyDAG, facts []reasoning.CommittedFact, goal string) (*reasoning.DerivationStep, error) {
+	if evalDAG.compiled != nil {
+		preparsed := reasoning.PreparseCommittedFacts(facts)
+		proofs, err := reasoning.EntailsPrecompiledManyWithProof(preparsed, evalDAG.compiled, []string{goal})
+		if err != nil {
+			return nil, err
+		}
+		cleanGoal := strings.TrimSuffix(strings.TrimSpace(goal), ".")
+		if step := proofs[cleanGoal]; step != nil {
+			return step, nil
+		}
+		if len(proofs) == 1 {
+			for _, st := range proofs {
+				return st, nil
+			}
+		}
+		return nil, nil
+	}
+	step, ok, err := reasoning.EntailsWithProof(facts, evalDAG.committedRules, goal)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return step, nil
+}
+
+func verifyPolicyDAGTopRoot(proof *PolicyDAGProof, expectedRootHex string, allRootBytes, forbidRootBytes []byte) error {
+	if proof.JurisdictionCount > 0 || strings.TrimSpace(proof.JurisdictionMapRootHex) != "" {
+		jMapRootBytes, jErr := hex.DecodeString(strings.TrimSpace(proof.JurisdictionMapRootHex))
+		if jErr != nil || len(jMapRootBytes) != 32 || proof.JurisdictionCount <= 0 {
+			return errors.New("policy: invalid JurisdictionMapRoot commitment in PolicyDAGProof")
+		}
+		recomputedTop := computePolicyDAGTopRootV3(
+			allRootBytes, proof.AllRulesCount,
+			forbidRootBytes, proof.ForbidRulesCount,
+			jMapRootBytes, proof.JurisdictionCount,
+		)
+		if !strings.EqualFold(core.ToHex(recomputedTop), strings.TrimSpace(expectedRootHex)) {
+			return errors.New("policy: PolicyDAGProof v3 top root mismatch (AllRulesRoot, ForbidRulesRoot, JurisdictionMapRoot)")
+		}
+		return verifyPolicyJurisdictionProof(proof, jMapRootBytes)
+	}
+	recomputedTop := computePolicyDAGTopRoot(allRootBytes, proof.AllRulesCount, forbidRootBytes, proof.ForbidRulesCount)
+	if !strings.EqualFold(core.ToHex(recomputedTop), strings.TrimSpace(expectedRootHex)) {
+		return errors.New("policy: PolicyDAGProof top root does not match committed (AllRulesRoot, ForbidRulesRoot)")
+	}
+	return nil
+}
+
 // EvaluateAndProveWithContext evaluates d on (principal, action, resource, ctxAttrs) and returns a PolicyDAGProof when permitted.
 func (d *PolicyDAG) EvaluateAndProveWithContext(
 	principal Principal,
@@ -358,30 +429,22 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 	if err := validatePolicyRequestFacts(facts); err != nil {
 		return nil, false, err
 	}
-	var step *reasoning.DerivationStep
-	if d.compiled != nil {
-		preparsed := reasoning.PreparseCommittedFacts(facts)
-		proofs, err := reasoning.EntailsPrecompiledManyWithProof(preparsed, d.compiled, []string{goal})
-		if err != nil {
-			return nil, false, err
+	// Route traversal strictly through isolated subgraph G_r when jurisdiction r has dedicated rules.
+	evalDAG := d
+	var matchedJEntry *PolicyJurisdictionEntry
+	if len(d.subgraphs) > 0 {
+		ctxJ := lookupCtxJurisdiction(ctxAttrs)
+		if entry, ok := d.jurisdictionEntries[ctxJ]; ok && d.subgraphs[ctxJ] != nil {
+			evalDAG = d.subgraphs[ctxJ]
+			ec := entry
+			matchedJEntry = &ec
+		} else if d.global != nil {
+			evalDAG = d.global
 		}
-		cleanGoal := strings.TrimSuffix(strings.TrimSpace(goal), ".")
-		step = proofs[cleanGoal]
-		if step == nil && len(proofs) == 1 {
-			for _, st := range proofs {
-				step = st
-			}
-		}
-	} else {
-		var ok bool
-		var err error
-		step, ok, err = reasoning.EntailsWithProof(facts, d.committedRules, goal)
-		if err != nil {
-			return nil, false, err
-		}
-		if !ok {
-			step = nil
-		}
+	}
+	step, err := evalPolicyStep(evalDAG, facts, goal)
+	if err != nil {
+		return nil, false, err
 	}
 	if step == nil {
 		if d.proofCache != nil {
@@ -412,16 +475,25 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 	}
 	forbidCopy := append([]PolicyRuleInclusion(nil), d.forbidRules...)
 	outProof := &PolicyDAGProof{
-		RootHex:            d.rootHex,
-		AllRulesRootHex:    d.allRulesRootHex,
-		AllRulesCount:      len(d.rules),
-		ForbidRulesRootHex: d.forbidRootHex,
-		ForbidRulesCount:   len(d.forbidRules),
-		ContextAttrs:       ctxCopy,
-		GoalAtom:           goal,
-		Derivation:         step,
-		Rules:              usedRules,
-		ForbidRules:        forbidCopy,
+		RootHex:                d.rootHex,
+		AllRulesRootHex:        d.allRulesRootHex,
+		AllRulesCount:          len(d.rules),
+		ForbidRulesRootHex:     d.forbidRootHex,
+		ForbidRulesCount:       len(d.forbidRules),
+		JurisdictionMapRootHex: d.jurisdictionMapRootHex,
+		JurisdictionCount:      len(d.subgraphs),
+		InheritanceEdge:        clonePolicyEdge(d.inheritanceEdge),
+		ContextAttrs:           ctxCopy,
+		GoalAtom:               goal,
+		Derivation:             step,
+		Rules:                  usedRules,
+		ForbidRules:            forbidCopy,
+	}
+	if matchedJEntry != nil {
+		outProof.Jurisdiction = matchedJEntry.Jurisdiction
+		outProof.JurisdictionRootHex = matchedJEntry.RootHex
+		outProof.JurisdictionIndex = matchedJEntry.Index
+		outProof.JurisdictionProof = matchedJEntry.Proof
 	}
 	if d.proofCache != nil {
 		d.proofCache.Add(cacheKey, cachedPolicyOutcome{allow: true, proof: clonePolicyDAGProof(outProof)})
@@ -450,9 +522,11 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 	if err != nil || len(forbidRootBytes) != 32 || proof.ForbidRulesCount < 0 {
 		return errors.New("policy: invalid ForbidRulesRoot commitment in PolicyDAGProof")
 	}
-	recomputedTop := computePolicyDAGTopRoot(allRootBytes, proof.AllRulesCount, forbidRootBytes, proof.ForbidRulesCount)
-	if !strings.EqualFold(core.ToHex(recomputedTop), strings.TrimSpace(expectedRootHex)) {
-		return errors.New("policy: PolicyDAGProof top root does not match committed (AllRulesRoot, ForbidRulesRoot)")
+	if err := verifyPolicyDAGTopRoot(proof, expectedRootHex, allRootBytes, forbidRootBytes); err != nil {
+		return err
+	}
+	if eErr := verifyPolicyInheritanceEdge(proof); eErr != nil {
+		return eErr
 	}
 	if len(proof.ForbidRules) != proof.ForbidRulesCount {
 		return fmt.Errorf("policy: forbid stratum omission detected (got %d forbid rules, committed %d)", len(proof.ForbidRules), proof.ForbidRulesCount)
@@ -487,6 +561,9 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 		if !merkle.VerifyProof(leaf, inc.Proof, allRootBytes) {
 			return fmt.Errorf("policy: Merkle inclusion proof failed for rule %s", rh)
 		}
+		if rErr := verifyPolicyRuleFragmentRef(inc.FragmentRef); rErr != nil {
+			return rErr
+		}
 	}
 	seenForbidIdx := make(map[int]bool, proof.ForbidRulesCount)
 	for _, inc := range proof.ForbidRules {
@@ -503,6 +580,9 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 		}
 		if !merkle.VerifyProof(leaf, inc.Proof, forbidRootBytes) {
 			return fmt.Errorf("policy: Merkle inclusion proof failed for forbid rule %s", inc.RuleHash)
+		}
+		if rErr := verifyPolicyRuleFragmentRef(inc.FragmentRef); rErr != nil {
+			return rErr
 		}
 	}
 	factVer := func(ref reasoning.FragmentRef, expectedHDP string, atom string) error {

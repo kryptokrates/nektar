@@ -114,31 +114,30 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 		t.Fatalf("unexpected parsed schema: %+v", contents.Schemas[0])
 	}
 
-	// 3. Export .zip -> Import into finance_copy -> Reject tampered .zip fail-closed!
+	// 3. Export JSON snapshot -> Import into finance_copy -> Reject tampered JSON fail-closed!
 	expResp, err := ts.Client().Get(ts.URL + "/v1/lawbook/finance/export")
 	if err != nil {
 		t.Fatal(err)
 	}
-	zipBytes, _ := io.ReadAll(expResp.Body)
+	lbBytes, _ := io.ReadAll(expResp.Body)
 	_ = expResp.Body.Close()
-	if expResp.StatusCode != http.StatusOK || len(zipBytes) == 0 {
-		t.Fatalf("export failed: status=%d len=%d", expResp.StatusCode, len(zipBytes))
+	if expResp.StatusCode != http.StatusOK || len(lbBytes) == 0 {
+		t.Fatalf("export failed: status=%d len=%d", expResp.StatusCode, len(lbBytes))
 	}
 
 	code, raw = postJSON("/v1/lawbook/finance_copy/import", map[string]any{
-		"zipBase64": base64.StdEncoding.EncodeToString(zipBytes),
+		"lawbook": json.RawMessage(lbBytes),
 	})
 	if code != http.StatusOK {
-		t.Fatalf("import valid .zip failed: status=%d body=%s", code, raw)
+		t.Fatalf("import valid JSON snapshot failed: status=%d body=%s", code, raw)
 	}
 
-	tampered := append([]byte(nil), zipBytes...)
-	tampered[len(tampered)/2] ^= 0xff
+	tampered := bytes.Replace(lbBytes, []byte("favourite_phone"), []byte("tampered_phone"), 1)
 	code, _ = postJSON("/v1/lawbook/finance_bad/import", map[string]any{
-		"zipBase64": base64.StdEncoding.EncodeToString(tampered),
+		"lawbook": json.RawMessage(tampered),
 	})
 	if code == http.StatusOK {
-		t.Fatalf("expected tampered .zip import to be rejected fail-closed, got 200")
+		t.Fatalf("expected tampered JSON import to be rejected fail-closed, got 200")
 	}
 
 	// 4. Issue Access Pass -> List -> Revoke by passId.
@@ -212,7 +211,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 		"bundle":            adj.Bundle,
 		"offlineStructural": true,
 		"allowUnanchored":   true,
-		"zipBase64":         base64.StdEncoding.EncodeToString(zipBytes),
+		"zipBase64":         base64.StdEncoding.EncodeToString(lbBytes),
 	})
 	if code != http.StatusOK {
 		t.Fatalf("verify wrapped bundle status=%d body=%s", code, raw)

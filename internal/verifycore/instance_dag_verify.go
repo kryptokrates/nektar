@@ -76,7 +76,11 @@ func VerifyInstanceDAG(bundle *InstanceDAGBundle) error {
 		if err != nil || len(headMMRBytes) != 32 {
 			return errors.New("verifycore: invalid 32-byte InstanceDAGBundle.HeadMMRRoot")
 		}
-		leafBySeq := make(map[int64]string, len(bundle.Vertices))
+		type dagVertexKey struct {
+			shard string
+			seq   int64
+		}
+		leafByKey := make(map[dagVertexKey]string, len(bundle.Vertices))
 		for i, v := range bundle.Vertices {
 			leafBytes, lErr := hex.DecodeString(strings.TrimSpace(v.Leaf))
 			if lErr != nil || len(leafBytes) != 32 {
@@ -101,24 +105,24 @@ func VerifyInstanceDAG(bundle *InstanceDAGBundle) error {
 			if err := merkle.VerifyMMRInclusion(rootBytes, v.BatchMMRProof, headMMRBytes); err != nil {
 				return fmt.Errorf("verifycore: vertex %d (%s#%d) MMR inclusion proof failed: %w", i, v.Shard, v.Seq, err)
 			}
-			leafBySeq[v.Seq] = strings.ToLower(v.Leaf)
+			leafByKey[dagVertexKey{shard: v.Shard, seq: v.Seq}] = strings.ToLower(v.Leaf)
 		}
-		adj := make(map[int64][]int64, len(bundle.Vertices))
+		adj := make(map[dagVertexKey][]dagVertexKey, len(bundle.Vertices))
 		for _, e := range bundle.Edges {
-			if wantLeaf, ok := leafBySeq[e.ToSeq]; ok && e.TargetLeaf != "" && !strings.EqualFold(wantLeaf, e.TargetLeaf) {
-				return fmt.Errorf("verifycore: edge %d->%d targetLeaf mismatch", e.FromSeq, e.ToSeq)
+			fromK := dagVertexKey{shard: e.FromShard, seq: e.FromSeq}
+			toK := dagVertexKey{shard: e.ToShard, seq: e.ToSeq}
+			if wantLeaf, ok := leafByKey[toK]; ok && e.TargetLeaf != "" && !strings.EqualFold(wantLeaf, e.TargetLeaf) {
+				return fmt.Errorf("verifycore: edge %s#%d->%s#%d targetLeaf mismatch", e.FromShard, e.FromSeq, e.ToShard, e.ToSeq)
 			}
-			if e.FromShard == e.ToShard {
-				adj[e.FromSeq] = append(adj[e.FromSeq], e.ToSeq)
-			}
+			adj[fromK] = append(adj[fromK], toK)
 		}
-		color := make(map[int64]int, len(bundle.Vertices))
-		var dfs func(u int64) error
-		dfs = func(u int64) error {
+		color := make(map[dagVertexKey]int, len(bundle.Vertices))
+		var dfs func(u dagVertexKey) error
+		dfs = func(u dagVertexKey) error {
 			color[u] = 1
 			for _, nxt := range adj[u] {
 				if color[nxt] == 1 {
-					return fmt.Errorf("verifycore: cycle detected in InstanceDAG edges (%d -> %d)", u, nxt)
+					return fmt.Errorf("verifycore: cycle detected in InstanceDAG edges (%s#%d -> %s#%d)", u.shard, u.seq, nxt.shard, nxt.seq)
 				}
 				if color[nxt] == 0 {
 					if err := dfs(nxt); err != nil {
@@ -129,9 +133,9 @@ func VerifyInstanceDAG(bundle *InstanceDAGBundle) error {
 			color[u] = 2
 			return nil
 		}
-		for seq := range leafBySeq {
-			if color[seq] == 0 {
-				if err := dfs(seq); err != nil {
+		for vk := range leafByKey {
+			if color[vk] == 0 {
+				if err := dfs(vk); err != nil {
 					return err
 				}
 			}

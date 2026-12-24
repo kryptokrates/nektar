@@ -1,7 +1,6 @@
 package verifycore
 
 import (
-	"archive/zip"
 	"bytes"
 	"compress/flate"
 	"context"
@@ -191,7 +190,7 @@ func TestInstanceDAGVerifyCycleSignatureAndTamper(t *testing.T) {
 	}
 }
 
-func TestLawBookZipTamperRulesPolicyAndSignature(t *testing.T) {
+func TestLawBookJSONTamperRulesPolicyAndSignature(t *testing.T) {
 	priv, err := ec.NewPrivateKey()
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +202,7 @@ func TestLawBookZipTamperRulesPolicyAndSignature(t *testing.T) {
 	}
 	otherPub := hex.EncodeToString(otherPriv.PubKey().Compressed())
 
-	zipBytes, _, err := ExportLawBookZip(LawBookZipInput{
+	lbBytes, _, err := ExportLawBookJSON(LawBookJSONInput{
 		Shard:        "ops",
 		FactsByTier:  map[int][]string{25: {`approved("swisscom")`, `cap(50000)`}},
 		RulesByTier:  map[int][]string{25: {`allow(V) :- approved(V).`}},
@@ -222,29 +221,25 @@ func TestLawBookZipTamperRulesPolicyAndSignature(t *testing.T) {
 	}
 
 	// Wrong expected publisher key MUST fail closed.
-	if _, err := VerifyLawBookZip(zipBytes, otherPub); err == nil {
-		t.Fatal("expected wrong expectedIssuerPubHex to fail VerifyLawBookZip")
+	if _, err := VerifyLawBookJSON(lbBytes, otherPub); err == nil {
+		t.Fatal("expected wrong expectedIssuerPubHex to fail VerifyLawBookJSON")
 	}
 
-	// Tampering rules/tier_25.mg MUST trigger RulesRoot mismatch.
-	badRules := tamperZipEntry(t, zipBytes, "rules/tier_25.mg", func(_ []byte) []byte {
-		return []byte("allow(V) :- cap(50000).\n")
-	})
-	if _, err := VerifyLawBookZip(badRules, pubHex); err == nil {
-		t.Fatal("expected tampered rules/tier_25.mg to fail VerifyLawBookZip")
+	// Tampering rulesByTier MUST trigger RulesRoot mismatch.
+	badRules := bytes.Replace(lbBytes, []byte("approved(V)"), []byte("cap(50000)"), 1)
+	if _, err := VerifyLawBookJSON(badRules, pubHex); err == nil {
+		t.Fatal("expected tampered rulesByTier to fail VerifyLawBookJSON")
 	}
 
-	// Tampering policies/policy_dag.mg MUST trigger PolicyRoot mismatch.
-	badPol := tamperZipEntry(t, zipBytes, "policies/policy_dag.mg", func(_ []byte) []byte {
-		return []byte("permit(P, \"write\", R) :- principal(P, _, _), resource(R, _, _, _).\n")
-	})
-	if _, err := VerifyLawBookZip(badPol, pubHex); err == nil {
-		t.Fatal("expected tampered policies/policy_dag.mg to fail VerifyLawBookZip")
+	// Tampering policyRules MUST trigger PolicyRoot mismatch.
+	badPol := bytes.Replace(lbBytes, []byte(`\"read\"`), []byte(`\"write\"`), 1)
+	if _, err := VerifyLawBookJSON(badPol, pubHex); err == nil {
+		t.Fatal("expected tampered policyRules to fail VerifyLawBookJSON")
 	}
 
-	// Non-zip garbage MUST fail closed.
-	if _, err := VerifyLawBookZip([]byte("not a zip archive"), pubHex); err == nil {
-		t.Fatal("expected non-zip bytes to fail VerifyLawBookZip")
+	// Non-JSON garbage MUST fail closed.
+	if _, err := VerifyLawBookJSON([]byte("not a json snapshot"), pubHex); err == nil {
+		t.Fatal("expected non-JSON bytes to fail VerifyLawBookJSON")
 	}
 }
 
@@ -262,15 +257,12 @@ func FuzzDecodeProofHeaderToken(f *testing.F) {
 	})
 }
 
-func FuzzVerifyLawBookZip(f *testing.F) {
-	var emptyZip bytes.Buffer
-	zw := zip.NewWriter(&emptyZip)
-	_ = zw.Close()
-	f.Add(emptyZip.Bytes())
-	f.Add([]byte("PK\x03\x04corrupt"))
+func FuzzVerifyLawBookJSON(f *testing.F) {
+	f.Add([]byte(`{}`))
+	f.Add([]byte(`{"manifest":{"format":"nektar-lawbook/json"}}`))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		_, _ = VerifyLawBookZip(raw, "")
+		_, _ = VerifyLawBookJSON(raw, "")
 	})
 }
 

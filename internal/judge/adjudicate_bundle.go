@@ -12,7 +12,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"log"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -41,7 +40,9 @@ type adjBundleBuildInput struct {
 	maxDisclosedTier *int
 	sealedDerivs     *lattice.SealedEnvelope
 	causalityTrail   []string
+	causalLinks      []protocol.CausalLink
 	ctxAttrs         map[string]string
+	queryFacts       []string
 	provenAssertions []protocol.CanonicalAssertion
 	compiled         *render.CompiledOutput
 	kr               *lattice.KeyRing
@@ -268,6 +269,8 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		Adjudication:             &in.transition,
 		AdjudicationChain:        in.chain,
 		ContextAttrs:             in.ctxAttrs,
+		QueryFacts:               in.queryFacts,
+		CausalLinks:              in.causalLinks,
 		AdjudicationAnchorMeta:   in.anchoredMeta,
 		AdjudicationAnchorBEEF:   in.anchoredBEEF,
 		ConsensusTimeMS:          in.clk.timeMS,
@@ -575,52 +578,7 @@ func collectNegatedAndAggFromStep(
 }
 
 func collectCitedFactRefsFromStep(step *reasoning.DerivationStep) []reasoning.FragmentRef {
-	seen := make(map[string]bool)
-	var out []reasoning.FragmentRef
-	var walk func(st *reasoning.DerivationStep)
-	walk = func(st *reasoning.DerivationStep) {
-		if st == nil {
-			return
-		}
-		if st.Aggregation != nil {
-			for _, row := range st.Aggregation.SortedBodyRows {
-				for i := range row.Premises {
-					rp := &row.Premises[i]
-					if rp.FactRef != nil && rp.FactRef.Seq > 0 {
-						k := fmt.Sprintf("%s#%d", rp.FactRef.Shard, rp.FactRef.Seq)
-						if !seen[k] {
-							seen[k] = true
-							out = append(out, *rp.FactRef)
-						}
-					}
-					if rp.Step != nil {
-						walk(rp.Step)
-					}
-				}
-			}
-		}
-		for i := range st.Premises {
-			p := &st.Premises[i]
-			if p.FactRef != nil && p.FactRef.Seq > 0 {
-				k := fmt.Sprintf("%s#%d", p.FactRef.Shard, p.FactRef.Seq)
-				if !seen[k] {
-					seen[k] = true
-					out = append(out, *p.FactRef)
-				}
-			}
-			if p.Step != nil {
-				walk(p.Step)
-			}
-		}
-	}
-	walk(step)
-	slices.SortFunc(out, func(a, b reasoning.FragmentRef) int {
-		if a.Shard != b.Shard {
-			return strings.Compare(a.Shard, b.Shard)
-		}
-		return int(a.Seq - b.Seq)
-	})
-	return out
+	return reasoning.CollectCitedFactRefs(step)
 }
 
 func collectUnlockedProvenAssertionsWithSnapshot(

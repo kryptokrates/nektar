@@ -194,3 +194,151 @@ func TestPhase4OWL2RLAxiomsTBoxWitnessModalIsolationAndOfflineNegation(t *testin
 		t.Fatalf("expected offline VerifyAuditBundle to detect falsified negation in batch 1, got %+v err=%v", verAfter, err)
 	}
 }
+
+func TestSection14FailClosedPolicyEnforcementAndBootValidation(t *testing.T) {
+	svc, _ := newTestMemoryService(t)
+	dagRules := append(append([]string(nil), policy.DefaultPolicyDAGRules...),
+		`forbid(P, "read", R) :- requested_action(P, "read", R), resource_class(R, "secret_note").`,
+	)
+	if _, err := svc.SetPolicyDAG(dagRules); err != nil {
+		t.Fatalf("SetPolicyDAG: %v", err)
+	}
+	princ := policy.Principal{Type: "Agent", ID: "alice", Level: 50}
+	step := &reasoning.DerivationStep{
+		DerivedAtom: `fact("x")`,
+		Premises: []reasoning.DerivationNode{
+			{FactRef: &reasoning.FragmentRef{Shard: "finance", Seq: 1}},
+		},
+	}
+
+	// 1. Missing FactTierBySeq entry for cited Seq > 0 MUST fail closed (deny).
+	snapMissingTier := &CompiledShardSnapshot{
+		Shard:          "finance",
+		FactTierBySeq:  map[int64]int{},
+		FactClassBySeq: map[int64]string{},
+	}
+	if !svc.checkCitedFragmentsPolicyDeniedWithSnapshot("finance", snapMissingTier, step, princ, nil) {
+		t.Fatal("expected missing FactTierBySeq entry to fail closed (deny)")
+	}
+
+	// 2. Actual fragment class in FactClassBySeq (not hardcoded ClassLawBookFact) MUST trigger forbid rule.
+	snapSecretClass := &CompiledShardSnapshot{
+		Shard:          "finance",
+		FactTierBySeq:  map[int64]int{1: 0},
+		FactClassBySeq: map[int64]string{1: "secret_note"},
+	}
+	if !svc.checkCitedFragmentsPolicyDeniedWithSnapshot("finance", snapSecretClass, step, princ, nil) {
+		t.Fatal("expected resource_class=\"secret_note\" in FactClassBySeq to trigger forbid rule and deny")
+	}
+
+	// 3. Cross-shard GetFragment error MUST fail closed (deny).
+	crossStep := &reasoning.DerivationStep{
+		DerivedAtom: `fact("x")`,
+		Premises: []reasoning.DerivationNode{
+			{FactRef: &reasoning.FragmentRef{Shard: "missing-shard", Seq: 99}},
+		},
+	}
+	if !svc.checkCitedFragmentsPolicyDeniedWithSnapshot("finance", snapSecretClass, crossStep, princ, nil) {
+		t.Fatal("expected cross-shard GetFragment error to fail closed (deny)")
+	}
+
+	// 4. Nil PolicyDAG MUST fail closed in both evaluateAdjudicationPolicy and checkCitedFragmentsPolicyDeniedWithSnapshot.
+	svc.mu.Lock()
+	savedDAG := svc.policyDAG
+	svc.policyDAG = nil
+	svc.mu.Unlock()
+	defer func() {
+		svc.mu.Lock()
+		svc.policyDAG = savedDAG
+		svc.mu.Unlock()
+	}()
+	_, _, _, denied, _, _, err := svc.evaluateAdjudicationPolicy(AdjudicateInput{}, "finance", nil)
+	if !denied || err == nil {
+		t.Fatalf("expected nil PolicyDAG in evaluateAdjudicationPolicy to fail closed, got denied=%v err=%v", denied, err)
+	}
+	if !svc.checkCitedFragmentsPolicyDeniedWithSnapshot("finance", snapSecretClass, step, princ, nil) {
+		t.Fatal("expected nil PolicyDAG in checkCitedFragmentsPolicyDeniedWithSnapshot to fail closed")
+	}
+
+	// 5. Boot-time resolveInitialPolicyDAG MUST enforce ProvePolicyDAGLevelIsolation and DetectPolicyConflicts.
+	if _, err := resolveInitialPolicyDAG(svc.DB(), "", []string{
+		`permit(P, "read", R) :- requested_action(P, "read", R), !forbid(P, "read", R).`,
+	}); err == nil {
+		t.Fatal("expected resolveInitialPolicyDAG to reject permit rule missing level_ok(P, R)")
+	}
+	if _, err := resolveInitialPolicyDAG(svc.DB(), "", append([]string{
+		`permit(P, "sell", R) :- requested_action(P, "sell", R), level_ok(P, R).`,
+	}, policy.DefaultPolicyDAGRules...)); err == nil {
+		t.Fatal("expected resolveInitialPolicyDAG to reject conflicting permit rule bypassing !forbid")
+	}
+}
+
+func TestSection14CommittedRuleRefsAndConsensusPolicyEdge(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTestMemoryService(t)
+	rules := append(append([]string(nil), policy.DefaultPolicyDAGRules...),
+		`forbid(P, "disclose", R) :- requested_action(P, "disclose", R), resource_shard(R, "pii"), active_jurisdiction("EU").`,
+	)
+	dag, err := svc.CommitPolicy(ctx, CommitPolicyInput{
+		Name:              "eu-policy",
+		Rules:             rules,
+		Jurisdiction:      "EU",
+		DomainInheritance: map[string]string{"EU": "EU-GDPR"},
+	})
+	if err != nil {
+		t.Fatalf("CommitPolicy: %v", err)
+	}
+	edge := dag.InheritanceEdge()
+	if edge == nil || edge.Jurisdiction != "EU" || edge.DomainInheritance["EU"] != "EU-GDPR" {
+		t.Fatalf("expected populated InheritanceEdge metadata, got %+v", edge)
+	}
+	if edge.Timestamp != 0 || edge.BlockHeight != 0 {
+		t.Fatalf("expected zero consensus time/height when unanchored (no wall-clock leak), got ts=%d h=%d", edge.Timestamp, edge.BlockHeight)
+	}
+	if len(dag.Jurisdictions()) != 1 || dag.Jurisdictions()[0] != "EU" {
+		t.Fatalf("expected EU jurisdiction subgraph, got %v", dag.Jurisdictions())
+	}
+
+	// Real __policies__ fragment refs must be persisted and bound inside PolicyDAGProof.
+	polFrags, err := svc.DB().ListFragments(PoliciesShard)
+	if err != nil {
+		t.Fatalf("ListFragments(__policies__): %v", err)
+	}
+	ruleFragSeqs := make(map[string]int64)
+	for _, f := range polFrags {
+		var rec struct {
+			Kind     string `json:"kind"`
+			RuleHash string `json:"ruleHash"`
+		}
+		if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "mangle-policy-rule" && rec.RuleHash != "" {
+			ruleFragSeqs[rec.RuleHash] = f.Seq
+		}
+	}
+	if len(ruleFragSeqs) < len(rules) {
+		t.Fatalf("expected >= %d mangle-policy-rule fragments in __policies__, got %d", len(rules), len(ruleFragSeqs))
+	}
+
+	princ := policy.Principal{Type: "Agent", ID: "alice", Level: 50}
+	res := policy.Resource{Type: "Fragment", ID: "pii#1", Shard: "pii", Level: 25, Class: "fact"}
+	proof, ok, err := dag.EvaluateAndProveWithContext(princ, "read", res, map[string]string{"jurisdiction": "EU"})
+	if err != nil || !ok || proof == nil {
+		t.Fatalf("expected EU read allowed, got ok=%v err=%v", ok, err)
+	}
+	for rh, inc := range proof.Rules {
+		if inc.FragmentRef == nil || inc.FragmentRef.Shard != PoliciesShard || inc.FragmentRef.Seq != ruleFragSeqs[rh] {
+			t.Fatalf("expected proof rule %s FragmentRef=%s#%d, got %+v", rh, PoliciesShard, ruleFragSeqs[rh], inc.FragmentRef)
+		}
+	}
+	if err := policy.VerifyPolicyDAGProof(proof, dag.RootHex(), princ, "read", res); err != nil {
+		t.Fatalf("VerifyPolicyDAGProof: %v", err)
+	}
+
+	// Reloading from __policies__ MUST restore exact RootHex, RuleRefs, and InheritanceEdge.
+	reloaded, err := resolveInitialPolicyDAG(svc.DB(), "", nil)
+	if err != nil {
+		t.Fatalf("resolveInitialPolicyDAG(reload): %v", err)
+	}
+	if reloaded.RootHex() != dag.RootHex() || reloaded.InheritanceEdge() == nil || reloaded.InheritanceEdge().EdgeHash != edge.EdgeHash {
+		t.Fatalf("expected reloaded PolicyDAG to match RootHex & InheritanceEdge, got root=%s edge=%+v", reloaded.RootHex(), reloaded.InheritanceEdge())
+	}
+}

@@ -118,21 +118,21 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 		t.Fatalf("TOCTOU FAILURE: expected exactly 1 concurrent conflicting write to commit and 1 to reject, got succeeded=%d errs=%v", succeeded, errs)
 	}
 
-	// 5. Export signed .zip Rules archive and verify + replay offline via verifycore!
-	zipBytes, man, err := svc.ExportLawBookZip(ctx, "compliance", nil)
+	// 5. Export signed JSON Rules snapshot and verify + replay offline via verifycore!
+	lbBytes, man, err := svc.ExportLawBookJSON(ctx, "compliance", nil)
 	if err != nil {
-		t.Fatalf("ExportLawBookZip: %v", err)
+		t.Fatalf("ExportLawBookJSON: %v", err)
 	}
 	pub, err := svc.port.SigningPubKey(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pubHex := hex.EncodeToString(pub.Compressed())
-	ver, err := verifycore.VerifyLawBookZip(zipBytes, pubHex)
+	ver, err := verifycore.VerifyLawBookJSON(lbBytes, pubHex)
 	if err != nil || !ver.OK || !ver.SignatureVerified || ver.Manifest.ABoxRoot != man.ABoxRoot {
-		t.Fatalf("VerifyLawBookZip failed: ver=%+v err=%v", ver, err)
+		t.Fatalf("VerifyLawBookJSON failed: ver=%+v err=%v", ver, err)
 	}
-	rep, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, `favourite_phone("Alice", "iPhone 17")`, pubHex)
+	rep, err := verifycore.ReplayQueryAgainstLawBookJSON(lbBytes, `favourite_phone("Alice", "iPhone 17")`, pubHex)
 	if err != nil || !rep.Entailed || rep.Verdict != "PROVEN" {
 		t.Fatalf("expected offline replay to prove favourite_phone(Alice, iPhone 17), got %+v err=%v", rep, err)
 	}
@@ -149,13 +149,13 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitPolicy: %v", err)
 	}
-	ownerZip, ownerMan, err := svc.ExportLawBookZip(ctx, "compliance", nil)
+	ownerLB, ownerMan, err := svc.ExportLawBookJSON(ctx, "compliance", nil)
 	if err != nil {
-		t.Fatalf("owner ExportLawBookZip: %v", err)
+		t.Fatalf("owner ExportLawBookJSON: %v", err)
 	}
-	ownerVer, err := verifycore.VerifyLawBookZip(ownerZip, pubHex)
+	ownerVer, err := verifycore.VerifyLawBookJSON(ownerLB, pubHex)
 	if err != nil || !ownerVer.OK {
-		t.Fatalf("owner VerifyLawBookZip: %v", err)
+		t.Fatalf("owner VerifyLawBookJSON: %v", err)
 	}
 	joinedOwnerPol := strings.Join(ownerVer.PolicyRules, "\n")
 	if strings.Contains(joinedOwnerPol, "hr-secrets") {
@@ -172,14 +172,14 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 	if err != nil {
 		t.Fatalf("IssueOwnerKeyRing: %v", err)
 	}
-	scopedZip, scopedMan, err := svc.ExportLawBookZip(ctx, "compliance", buyerKR)
+	scopedLB, scopedMan, err := svc.ExportLawBookJSON(ctx, "compliance", buyerKR)
 	if err != nil {
-		t.Fatalf("scoped ExportLawBookZip: %v", err)
+		t.Fatalf("scoped ExportLawBookJSON: %v", err)
 	}
 	if scopedMan.PolicyRuleCount != 0 || scopedMan.PolicyRoot != "" {
 		t.Fatalf("SECURITY FAILURE: scoped KeyRing export leaked PolicyDAG metadata: %+v", scopedMan)
 	}
-	scopedVer, err := verifycore.VerifyLawBookZip(scopedZip, pubHex)
+	scopedVer, err := verifycore.VerifyLawBookJSON(scopedLB, pubHex)
 	if err != nil || !scopedVer.OK || len(scopedVer.PolicyRules) != 0 {
 		t.Fatalf("SECURITY FAILURE: scoped KeyRing export must carry 0 policy rules, ver=%+v err=%v", scopedVer, err)
 	}

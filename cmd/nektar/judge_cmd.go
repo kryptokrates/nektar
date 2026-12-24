@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -509,27 +508,22 @@ func cmdAdjudicate(args []string) error {
 			}
 		}
 	}
-	if *shareLink && len(bundleRaw) > 0 {
-		if link, lErr := receipt.EncodeProofCardBundleURL("", bundleRaw); lErr == nil {
-			fmt.Fprintf(os.Stderr, "Offline Proof Fragment (adoptable via nektar-memory adopt):\n%s\n", link)
-		}
-	}
 	return printPrettyJSON(res)
 }
 
-func runLedgerVerifyZip(target, queryAtom, expectedPub string) error {
+func runLedgerVerifyJSON(target, queryAtom, expectedPub string) error {
 	raw, err := readCLIInputFile(target)
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(queryAtom) != "" {
-		rep, err := verifycore.ReplayQueryAgainstLawBookZip(raw, queryAtom, expectedPub)
+		rep, err := verifycore.ReplayQueryAgainstLawBookJSON(raw, queryAtom, expectedPub)
 		if err != nil {
 			return err
 		}
 		return printPrettyJSON(rep)
 	}
-	ver, err := verifycore.VerifyLawBookZip(raw, expectedPub)
+	ver, err := verifycore.VerifyLawBookJSON(raw, expectedPub)
 	if err != nil {
 		return err
 	}
@@ -538,16 +532,16 @@ func runLedgerVerifyZip(target, queryAtom, expectedPub string) error {
 
 func cmdLedger(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar ledger <list|state|transitions|instance|export|export-zip|verify-zip|rotate-epoch|anchor> [flags]")
+		fmt.Println("Usage: nektar ledger <list|state|transitions|instance|export|verify|rotate-epoch|anchor> [flags]")
 		return nil
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("ledger "+sub, flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	predsStr := fs.String("predicates", "", "Optional comma-separated predicate filter for ledger instance")
-	outPath := bindOutputFlag(fs, "Output path for export/export-zip or instance")
-	zipPath := fs.String("zip", "", "Path to signed .zip Rules archive for offline verify-zip")
-	queryAtom := fs.String("query", "", "Optional query atom for offline verify-zip replay")
+	outPath := bindOutputFlag(fs, "Output path for export or instance")
+	jsonPath := fs.String("file", "", "Path to signed JSON Rules snapshot for offline verify")
+	queryAtom := fs.String("query", "", "Optional query atom for offline verify replay")
 	expectedPub := fs.String("issuer-pub", "", "Optional expected issuer compressed pubkey hex")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
@@ -560,16 +554,15 @@ func cmdLedger(args []string) error {
 	case "log":
 		sub = "transitions"
 	}
-	// Offline verify-zip requires ZERO SQLite and ZERO daemon!
-	if sub == "verify-zip" || sub == "verify" {
-		target := strings.TrimSpace(*zipPath)
+	if sub == "verify" {
+		target := strings.TrimSpace(*jsonPath)
 		if target == "" && fs.NArg() > 0 {
 			target = fs.Arg(0)
 		}
-		return runLedgerVerifyZip(target, *queryAtom, *expectedPub)
+		return runLedgerVerifyJSON(target, *queryAtom, *expectedPub)
 	}
 	switch sub {
-	case "list", "state", "transitions", "instance", "export", "export-zip", "rotate-epoch", "anchor":
+	case "list", "state", "transitions", "instance", "export", "rotate-epoch", "anchor":
 	default:
 		return fmt.Errorf("unknown ledger subcommand %q (expected list|state|show|transitions|log|instance|export|verify|rotate-epoch|anchor)", args[0])
 	}
@@ -638,19 +631,19 @@ func cmdLedger(args []string) error {
 			}
 		}
 		return printPrettyJSON(dag)
-	case "export", "export-zip":
-		zipBytes, man, err := rt.mem.ExportLawBookZip(ctx, *ledger, nil)
+	case "export":
+		rawJSON, man, err := rt.mem.ExportLawBookJSON(ctx, *ledger, nil)
 		if err != nil {
 			return err
 		}
 		dest := strings.TrimSpace(*outPath)
 		if dest == "" {
-			dest = fmt.Sprintf("nektar-lawbook-%s.zip", man.Shard)
+			dest = fmt.Sprintf("nektar-lawbook-%s.json", man.Shard)
 		}
-		if err := os.WriteFile(filepath.Clean(dest), zipBytes, 0o600); err != nil { // #nosec G304,G703 -- explicit operator CLI output path
+		if err := os.WriteFile(filepath.Clean(dest), rawJSON, 0o600); err != nil { // #nosec G304,G703 -- explicit operator CLI output path
 			return err
 		}
-		return printPrettyJSON(map[string]any{"file": dest, "bytes": len(zipBytes), "manifest": man})
+		return printPrettyJSON(map[string]any{"file": dest, "bytes": len(rawJSON), "manifest": man})
 	default:
 		return fmt.Errorf("unknown ledger subcommand %q", sub)
 	}

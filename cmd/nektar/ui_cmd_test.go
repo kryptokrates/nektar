@@ -31,7 +31,7 @@ func TestLocalAppConfigEnablesSilentAutoBootAndRequiresZeroExternalBinary(t *tes
 		t.Fatalf("expected InitialSheet=rules, got %q", cfg.InitialSheet)
 	}
 	if cfg.StartEngines == nil || cfg.StopEngines == nil || cfg.ConnectAgent == nil || cfg.SetMode == nil || cfg.TestRule == nil ||
-		cfg.OpenProofCard == nil || cfg.ApplyPack == nil || cfg.CopyPRProof == nil || cfg.CopyHandoffSpace == nil || cfg.ExportMarkdown == nil {
+		cfg.ApplyPack == nil || cfg.CopyHandoffSpace == nil || cfg.ExportMarkdown == nil || cfg.VerifyPayload == nil {
 		t.Fatal("expected local control panel host callbacks wired")
 	}
 	if strings.TrimSpace(cfg.CWD) == "" {

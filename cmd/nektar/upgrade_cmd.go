@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -186,10 +185,8 @@ type upgradeResult struct {
 
 func releaseArchiveName(goos, goarch string) (string, error) {
 	switch goos + "/" + goarch {
-	case "linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64":
+	case "linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64", "windows/amd64":
 		return fmt.Sprintf("nektar-%s-%s.tar.gz", goos, goarch), nil
-	case "windows/amd64":
-		return "nektar-windows-amd64.zip", nil
 	default:
 		return "", fmt.Errorf("upgrade: no prebuilt release archive for %s/%s", goos, goarch)
 	}
@@ -356,32 +353,6 @@ func lookupAssetSHA256(sumsRaw []byte, assetName string) (string, error) {
 }
 
 func extractBinaryFromArchive(archiveRaw []byte, assetName, wantBinName string) ([]byte, error) {
-	if strings.HasSuffix(assetName, ".zip") {
-		zr, err := zip.NewReader(bytes.NewReader(archiveRaw), int64(len(archiveRaw)))
-		if err != nil {
-			return nil, fmt.Errorf("upgrade: corrupt zip archive: %w", err)
-		}
-		for _, f := range zr.File {
-			if filepath.Base(f.Name) != wantBinName || f.FileInfo().IsDir() {
-				continue
-			}
-			rc, err := f.Open()
-			if err != nil {
-				return nil, err
-			}
-			raw, rErr := io.ReadAll(io.LimitReader(rc, maxReleaseArchiveBytes+1))
-			_ = rc.Close()
-			if rErr != nil {
-				return nil, rErr
-			}
-			if int64(len(raw)) > maxReleaseArchiveBytes || len(raw) == 0 {
-				return nil, errors.New("upgrade: invalid extracted binary size")
-			}
-			return raw, nil
-		}
-		return nil, fmt.Errorf("upgrade: %s not found inside %s", wantBinName, assetName)
-	}
-
 	gz, err := gzip.NewReader(bytes.NewReader(archiveRaw))
 	if err != nil {
 		return nil, fmt.Errorf("upgrade: corrupt tar.gz archive: %w", err)

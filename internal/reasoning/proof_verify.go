@@ -194,6 +194,13 @@ func VerifyDerivationProof(step *DerivationStep, factVer FactVerifier, ruleVer R
 	return VerifyDerivationProofWithNegation(step, factVer, ruleVer, nil)
 }
 
+type derivVerifyCtx struct {
+	factVer  FactVerifier
+	ruleVer  RuleVerifier
+	negVer   NegationVerifier
+	visiting map[string]bool
+}
+
 // VerifyDerivationProofWithNegation verifies a DerivationStep proof tree and checks every negated
 // premise against both positive proof witnesses and negVer (closed-world stratified Datalog check).
 func VerifyDerivationProofWithNegation(step *DerivationStep, factVer FactVerifier, ruleVer RuleVerifier, negVer NegationVerifier) error {
@@ -208,32 +215,45 @@ func VerifyDerivationProofWithNegation(step *DerivationStep, factVer FactVerifie
 		}
 		return nil
 	}
-	return verifyDerivationStep(step, factVer, ruleVer, combinedNeg, 0)
+	vctx := &derivVerifyCtx{
+		factVer:  factVer,
+		ruleVer:  ruleVer,
+		negVer:   combinedNeg,
+		visiting: make(map[string]bool),
+	}
+	return verifyDerivationStep(step, vctx, 0)
 }
 
-func verifyDerivationStep(step *DerivationStep, factVer FactVerifier, ruleVer RuleVerifier, negVer NegationVerifier, depth int) error {
+func verifyDerivationStep(step *DerivationStep, vctx *derivVerifyCtx, depth int) error {
 	if step == nil {
 		return errors.New("proof: nil derivation step")
 	}
 	if depth > MaxDerivationDepth {
 		return errors.New("proof: derivation depth exceeds limit")
 	}
-	if step.RuleHash == "abox:direct" {
-		return verifyDirectABoxWitness(step, factVer)
+	// §18.3 Cycle Prohibition: no active derivation trace T_i may revisit an atom.
+	if vctx.visiting[step.DerivedAtom] {
+		return fmt.Errorf("proof: cycle detected in derivation trace revisiting %q (§18.3)", step.DerivedAtom)
 	}
-	cl, err := verifyAndParseStepRule(step, ruleVer)
+	if step.RuleHash == "abox:direct" {
+		return verifyDirectABoxWitness(step, vctx.factVer)
+	}
+	vctx.visiting[step.DerivedAtom] = true
+	defer delete(vctx.visiting, step.DerivedAtom)
+
+	cl, err := verifyAndParseStepRule(step, vctx.ruleVer)
 	if err != nil {
 		return err
 	}
 	if cl.Transform != nil {
 		if isDoAggregationTransform(cl.Transform) {
-			return verifyDoAggregationStep(step, cl, factVer, ruleVer, negVer, depth)
+			return verifyDoAggregationStep(step, cl, vctx, depth)
 		}
 		env, bErr := parseGroundBindings(step.Bindings)
 		if bErr != nil {
 			return bErr
 		}
-		return verifyLetTransformStep(step, cl, env, factVer, ruleVer, negVer, depth)
+		return verifyLetTransformStep(step, cl, env, vctx, depth)
 	}
 	if step.Aggregation != nil {
 		return errors.New("proof: unexpected AggregationProof on clause without do-transform")
@@ -256,7 +276,7 @@ func verifyDerivationStep(step *DerivationStep, factVer FactVerifier, ruleVer Ru
 		premByAtom[pn.Atom] = pn
 	}
 	for _, pr := range cl.Premises {
-		if err := verifyRulePremise(pr, env, premByAtom, factVer, ruleVer, negVer, depth); err != nil {
+		if err := verifyRulePremise(pr, env, premByAtom, vctx, depth); err != nil {
 			return err
 		}
 	}
@@ -319,14 +339,12 @@ func verifyRulePremise(
 	pr ast.Term,
 	env map[string]ast.BaseTerm,
 	premByAtom map[string]DerivationNode,
-	factVer FactVerifier,
-	ruleVer RuleVerifier,
-	negVer NegationVerifier,
+	vctx *derivVerifyCtx,
 	depth int,
 ) error {
 	switch p := pr.(type) {
 	case ast.Atom:
-		return verifyAtomPremise(p, env, premByAtom, factVer, ruleVer, negVer, depth)
+		return verifyAtomPremise(p, env, premByAtom, vctx, depth)
 	case ast.NegAtom:
 		instN, ok := substituteAtom(p.Atom, env)
 		if !ok {
@@ -336,8 +354,8 @@ func verifyRulePremise(
 		if !exists || !node.Negated {
 			return fmt.Errorf("proof: missing negated premise witness for %q", instN.String())
 		}
-		if negVer != nil {
-			if err := negVer(instN.String()); err != nil {
+		if vctx.negVer != nil {
+			if err := vctx.negVer(instN.String()); err != nil {
 				return err
 			}
 		}
@@ -361,9 +379,7 @@ func verifyAtomPremise(
 	p ast.Atom,
 	env map[string]ast.BaseTerm,
 	premByAtom map[string]DerivationNode,
-	factVer FactVerifier,
-	ruleVer RuleVerifier,
-	negVer NegationVerifier,
+	vctx *derivVerifyCtx,
 	depth int,
 ) error {
 	instP, ok := substituteAtom(p, env)
@@ -380,15 +396,18 @@ func verifyAtomPremise(
 	if !exists || node.Negated {
 		return fmt.Errorf("proof: missing verified premise %q", instP.String())
 	}
+	if vctx.visiting[instP.String()] {
+		return fmt.Errorf("proof: cycle detected in derivation trace revisiting %q (§18.3)", instP.String())
+	}
 	switch {
 	case node.Step != nil:
 		if node.Step.DerivedAtom != instP.String() {
 			return fmt.Errorf("proof: child step derived %q != expected %q", node.Step.DerivedAtom, instP.String())
 		}
-		return verifyDerivationStep(node.Step, factVer, ruleVer, negVer, depth+1)
+		return verifyDerivationStep(node.Step, vctx, depth+1)
 	case node.FactRef != nil:
-		if factVer != nil {
-			if err := factVer(*node.FactRef, node.FactHDP, node.Atom); err != nil {
+		if vctx.factVer != nil {
+			if err := vctx.factVer(*node.FactRef, node.FactHDP, node.Atom); err != nil {
 				return fmt.Errorf("proof: base fact %s#%d invalid: %w", node.FactRef.Shard, node.FactRef.Seq, err)
 			}
 		}

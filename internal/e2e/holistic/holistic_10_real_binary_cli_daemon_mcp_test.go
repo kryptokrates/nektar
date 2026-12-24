@@ -222,11 +222,11 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	_, _ = zipBuf.ReadFrom(expResp.Body)
 	_ = expResp.Body.Close()
 	require.Equal(t, http.StatusOK, expResp.StatusCode)
-	exportPath := filepath.Join(receiptDir, "sla-policy.lawbook.zip")
+	exportPath := filepath.Join(receiptDir, "sla-policy.lawbook.json")
 	require.NoError(t, os.WriteFile(exportPath, zipBuf.Bytes(), 0o600))
 
 	out, err = runCLI(15*time.Second, append([]string{"verify", exportPath}, baseFlags...)...)
-	require.NoError(t, err, "nektar verify lawbook.zip:\n%s", out)
+	require.NoError(t, err, "nektar verify lawbook.json:\n%s", out)
 
 	// 4. Real `nektar mcp` stdio bridge talking to the live daemon (zero SQLite lock contention)!
 	// Assert that privileged `assert_fact` works with the operator token (and non-operator dock-token is rejected by R-01).

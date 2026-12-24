@@ -46,9 +46,9 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		"setup", "up", "down", "ask", "remember", "verify", "status",
 	}
 	wantExtended := []string{
-		"protect", "rules", "demo", "pr", "proof", "handoff", "share", "adopt", "undo",
+		"protect", "rules", "demo", "handoff", "share", "adopt", "undo",
 		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger", "eval",
-		"retract", "wallet", "sync", "ingest", "materialize", "store", "trace", "doctor", "hub", "handle", "ops",
+		"retract", "wallet", "sync", "ingest", "materialize", "store", "trace", "doctor", "hub", "handle", "ops", "freshness",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -101,10 +101,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"protect", "--help"},
 		{"rules", "--help"},
 		{"demo", "--help"},
-		{"pr", "--help"},
-		{"pr", "verify", "--help"},
-		{"pr", "init-ci", "--help"},
-		{"proof", "--help"},
+		{"freshness", "--help"},
 		{"handoff", "--help"},
 		{"ask", "--help"},
 		{"remember", "--help"},
@@ -183,7 +180,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 func TestQuickstartFlagAliasesEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	rcptPath := dir + "/verdict.receipt.json"
-	zipPath := dir + "/finance-lawbook.zip"
+	lbPath := dir + "/finance-lawbook.json"
 
 	_ = captureOutput(t, func() {
 		if err := cmdAssert([]string{
@@ -215,17 +212,17 @@ func TestQuickstartFlagAliasesEndToEnd(t *testing.T) {
 		}
 		if err := cmdLedger([]string{
 			"export", "-network", "memory", "-data-dir", dir,
-			"-shard", "finance", "-out", zipPath,
+			"-shard", "finance", "-out", lbPath,
 		}); err != nil {
 			t.Fatalf("cmdLedger export Quickstart syntax failed: %v", err)
 		}
 	})
-	verifyZipOut := captureOutput(t, func() {
-		if err := cmdVerify([]string{zipPath, "-query", `can_spend("agent-1", "eur", 9000)`}); err != nil {
-			t.Fatalf("cmdVerify .zip -query failed: %v", err)
+	verifyLBOut := captureOutput(t, func() {
+		if err := cmdVerify([]string{lbPath, "-query", `can_spend("agent-1", "eur", 9000)`}); err != nil {
+			t.Fatalf("cmdVerify lawbook.json -query failed: %v", err)
 		}
 	})
-	if !strings.Contains(verifyZipOut, "UNPROVABLE") {
-		t.Fatalf("expected UNPROVABLE replay verdict from .zip verify, got:\n%s", verifyZipOut)
+	if !strings.Contains(verifyLBOut, "UNPROVABLE") {
+		t.Fatalf("expected UNPROVABLE replay verdict from lawbook.json verify, got:\n%s", verifyLBOut)
 	}
 }

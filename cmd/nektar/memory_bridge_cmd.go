@@ -8,14 +8,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // cmdSetup is the single 1-command onboarding front door for Nektar:
@@ -226,11 +223,7 @@ func cmdRemember(args []string) error {
 }
 
 func cmdShare(args []string) error {
-	return delegateToMemoryCompanion("share", "Preview Shared vs. Private secrets and export a self-verifying .proof.html Proof Card.", args)
-}
-
-func cmdProof(args []string) error {
-	return delegateToMemoryCompanion("proof", "Open the latest self-verifying offline .proof.html Proof Card in one click.", args)
+	return delegateToMemoryCompanion("share", "Preview Shared vs. Private secrets and export a signed JSON snapshot.", args)
 }
 
 func cmdHandoff(args []string) error {
@@ -238,7 +231,7 @@ func cmdHandoff(args []string) error {
 }
 
 func cmdAdopt(args []string) error {
-	return delegateToMemoryCompanion("adopt", "Verify a .proof.html or .zip offline and adopt the solution for your own agents.", args)
+	return delegateToMemoryCompanion("adopt", "Verify a .receipt.json or signed JSON snapshot offline and adopt the solution.", args)
 }
 
 func cmdUndo(args []string) error {
@@ -251,62 +244,4 @@ func cmdIngest(args []string) error {
 
 func cmdMaterialize(args []string) error {
 	return delegateToMemoryCompanion("materialize", "Reconstruct read-only .md, .txt, llms.txt, or original files deterministically from fragments.", args)
-}
-
-func isProofCardHTMLOnDisk(p string) bool {
-	return cli.IsProofCardHTMLOnDisk(p)
-}
-
-func verifyProofCardHTMLFileCLI(filePath, netFlag string, offlineStructural, asJSON bool) error {
-	rawHTML, err := os.ReadFile(filepath.Clean(filePath)) //nolint:gosec // explicit operator CLI verification path
-	if err != nil {
-		return err
-	}
-	zipBytes, err := cli.ExtractVerifiedProofCardZip(filePath, rawHTML)
-	if err != nil {
-		return err
-	}
-
-	netName := strings.TrimSpace(netFlag)
-	if netName == "" {
-		netName = envOr("NEKTAR_NETWORK", "main")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	tracker, memoryMode, err := buildVerifyTracker(netName, offlineStructural)
-	if err != nil {
-		return err
-	}
-	rep, err := verifycore.VerifySpaceArchive(ctx, zipBytes, verifycore.ArchiveVerifyOptions{
-		Tracker:           tracker,
-		OfflineStructural: offlineStructural || memoryMode,
-		ExpectedNetwork:   strings.TrimSpace(netFlag),
-	})
-	if err != nil {
-		return err
-	}
-	if rep.OK && !rep.EncryptedVault {
-		_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(zipBytes)), memrepo.CapsuleVerifyOpts{
-			Tracker:              tracker,
-			MemoryMode:           offlineStructural || memoryMode,
-			AllowMissingExternal: true,
-		})
-		if dErr != nil {
-			rep.OK, rep.Verdict, rep.Reason = false, "red", dErr.Error()
-		} else if dagRep != nil && !dagRep.OK {
-			rep.OK, rep.Verdict, rep.Reason = false, "red", dagRep.Reason
-		}
-		if rep.OK {
-			if fErr := verifySpaceArchiveTrajectoryFaithfulness(zipBytes, rep); fErr != nil {
-				rep.OK, rep.Verdict, rep.Reason = false, "red", fErr.Error()
-			}
-		}
-	}
-	if err := printArchiveVerifyCLI(filePath, rep, asJSON); err != nil {
-		return err
-	}
-	if !rep.OK {
-		return fmt.Errorf("proof card archive verification failed: %s", rep.Reason)
-	}
-	return nil
 }

@@ -155,7 +155,7 @@ nektar demo -open</pre>
           <div class="callout">
             <div class="callout-title">$0 forever · Plain Markdown exit · Offline survival</div>
             <p>
-              Local <strong>Memory</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.proof.html</code>, <code>.receipt.json</code>, and <code>.zip</code> snapshots still verify 100% offline.
+              Local <strong>Memory</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.receipt.json</code> and <code>.zip</code> snapshots still verify 100% offline in the local Nektar app or <code>nektar verify</code>.
             </p>
           </div>
 
@@ -209,7 +209,7 @@ nektar handoff --copy
 nektar undo -list
 nektar proof
 nektar share -preview
-nektar share -out fix.proof.html</pre>
+nektar share -out fix.zip</pre>
             <button type="button" class="copy-mini" data-copy="nektar ask &quot;how did we fix the webhook retry bug&quot;">Copy</button>
           </div>
           <p>
@@ -324,14 +324,14 @@ nektar-memory brain install-push-guard -dir ~/Notes/MyProject</pre>
         <section class="docs-sec" id="verify-offline">
           <h2>Verify offline</h2>
           <p>
-            Audit your workspace or verify any <code>.proof.html</code> Proof Card, GitHub PR proof, <code>.receipt.json</code> bundle, or <code>nektarr1.*</code> token locally with zero account and zero upload.
+            Audit your workspace or verify any signed <code>.zip</code> proof bundle, GitHub PR proof, <code>.receipt.json</code> bundle, or <code>nektarr1.*</code> token locally inside the local Nektar app or CLI with zero account and zero upload.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar verify
-nektar verify fix.proof.html
+nektar verify fix.zip
 nektar verify verdict.receipt.json
 nektar pr verify</pre>
-            <button type="button" class="copy-mini" data-copy="nektar verify fix.proof.html">Copy</button>
+            <button type="button" class="copy-mini" data-copy="nektar verify verdict.receipt.json">Copy</button>
           </div>
           <div class="callout">
             <div class="callout-title">What a receipt proves</div>
@@ -508,7 +508,7 @@ nektar doctor --mainnet --hub</pre>
               <tr><td><strong>Access Zones</strong></td><td>Three privacy levels: <code>Public</code> (safe to share &amp; base safety bans), <code>Working Memory</code> (local agents), and <code>Locked Vault</code> (<code>[!LOCK]</code> secrets).</td></tr>
               <tr><td><strong>Rules</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
               <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
-              <tr><td><strong>Proof Card</strong></td><td>Self-contained <code>.proof.html</code> file anyone can open and verify offline.</td></tr>
+              <tr><td><strong>Proof Bundle</strong></td><td>Signed offline <code>.zip</code> or <code>.receipt.json</code> file anyone can verify in the local Nektar app or <code>nektar verify</code>.</td></tr>
               <tr><td><strong>Receipt</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) linking a verdict or grounded note to exact cited records.</td></tr>
               <tr><td><strong>Handoff Key</strong></td><td>Expiring key scoped to one Space, Domain, Access Zone, and epoch window without exposing your master key.</td></tr>
               <tr><td><strong>Secret Door</strong></td><td>Encrypted credential store (<code>bsecret://</code>) replacing pasted API keys with safe <code>{{NAME}}</code> placeholders.</td></tr>
@@ -667,10 +667,10 @@ nektar doctor --mainnet --hub</pre>
             id: 'proof',
             bin: 'nektar ',
             name: 'proof / share / pr / adopt',
-            roleText: 'Proof Cards & GitHub PRs',
-            keywords: 'proof share preview card html pr verify init-ci adopt secret scrub',
-            desc: 'Open your latest offline Proof Card, preview Shared vs. Private boundaries, attach/verify GitHub PR Agent Work Proofs, or safely adopt external Proof Cards.',
-            example: 'nektar share -preview\nnektar pr --md\nnektar adopt fix.proof.html'
+            roleText: 'Proof Bundles & GitHub PRs',
+            keywords: 'proof share preview bundle zip pr verify init-ci adopt secret scrub',
+            desc: 'Preview Shared vs. Private boundaries, export signed offline .zip proof bundles (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external proof bundles.',
+            example: 'nektar share -preview\nnektar pr --md\nnektar adopt fix.zip'
           },
           {
             id: 'ingest',

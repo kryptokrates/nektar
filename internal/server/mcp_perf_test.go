@@ -302,7 +302,7 @@ func TestMCPBridgePerShardSerializationNoCrossShardHOL(t *testing.T) {
 	t.Logf("per-shard bridge scheduling verified cleanly: order=%v", finishOrder)
 }
 
-func TestMCPVerifyLawBookZipPathOfflineAndTamper(t *testing.T) {
+func TestMCPVerifyLawBookJSONPathOfflineAndTamper(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -321,26 +321,26 @@ func TestMCPVerifyLawBookZipPathOfflineAndTamper(t *testing.T) {
 	t.Cleanup(func() { mem.Close() })
 
 	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
-		Shard: "pilot-zip",
+		Shard: "pilot-json",
 		Tier:  0,
 		Atoms: []string{`certified_pilot("lara")`},
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
 	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
-		Shard: "pilot-zip",
+		Shard: "pilot-json",
 		Tier:  25,
 		Rules: []string{`can_fly(P) :- certified_pilot(P).`},
 	}); err != nil {
 		t.Fatalf("CommitRules: %v", err)
 	}
-	zipBytes, _, err := mem.ExportLawBookZip(ctx, "pilot-zip", nil)
+	lbBytes, _, err := mem.ExportLawBookJSON(ctx, "pilot-json", nil)
 	if err != nil {
-		t.Fatalf("ExportLawBookZip: %v", err)
+		t.Fatalf("ExportLawBookJSON: %v", err)
 	}
 	dir := t.TempDir()
-	origPath := filepath.Join(dir, "pilot-zip.zip")
-	if err := os.WriteFile(origPath, zipBytes, 0o600); err != nil {
+	origPath := filepath.Join(dir, "pilot-json.json")
+	if err := os.WriteFile(origPath, lbBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -350,30 +350,30 @@ func TestMCPVerifyLawBookZipPathOfflineAndTamper(t *testing.T) {
 	}
 	t.Cleanup(func() { app.Close() })
 
-	// 1. Valid local .zip path with UNPROVABLE independent replay
+	// 1. Valid local .json path with UNPROVABLE independent replay
 	res, err := app.toolbox.ExecVerifyJudge(ctx, MCPVerifyJudgeInput{
-		LawBookZipPath: origPath,
-		QueryAtom:      `can_fly("bob")`,
+		LawBookJSONPath: origPath,
+		QueryAtom:       `can_fly("bob")`,
 	})
 	if err != nil {
-		t.Fatalf("ExecVerifyJudge(lawBookZipPath valid): %v", err)
+		t.Fatalf("ExecVerifyJudge(lawBookJsonPath valid): %v", err)
 	}
 	raw, _ := json.Marshal(res)
 	if !strings.Contains(string(raw), `"ok":true`) || !strings.Contains(string(raw), `"UNPROVABLE"`) {
-		t.Fatalf("expected ok=true UNPROVABLE replay via lawBookZipPath, got %s", string(raw))
+		t.Fatalf("expected ok=true UNPROVABLE replay via lawBookJsonPath, got %s", string(raw))
 	}
 
 	// 2. Non-operator remote caller MUST be blocked from reading local disk paths
 	remoteCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsOperator: false, CallerPubHex: "02" + strings.Repeat("a", 64), IsCapabilityBearer: true})
-	if _, err := app.toolbox.ExecVerifyJudge(remoteCtx, MCPVerifyJudgeInput{LawBookZipPath: origPath}); err == nil {
-		t.Fatal("SECURITY FAILURE: remote delegated caller was allowed to read local lawBookZipPath")
+	if _, err := app.toolbox.ExecVerifyJudge(remoteCtx, MCPVerifyJudgeInput{LawBookJSONPath: origPath}); err == nil {
+		t.Fatal("SECURITY FAILURE: remote delegated caller was allowed to read local lawBookJsonPath")
 	}
 
-	// 3. Non-.zip extension MUST be rejected
-	txtPath := filepath.Join(dir, "secret.json")
+	// 3. Non-.json extension MUST be rejected
+	txtPath := filepath.Join(dir, "secret.txt")
 	_ = os.WriteFile(txtPath, []byte(`{"secret":true}`), 0o600)
-	if _, err := app.toolbox.ExecVerifyJudge(ctx, MCPVerifyJudgeInput{LawBookZipPath: txtPath}); err == nil {
-		t.Fatal("SECURITY FAILURE: non-.zip file accepted by lawBookZipPath")
+	if _, err := app.toolbox.ExecVerifyJudge(ctx, MCPVerifyJudgeInput{LawBookJSONPath: txtPath}); err == nil {
+		t.Fatal("SECURITY FAILURE: non-.json file accepted by lawBookJsonPath")
 	}
 }
 

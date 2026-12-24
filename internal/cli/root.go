@@ -59,8 +59,6 @@ type Handlers struct {
 	Protect     CommandFunc
 	Rules       CommandFunc
 	Demo        CommandFunc
-	PR          CommandFunc
-	Proof       CommandFunc
 	Handoff     CommandFunc
 	Share       CommandFunc
 	Adopt       CommandFunc
@@ -268,7 +266,7 @@ Core Commands:
   status      Show engine health (--line for Claude Code /statusline, -i for cockpit, --json)
   ask         Search verified agent fixes & notes (~10 ms)
   remember    Save a private note into encrypted local Memory
-  verify      Verify any .proof.html card, .receipt.json, signed .zip, or nektarr1.* token offline
+  verify      Verify any .receipt.json, signed JSON Rules snapshot, or nektarr1.* token offline
 
 Workspace Groups:
   memory      Memory notes, Spaces, undo, handoff, ingest & plain-Markdown exit
@@ -283,22 +281,20 @@ Run 'nektar help --all' for the complete command reference.`)
 func PrintUsageAll(w io.Writer, version string) {
 	PrintUsage(w, version)
 	_, _ = fmt.Fprintln(w, `
-All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar pr', 'nektar sync', 'nektar proofs', 'nektar history' still work):
+All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar sync', 'nektar proofs', 'nektar history' still work):
   memory    ask · remember · undo · ingest · materialize · handoff · demo
   rules     list · test · protect · packs · triggers · assert · add · policy · adjudicate · gate · eval · clearance
-  receipts  verify · proof · share · adopt · pr · retract · traces · ledger
+  receipts  verify · share · adopt · retract · traces · ledger
   agents    list · setup · doctor
   system    serve · sync · doctor · backup · service · hub · wallet · store · handle · upgrade · version · compact-traces · completion
 
-Rules, Proof Cards & Agent Workflows:
+Rules, Receipts & Agent Workflows:
   protect     Arm deterministic Rules (soul protection, rm -rf/force-push/secret blocks & caps)
   rules       Inspect active Rules in plain English (--packs to browse, --raw for Mangle)
-  demo        Run the 60-second live Memory + Rules demo (-open to view .proof.html card)
-  pr          Attach or verify a secret-safe Agent Work Proof on a GitHub Pull Request (init-ci)
-  proof       Open your latest self-verifying .proof.html Proof Card in 1 click (-copy for PR/Slack)
+  demo        Run the 60-second live Memory + Rules demo
   handoff     Generate a compact, secret-safe context packet to switch agents mid-task (-copy)
-  share       Preview Shared vs. Private secrets & save a self-verifying .proof.html Proof Card
-  adopt       Verify a .proof.html or .zip offline & adopt the solution for your own agents
+  share       Preview Shared vs. Private secrets & save a signed JSON snapshot
+  adopt       Verify a .receipt.json or signed JSON snapshot offline & adopt the solution
   undo        Cancel a recent auto-saved memory inside the 5-minute pre-anchor window
 
 Deterministic Rules & PreToolUse Gate:
@@ -309,9 +305,10 @@ Deterministic Rules & PreToolUse Gate:
   clearance   Mint a scoped, expiring Handoff Key (Space, Domain, Access Zone, date window)
   adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
   gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
-  ledger      Inspect Rules history, decision logs, timestamps, or export signed .zip snapshots
+  ledger      Inspect Rules history, decision logs, timestamps, or export signed JSON snapshots
   eval        Run reproducible offline memory-poisoning & exfiltration eval suite (`+"`nektar eval poison`"+`)
   retract     Inspect or retract a single anchored artifact via its witness UTXO (REFUSED-RETRACTED)
+  freshness   Check Overlay Hubs + blinded SMT witness for superseded or forgotten fragments
 
 Sync, Expansion & Infrastructure:
   wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)

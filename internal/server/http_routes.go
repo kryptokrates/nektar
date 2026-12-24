@@ -43,7 +43,6 @@ func (a *App) buildMux() http.Handler {
 	// 3. Rules, Adjudicate, Render, VerdictStore & Memory REST API.
 	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
-	a.registerArchiveRenewRoutes(mux)
 	a.registerSecurityTrustRoutes(mux)
 	a.registerSecretVaultRoutes(mux)
 	if a.mem != nil && a.mem.Objects() != nil {
@@ -302,8 +301,12 @@ func (a *App) registerMemoryRESTRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/verify", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.HandleFunc("POST /v1/verify/bundle", a.handleVerifyAuditBundle)
 	mux.HandleFunc("OPTIONS /v1/verify/bundle", a.handleVerifyAuditBundle)
-	mux.HandleFunc("POST /v1/verify/archive", a.handleVerifySpaceArchive)
-	mux.HandleFunc("OPTIONS /v1/verify/archive", a.handleVerifySpaceArchive)
+	mux.HandleFunc("GET /v1/freshness/{shardTag}/{leafHex}", a.handleFreshnessWitness)
+	mux.Handle("POST /v1/freshness/check", a.withBRC104Optional(http.HandlerFunc(a.handleFreshnessCheck)))
+	mux.HandleFunc("GET /v1/freshness/heads", a.handleFreshnessLocalHeads)
+	mux.Handle("GET /v1/freshness/watch", a.withOperatorAuth(http.HandlerFunc(a.handleFreshnessWatchList)))
+	mux.Handle("POST /v1/freshness/watch", a.withOperatorAuth(http.HandlerFunc(a.handleFreshnessWatchAdd)))
+	mux.Handle("DELETE /v1/freshness/watch", a.withOperatorAuth(http.HandlerFunc(a.handleFreshnessWatchDel)))
 	mux.Handle("GET /v1/verify/{token}", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.HandleFunc("OPTIONS /v1/verify/{token}", a.handleVerifyReceipt)
 }

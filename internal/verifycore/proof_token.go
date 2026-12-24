@@ -433,8 +433,21 @@ func VerifyBundleForStrictGate(
 		}
 		return ver, fmt.Errorf("%w: adjudication verdict is %s (require PROVEN)", ErrVerdictNotProven, got)
 	}
-	if bundle.PartiallyRedacted || ver.AttestationOnly {
+	if bundle.PartiallyRedacted || bundle.AttestationOnly || ver.PartiallyRedacted || ver.DerivationsVerified == 0 {
 		return ver, fmt.Errorf("%w: partially redacted or attestation-only bundle rejected by strict PROVEN gate", ErrVerdictNotProven)
+	}
+	if ver.AttestationOnly {
+		// Compact HTTP header tokens (`CompactAuditBundleForHeader`) strip AdjudicationChain to stay
+		// within the 8 KiB ceiling. Allow that attestation-only marker solely when the caller did not
+		// request RequireStateReachability and no other redaction/attestation cause is present.
+		onlyMissingStateChain := !opts.RequireStateReachability &&
+			!ver.StateReachabilityVerified &&
+			bundle.Adjudication != nil && !bundle.Adjudication.Detached && bundle.Adjudication.Seq > 1 &&
+			len(bundle.AdjudicationChain) == 0 &&
+			ver.HonestyNote == StateReachabilityAttestationHonestyNote
+		if !onlyMissingStateChain {
+			return ver, fmt.Errorf("%w: partially redacted or attestation-only bundle rejected by strict PROVEN gate", ErrVerdictNotProven)
+		}
 	}
 	return ver, nil
 }

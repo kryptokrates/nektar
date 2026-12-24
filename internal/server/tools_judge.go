@@ -82,43 +82,45 @@ type MCPCommitRuleInput struct {
 	Anchor      bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV"`
 }
 type MCPAdjudicateQuery struct {
-	QueryAtom            string                   `json:"queryAtom" jsonschema:"Strict ground Mangle query atom to prove or refute"`
-	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
-	QueryFacts           []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated alongside the Rules without mutating them"`
-	PolicyAction         string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
-	PolicyResource       *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
-	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional per-query PolicyDAG context attributes"`
-	ILangJudgeBlock      string                   `json:"ilangJudgeBlock,omitempty" jsonschema:"Optional 4-line ::JUDGE{v5.0} block"`
-	ILangVectorBPS       map[string]int64         `json:"ilangVectorBps,omitempty" jsonschema:"Optional 11-dim iLang v5.0 vector in integer basis points"`
-	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty" jsonschema:"Optional untrusted LLM PresentationPlan"`
+	QueryAtom             string                   `json:"queryAtom" jsonschema:"Strict ground Mangle query atom to prove or refute"`
+	ProhibitionQueryAtom  string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
+	QueryFacts            []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated alongside the Rules without mutating them"`
+	PolicyAction          string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
+	PolicyResource        *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
+	ContextAttrs          map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional per-query PolicyDAG context attributes"`
+	ILangJudgeBlock       string                   `json:"ilangJudgeBlock,omitempty" jsonschema:"Optional 4-line ::JUDGE{v5.0} block"`
+	ILangVectorBPS        map[string]int64         `json:"ilangVectorBps,omitempty" jsonschema:"Optional 11-dim iLang v5.0 vector in integer basis points"`
+	PresentationPlan      *render.PresentationPlan `json:"presentationPlan,omitempty" jsonschema:"Optional untrusted LLM PresentationPlan"`
+	CausalParentDecisions []string                 `json:"causalParentDecisions,omitempty" jsonschema:"Optional 64-hex §16 parent decision hashes"`
 }
 
 type MCPAdjudicateInput struct {
-	Space                string                   `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
-	Ledger               string                   `json:"ledger,omitempty" jsonschema:"Alias for space"`
-	Shard                string                   `json:"shard,omitempty" jsonschema:"Alias for space"`
-	HubURL               string                   `json:"hubUrl,omitempty" jsonschema:"External paid Rules mode: Hub URL hosting the provider's signed Capability Manifest"`
-	OfferID              string                   `json:"offerId,omitempty" jsonschema:"External paid Rules mode: Offer ID discovered on hubUrl; pays via BRC-105 HTTP 402 and verifies AuditBundle + RulesRoot offline"`
-	MaxPriceSats         uint64                   `json:"maxPriceSats,omitempty" jsonschema:"External paid Rules mode: buyer maximum satoshis willing to pay per check (default: 100)"`
-	QueryAtom            string                   `json:"queryAtom,omitempty" jsonschema:"Strict ground Mangle query atom to prove or refute (omit when using queries[])"`
-	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
-	QueryFacts           []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated without persisting them"`
-	Queries              []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Rules snapshot (or paid external Hub offer)"`
-	KeyRing              map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
-	MaxZone              string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Zone ceiling: public | working_memory | locked_vault"`
-	MaxTier              *int                     `json:"maxTier,omitempty" jsonschema:"Optional operator-only CLKA tier ceiling (e.g. 25 excludes Tier 80 secrets via a real GGM KeyRing); rejected for delegated agents"`
-	AtAnchor             *int64                   `json:"atAnchor,omitempty" jsonschema:"Optional historical anchor batch N for deterministic time-travel replay"`
-	PolicyPrincipal      *policy.Principal        `json:"policyPrincipal,omitempty" jsonschema:"Optional PolicyDAG principal"`
-	PolicyAction         string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
-	PolicyResource       *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
-	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional PolicyDAG context attributes"`
-	ILangJudgeBlock      string                   `json:"ilangJudgeBlock,omitempty" jsonschema:"Optional 4-line ::JUDGE{v5.0} block recomputed server-side via zero-float EvalFV5Fixed"`
-	ILangVectorBPS       map[string]int64         `json:"ilangVectorBps,omitempty" jsonschema:"Optional 11-dim iLang v5.0 vector in integer basis points (0..10000)"`
-	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty" jsonschema:"Optional untrusted LLM PresentationPlan compiled safely via internal/render"`
-	Delegations          []reasoning.Delegation   `json:"delegations,omitempty" jsonschema:"Optional §16 multi-agent signed Delegation records"`
-	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty" jsonschema:"Optional consensus timestamp in unix ms"`
-	MaxDisclosedTier     *int                     `json:"maxDisclosedTier,omitempty" jsonschema:"Optional disclosure tier ceiling; higher-tier citations embed CLKA SealedEnvelopes"`
-	IncludeBundle        bool                     `json:"includeBundle,omitempty" jsonschema:"Expert single-query only (~50 KB raw AuditBundle JSON); omit for normal checks — official receiptToken and verifyUrl are ALWAYS returned inline by default"`
+	Space                 string                   `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
+	Ledger                string                   `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard                 string                   `json:"shard,omitempty" jsonschema:"Alias for space"`
+	HubURL                string                   `json:"hubUrl,omitempty" jsonschema:"External paid Rules mode: Hub URL hosting the provider's signed Capability Manifest"`
+	OfferID               string                   `json:"offerId,omitempty" jsonschema:"External paid Rules mode: Offer ID discovered on hubUrl; pays via BRC-105 HTTP 402 and verifies AuditBundle + RulesRoot offline"`
+	MaxPriceSats          uint64                   `json:"maxPriceSats,omitempty" jsonschema:"External paid Rules mode: buyer maximum satoshis willing to pay per check (default: 100)"`
+	QueryAtom             string                   `json:"queryAtom,omitempty" jsonschema:"Strict ground Mangle query atom to prove or refute (omit when using queries[])"`
+	ProhibitionQueryAtom  string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
+	QueryFacts            []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated without persisting them"`
+	Queries               []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Rules snapshot (or paid external Hub offer)"`
+	KeyRing               map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
+	MaxZone               string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Zone ceiling: public | working_memory | locked_vault"`
+	MaxTier               *int                     `json:"maxTier,omitempty" jsonschema:"Optional operator-only CLKA tier ceiling (e.g. 25 excludes Tier 80 secrets via a real GGM KeyRing); rejected for delegated agents"`
+	AtAnchor              *int64                   `json:"atAnchor,omitempty" jsonschema:"Optional historical anchor batch N for deterministic time-travel replay"`
+	PolicyPrincipal       *policy.Principal        `json:"policyPrincipal,omitempty" jsonschema:"Optional PolicyDAG principal"`
+	PolicyAction          string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
+	PolicyResource        *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
+	ContextAttrs          map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional PolicyDAG context attributes"`
+	ILangJudgeBlock       string                   `json:"ilangJudgeBlock,omitempty" jsonschema:"Optional 4-line ::JUDGE{v5.0} block recomputed server-side via zero-float EvalFV5Fixed"`
+	ILangVectorBPS        map[string]int64         `json:"ilangVectorBps,omitempty" jsonschema:"Optional 11-dim iLang v5.0 vector in integer basis points (0..10000)"`
+	PresentationPlan      *render.PresentationPlan `json:"presentationPlan,omitempty" jsonschema:"Optional untrusted LLM PresentationPlan compiled safely via internal/render"`
+	Delegations           []reasoning.Delegation   `json:"delegations,omitempty" jsonschema:"Optional §16 multi-agent signed Delegation records"`
+	CausalParentDecisions []string                 `json:"causalParentDecisions,omitempty" jsonschema:"Optional 64-hex §16 parent decision/transition hashes"`
+	ConsensusTimeMS       int64                    `json:"consensusTimeMs,omitempty" jsonschema:"Optional consensus timestamp in unix ms"`
+	MaxDisclosedTier      *int                     `json:"maxDisclosedTier,omitempty" jsonschema:"Optional disclosure tier ceiling; higher-tier citations embed CLKA SealedEnvelopes"`
+	IncludeBundle         bool                     `json:"includeBundle,omitempty" jsonschema:"Expert single-query only (~50 KB raw AuditBundle JSON); omit for normal checks — official receiptToken and verifyUrl are ALWAYS returned inline by default"`
 }
 
 type MCPLedgerInput struct {
@@ -161,20 +163,27 @@ type MCPLedgerInput struct {
 }
 
 type MCPVerifyJudgeInput struct {
-	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook|instance_dag|pr_proof (default: auto-detect)"`
+	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook|instance_dag|pr_proof|freshness_check|freshness_watch|freshness_list|freshness_unwatch (default: auto-detect)"`
 	Token                string          `json:"token,omitempty" jsonschema:"nektarr1.* receipt token"`
 	Tokens               []string        `json:"tokens,omitempty" jsonschema:"Optional batch of nektarr1.* receipt tokens verified in a single call"`
 	Markdown             string          `json:"markdown,omitempty" jsonschema:"Optional PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"`
 	Bundle               json.RawMessage `json:"bundle,omitempty" jsonschema:"Standalone .receipt.json AuditBundle JSON object"`
 	InstanceDAG          json.RawMessage `json:"instanceDag,omitempty" jsonschema:"Signed §17 InstanceDAGBundle JSON object"`
 	DisclosureKeyRing    json.RawMessage `json:"disclosureKeyRing,omitempty" jsonschema:"Optional higher-tier GGM KeyRing JSON to decrypt redacted SealedEnvelopes offline"`
-	ZipBase64            string          `json:"zipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Rules archive"`
-	LawBookZipBase64     string          `json:"lawBookZipBase64,omitempty" jsonschema:"Alias for zipBase64"`
-	LawBookZipPath       string          `json:"lawBookZipPath,omitempty" jsonschema:"Local file path to a signed .zip Rules archive (preferred over base64 for local offline verification)"`
-	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline .zip Rules replay"`
+	LawBookJSON          json.RawMessage `json:"lawBookJson,omitempty" jsonschema:"Signed RFC 8259 JSON Rules snapshot"`
+	LawBookJSONPath      string          `json:"lawBookJsonPath,omitempty" jsonschema:"Local file path to a signed .json Rules snapshot"`
+	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline JSON Rules replay"`
 	ExpectedIssuerPubHex string          `json:"expectedIssuerPubHex,omitempty" jsonschema:"Optional pinned issuer pubkey hex"`
 	OfflineStructural    bool            `json:"offlineStructural,omitempty" jsonschema:"Verify SPV structure offline without network tracker"`
 	AllowUnanchored      bool            `json:"allowUnanchored,omitempty" jsonschema:"Accept signed unanchored draft bundles"`
+	Shard                string          `json:"shard,omitempty" jsonschema:"Optional local Space name for freshness_check"`
+	ShardTag             string          `json:"shardTag,omitempty" jsonschema:"64-hex pseudonymous shardTag for freshness_*"`
+	OldBatchN            int64           `json:"oldBatchN,omitempty" jsonschema:"Batch number where fragment was anchored"`
+	OldLeafHex           string          `json:"oldLeafHex,omitempty" jsonschema:"64-hex fragment Leaf digest for freshness_*"`
+	Label                string          `json:"label,omitempty" jsonschema:"Optional label for freshness_watch"`
+	FreshHubs            []string        `json:"freshHubs,omitempty" jsonschema:"Optional Overlay Hub origins for freshness_check/watch"`
+	Offline              bool            `json:"offline,omitempty" jsonschema:"Skip network Overlay Hub queries"`
+	Force                bool            `json:"force,omitempty" jsonschema:"Bypass 5-minute freshness cache"`
 }
 
 type MCPStoreInput struct {
@@ -482,7 +491,7 @@ func plainZoneFromTier(tier int) string {
 	}
 }
 
-func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) MCPAdjudicateCompactResult {
+func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote, includeCompiled bool) MCPAdjudicateCompactResult {
 	out := MCPAdjudicateCompactResult{
 		Verdict:              r.Verdict,
 		QueryAtom:            r.QueryAtom,
@@ -504,17 +513,18 @@ func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) M
 		DiagnosticHint:       r.DiagnosticHint,
 		AttestationOnly:      r.AttestationOnly,
 		HonestyNote:          r.HonestyNote,
-		CompiledOutput:       r.CompiledOutput,
 		ILangEscalated:       r.ILangEscalated,
 		EscalationID:         r.EscalationID,
 		Failure:              r.Failure,
 	}
 	if r.Proof != nil {
-		out.DerivedAtom = r.Proof.DerivedAtom
-		out.RuleText = r.Proof.RuleText
+		out.DerivedAtom, out.RuleText = r.Proof.DerivedAtom, r.Proof.RuleText
 	}
 	if includeTruthNote {
 		out.TruthNote = r.TruthNote
+	}
+	if includeCompiled {
+		out.CompiledOutput = r.CompiledOutput
 	}
 	return out
 }
@@ -541,22 +551,11 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 	toCompact := func(pr *judge.QueryPaidOfferResult) MCPAdjudicateCompactResult {
 		var out MCPAdjudicateCompactResult
 		if pr.AdjudicationResult != nil {
-			out = compactAdjudicateResult(pr.AdjudicationResult, false)
+			out = compactAdjudicateResult(pr.AdjudicationResult, false, len(in.Queries) == 0)
 		} else {
-			out = MCPAdjudicateCompactResult{
-				Verdict:      pr.Verdict,
-				QueryAtom:    pr.QueryAtom,
-				Space:        pr.Shard,
-				Shard:        pr.Shard,
-				ReceiptToken: pr.ReceiptToken,
-				VerifyURL:    pr.VerifyURL,
-			}
+			out = MCPAdjudicateCompactResult{Verdict: pr.Verdict, QueryAtom: pr.QueryAtom, Space: pr.Shard, Shard: pr.Shard, ReceiptToken: pr.ReceiptToken, VerifyURL: pr.VerifyURL}
 		}
-		out.OfferID = pr.OfferID
-		out.PaidSats = pr.PaidSats
-		out.PaidTxID = pr.PaidTxID
-		out.VerifiedOffline = pr.VerifiedOffline
-		out.RulesRootMatched = pr.RulesRootMatched
+		out.OfferID, out.PaidSats, out.PaidTxID, out.VerifiedOffline, out.RulesRootMatched = pr.OfferID, pr.PaidSats, pr.PaidTxID, pr.VerifiedOffline, pr.RulesRootMatched
 		return out
 	}
 
@@ -643,8 +642,8 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	exportBundle := in.IncludeBundle
 	auth, hasAuth := CallerAuthFromContext(ctx)
 	if hasAuth && isDockedWorkingMemoryCaller(auth) {
-		if err := validateDockedKeyRingNoVault(kr); err != nil {
-			return nil, err
+		if vErr := validateDockedKeyRingNoVault(kr); vErr != nil {
+			return nil, vErr
 		}
 	}
 	isDelegated := hasAuth && isExternalCapabilityOnlyCaller(auth)
@@ -657,31 +656,31 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 				qFacts = in.QueryFacts
 			}
 			batchQueries = append(batchQueries, judge.AdjudicateBatchQuery{
-				QueryAtom:            q.QueryAtom,
-				ProhibitionQueryAtom: q.ProhibitionQueryAtom,
-				QueryFacts:           qFacts,
-				PolicyAction:         q.PolicyAction,
-				PolicyResource:       q.PolicyResource,
-				ContextAttrs:         q.ContextAttrs,
-				ILangJudgeBlock:      q.ILangJudgeBlock,
-				ILangVectorBPS:       q.ILangVectorBPS,
-				PresentationPlan:     q.PresentationPlan,
+				QueryAtom:             q.QueryAtom,
+				ProhibitionQueryAtom:  q.ProhibitionQueryAtom,
+				QueryFacts:            qFacts,
+				PolicyAction:          q.PolicyAction,
+				PolicyResource:        q.PolicyResource,
+				ContextAttrs:          q.ContextAttrs,
+				ILangJudgeBlock:       q.ILangJudgeBlock,
+				ILangVectorBPS:        q.ILangVectorBPS,
+				PresentationPlan:      q.PresentationPlan,
+				CausalParentDecisions: q.CausalParentDecisions,
 			})
 		}
-		targetLedger := resolveMCPLedger(in.Space, in.Ledger, in.Shard)
-		batchExportBundle := false
 		batchIn := judge.AdjudicateBatchInput{
-			Shard:            targetLedger,
-			Queries:          batchQueries,
-			KeyRing:          kr,
-			MaxTier:          effMaxTier,
-			AtAnchor:         in.AtAnchor,
-			PolicyPrincipal:  in.PolicyPrincipal,
-			ContextAttrs:     in.ContextAttrs,
-			Delegations:      in.Delegations,
-			ConsensusTimeMS:  in.ConsensusTimeMS,
-			MaxDisclosedTier: in.MaxDisclosedTier,
-			ExportBundle:     &batchExportBundle,
+			Shard:                 resolveMCPLedger(in.Space, in.Ledger, in.Shard),
+			Queries:               batchQueries,
+			KeyRing:               kr,
+			MaxTier:               effMaxTier,
+			AtAnchor:              in.AtAnchor,
+			PolicyPrincipal:       in.PolicyPrincipal,
+			ContextAttrs:          in.ContextAttrs,
+			Delegations:           in.Delegations,
+			CausalParentDecisions: in.CausalParentDecisions,
+			ConsensusTimeMS:       in.ConsensusTimeMS,
+			MaxDisclosedTier:      in.MaxDisclosedTier,
+			ExportBundle:          new(false),
 		}
 		if hasAuth && !auth.IsOperator {
 			batchIn.PolicyPrincipal = nil
@@ -695,8 +694,8 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			return nil, err
 		}
 		compact := make([]MCPAdjudicateCompactResult, 0, len(res.Results))
-		for _, item := range res.Results {
-			compact = append(compact, compactAdjudicateResult(item, false))
+		for i, item := range res.Results {
+			compact = append(compact, compactAdjudicateResult(item, false, in.Queries[i].PresentationPlan != nil))
 		}
 		return MCPAdjudicateBatchCompactResult{
 			Space:         res.Ledger,
@@ -712,24 +711,25 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	}
 
 	adjIn := judge.AdjudicateInput{
-		Shard:                resolveMCPLedger(in.Space, in.Ledger, in.Shard),
-		QueryAtom:            in.QueryAtom,
-		ProhibitionQueryAtom: in.ProhibitionQueryAtom,
-		QueryFacts:           in.QueryFacts,
-		KeyRing:              kr,
-		MaxTier:              effMaxTier,
-		AtAnchor:             in.AtAnchor,
-		PolicyPrincipal:      in.PolicyPrincipal,
-		PolicyAction:         in.PolicyAction,
-		PolicyResource:       in.PolicyResource,
-		ContextAttrs:         in.ContextAttrs,
-		ILangJudgeBlock:      in.ILangJudgeBlock,
-		ILangVectorBPS:       in.ILangVectorBPS,
-		PresentationPlan:     in.PresentationPlan,
-		Delegations:          in.Delegations,
-		ConsensusTimeMS:      in.ConsensusTimeMS,
-		MaxDisclosedTier:     in.MaxDisclosedTier,
-		ExportBundle:         &exportBundle,
+		Shard:                 resolveMCPLedger(in.Space, in.Ledger, in.Shard),
+		QueryAtom:             in.QueryAtom,
+		ProhibitionQueryAtom:  in.ProhibitionQueryAtom,
+		QueryFacts:            in.QueryFacts,
+		KeyRing:               kr,
+		MaxTier:               effMaxTier,
+		AtAnchor:              in.AtAnchor,
+		PolicyPrincipal:       in.PolicyPrincipal,
+		PolicyAction:          in.PolicyAction,
+		PolicyResource:        in.PolicyResource,
+		ContextAttrs:          in.ContextAttrs,
+		ILangJudgeBlock:       in.ILangJudgeBlock,
+		ILangVectorBPS:        in.ILangVectorBPS,
+		PresentationPlan:      in.PresentationPlan,
+		Delegations:           in.Delegations,
+		CausalParentDecisions: in.CausalParentDecisions,
+		ConsensusTimeMS:       in.ConsensusTimeMS,
+		MaxDisclosedTier:      in.MaxDisclosedTier,
+		ExportBundle:          &exportBundle,
 	}
 	if hasAuth && !auth.IsOperator {
 		adjIn.PolicyPrincipal = nil
@@ -742,5 +742,5 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	if err != nil || in.IncludeBundle {
 		return res, err
 	}
-	return compactAdjudicateResult(res, true), nil
+	return compactAdjudicateResult(res, true, true), nil
 }

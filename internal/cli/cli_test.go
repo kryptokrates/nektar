@@ -30,8 +30,6 @@ func TestCobraNounVerbTreeAndHiddenCompatAliases(t *testing.T) {
 		Protect:     rec("protect"),
 		Rules:       rec("rules"),
 		Demo:        rec("demo"),
-		PR:          rec("pr"),
-		Proof:       rec("proof"),
 		Handoff:     rec("handoff"),
 		Share:       rec("share"),
 		Adopt:       rec("adopt"),
@@ -79,7 +77,6 @@ func TestCobraNounVerbTreeAndHiddenCompatAliases(t *testing.T) {
 		{[]string{"rules", "packs"}, "rules", "--packs"},
 		{[]string{"rules", "assert", "-shard", "finance"}, "assert", "-shard"},
 		{[]string{"receipts", "verify", "-offline"}, "verify", "-offline"},
-		{[]string{"receipts", "proof", "-open"}, "proof", "-open"},
 		{[]string{"receipts", "traces"}, "trace", ""},
 		{[]string{"receipts", "ledger", "export"}, "ledger", "export"},
 		// Hidden backward-compat workspace aliases (`proofs`, `history`).

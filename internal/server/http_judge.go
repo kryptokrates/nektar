@@ -25,8 +25,8 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/lawbook/{shard}/contents", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookContents)))
 	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
 	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
-	mux.Handle("GET /v1/lawbook/{shard}/export", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookExportZip)))
-	mux.Handle("POST /v1/lawbook/{shard}/import", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookImportZip)))
+	mux.Handle("GET /v1/lawbook/{shard}/export", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookExportJSON)))
+	mux.Handle("POST /v1/lawbook/{shard}/import", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookImportJSON)))
 	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
 	mux.Handle("GET /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookGetDomains)))
 	mux.Handle("POST /v1/lawbook/{shard}/domains", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSetDomains)))
@@ -69,9 +69,9 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	a.registerDoorGateRoutes(mux)
 	a.registerJudgeEventsRoute(mux)
 
-	// Offline Rules .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
-	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)
-	mux.HandleFunc("OPTIONS /v1/verify/lawbook", a.handleVerifyLawBookZip)
+	// Offline JSON Rules Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
+	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookJSON)
+	mux.HandleFunc("OPTIONS /v1/verify/lawbook", a.handleVerifyLawBookJSON)
 	mux.HandleFunc("POST /v1/verify/instance", a.handleVerifyInstanceDAG)
 	mux.HandleFunc("OPTIONS /v1/verify/instance", a.handleVerifyInstanceDAG)
 
@@ -136,14 +136,14 @@ func (a *App) handleLawBookContents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, contents)
 }
 
-func (a *App) handleLawBookImportZip(w http.ResponseWriter, r *http.Request) {
+func (a *App) handleLawBookImportJSON(w http.ResponseWriter, r *http.Request) {
 	shard := strings.TrimSpace(r.PathValue("shard"))
-	zipBytes, _, expectedPub, err := decodeLawBookVerifyBody(r)
+	rawJSON, _, expectedPub, err := decodeLawBookVerifyBody(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	res, err := a.mem.ImportLawBookZip(r.Context(), shard, zipBytes, expectedPub)
+	res, err := a.mem.ImportLawBookJSON(r.Context(), shard, rawJSON, expectedPub)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
@@ -185,19 +185,19 @@ func (a *App) handleLawBookCommitRules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (a *App) handleLawBookExportZip(w http.ResponseWriter, r *http.Request) {
+func (a *App) handleLawBookExportJSON(w http.ResponseWriter, r *http.Request) {
 	shard := strings.TrimSpace(r.PathValue("shard"))
-	zipBytes, man, err := a.mem.ExportLawBookZip(r.Context(), shard, nil)
+	rawJSON, man, err := a.mem.ExportLawBookJSON(r.Context(), shard, nil)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="nektar-lawbook-%s.zip"`, man.Shard))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="nektar-lawbook-%s.json"`, man.Shard))
 	w.Header().Set("X-Nektar-ABox-Root", man.ABoxRoot)
 	w.Header().Set("X-Nektar-Rules-Root", man.RulesRoot)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(zipBytes)
+	_, _ = w.Write(rawJSON)
 }
 
 func (a *App) handleLawBookRotateEpoch(w http.ResponseWriter, r *http.Request) {

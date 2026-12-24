@@ -246,21 +246,21 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		t.Fatalf("SECURITY FAILURE: docked agent derived Locked Vault secret rule (got %s, want UNPROVABLE)", adjBatch.Results[1].Verdict)
 	}
 
-	// Scoped .zip export succeeds for docked agent (auto-bounded to Public + Working Memory) and verifies via markdown PR proof!
-	expRaw, err := tb.ExecRules(dockCtx, MCPRulesInput{Action: "export_zip", Ledger: "project-alpha"})
+	// Scoped JSON export succeeds for docked agent (auto-bounded to Public + Working Memory) and verifies offline!
+	expRaw, err := tb.ExecRules(dockCtx, MCPRulesInput{Action: "export_json", Ledger: "project-alpha"})
 	if err != nil {
-		t.Fatalf("docked rules(export_zip) failed: %v", err)
+		t.Fatalf("docked rules(export_json) failed: %v", err)
 	}
 	expMap := expRaw.(map[string]any)
-	verZip, err := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{
-		ZipBase64: expMap["zipBase64"].(string),
-		QueryAtom: `allow_vault_spend("alice", 5000)`,
+	verLB, err := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{
+		LawBookJSON: expMap["lawBookJson"].(json.RawMessage),
+		QueryAtom:   `allow_vault_spend("alice", 5000)`,
 	})
 	if err != nil {
-		t.Fatalf("docked verify(zipBase64) failed: %v", err)
+		t.Fatalf("docked verify(lawBookJson) failed: %v", err)
 	}
-	if strings.Contains(strings.ToUpper(mustJSONStr(verZip)), `"PROVEN"`) {
-		t.Fatalf("SECURITY FAILURE: Locked Vault secret leaked into docked export_zip: %s", mustJSONStr(verZip))
+	if strings.Contains(strings.ToUpper(mustJSONStr(verLB)), `"PROVEN"`) {
+		t.Fatalf("SECURITY FAILURE: Locked Vault secret leaked into docked export_json: %s", mustJSONStr(verLB))
 	}
 
 	// Cross-daemon companion verify + Markdown PR proof verify both work for docked agent!
@@ -316,9 +316,9 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 	}); vrErr == nil || !strings.Contains(vrErr.Error(), "ERR_LOCKED_VAULT_PROTECTED") {
 		t.Fatalf("SECURITY FAILURE: docked agent bypassed Locked Vault ceiling on adjudicate: err=%v", vrErr)
 	}
-	// (d) Arbitrary host filesystem .zip path reads & autonomous BSV spends are blocked!
-	if _, fsErr := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{LawBookZipPath: "C:/secret.zip"}); fsErr == nil || !strings.Contains(fsErr.Error(), "ERR_OPERATOR_REQUIRED") {
-		t.Fatalf("SECURITY FAILURE: docked agent read arbitrary host lawBookZipPath: err=%v", fsErr)
+	// (d) Arbitrary host filesystem JSON path reads & autonomous BSV spends are blocked!
+	if _, fsErr := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{LawBookJSONPath: "C:/secret.json"}); fsErr == nil || !strings.Contains(fsErr.Error(), "ERR_OPERATOR_REQUIRED") {
+		t.Fatalf("SECURITY FAILURE: docked agent read arbitrary host lawBookJsonPath: err=%v", fsErr)
 	}
 	if _, spErr := tb.ExecRules(dockCtx, MCPRulesInput{Action: "publish_offer", Ledger: "project-alpha"}); spErr == nil || !strings.Contains(spErr.Error(), "ERR_OPERATOR_REQUIRED") {
 		t.Fatalf("SECURITY FAILURE: docked agent triggered publish_offer: err=%v", spErr)

@@ -183,3 +183,74 @@ func TestP4_ClosedDiscourseGrammarPolarityDeonticAndOutputDAGInvariants(t *testi
 		t.Fatal("SECURITY FAILURE: VerifyOutputDAG accepted backward premise-after-conclusion edge!")
 	}
 }
+
+func TestSection18UniversalOutputDAGEmissionOnPlainProvenAndDeniedVerdicts(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTestMemoryService(t)
+
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: "s18",
+		Atoms: []string{
+			`role("alice", "trader")`,
+			`limit("eur", 5000)`,
+			`req("alice", "eur", 3000)`,
+			`req("alice", "eur", 9000)`,
+		},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: "s18",
+		Tier:  0,
+		Rules: []string{
+			`forbid_spend(A, C, Amt) :- req(A, C, Amt), limit(C, Max), :gt(Amt, Max).`,
+			`can_spend(A, C, Amt) :- req(A, C, Amt), role(A, "trader"), limit(C, Max), :le(Amt, Max).`,
+		},
+		Anchor: true,
+	}); err != nil {
+		t.Fatalf("CommitRules: %v", err)
+	}
+
+	// 1. Plain PROVEN adjudication (NO PresentationPlan, NO CanonicalAssertion JSON) MUST still emit signed §18 OutputDAG!
+	resOk, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:                "s18",
+		QueryAtom:            `can_spend("alice", "eur", 3000)`,
+		ProhibitionQueryAtom: `forbid_spend("alice", "eur", 3000)`,
+	})
+	if err != nil || resOk.Verdict != protocol.VerdictProven {
+		t.Fatalf("Adjudicate(PROVEN): res=%+v err=%v", resOk, err)
+	}
+	if resOk.CompiledOutput == nil || resOk.CompiledOutput.OutputDAG == nil ||
+		resOk.CompiledOutput.OutputDAG.TimestampMS <= 0 || resOk.CompiledOutput.OutputDAG.SignatureHex == "" {
+		t.Fatalf("expected timestamped signed §18 OutputDAG on plain PROVEN verdict, got %+v", resOk.CompiledOutput)
+	}
+	verOk, err := verifycore.VerifyAuditBundle(ctx, resOk.Bundle, verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	})
+	if err != nil || !verOk.OK || !verOk.CompiledOutputVerified {
+		t.Fatalf("VerifyAuditBundle(plain PROVEN OutputDAG) failed: ver=%+v err=%v", verOk, err)
+	}
+
+	// 2. Formal DENIED adjudication (prohibition entailed) MUST also emit signed [PROHIBITION] OutputDAG!
+	resDeny, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:                "s18",
+		QueryAtom:            `can_spend("alice", "eur", 9000)`,
+		ProhibitionQueryAtom: `forbid_spend("alice", "eur", 9000)`,
+	})
+	if err != nil || resDeny.Verdict != protocol.VerdictDenied {
+		t.Fatalf("Adjudicate(DENIED): res=%+v err=%v", resDeny, err)
+	}
+	if resDeny.CompiledOutput == nil || resDeny.CompiledOutput.OutputDAG == nil ||
+		!strings.Contains(resDeny.CompiledOutput.RenderedText, "[PROHIBITION]") ||
+		resDeny.CompiledOutput.OutputDAG.TimestampMS <= 0 || resDeny.CompiledOutput.OutputDAG.SignatureHex == "" {
+		t.Fatalf("expected signed [PROHIBITION] §18 OutputDAG on formal DENIED verdict, got %+v", resDeny.CompiledOutput)
+	}
+	verDeny, err := verifycore.VerifyAuditBundle(ctx, resDeny.Bundle, verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	})
+	if err != nil || !verDeny.OK || !verDeny.CompiledOutputVerified {
+		t.Fatalf("VerifyAuditBundle(DENIED OutputDAG) failed: ver=%+v err=%v", verDeny, err)
+	}
+}

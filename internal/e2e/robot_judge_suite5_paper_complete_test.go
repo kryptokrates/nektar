@@ -240,17 +240,17 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 		t.Fatalf("VerifyInstanceDAGSigned failed: vertices=%d err=%v", len(instBundle.Vertices), err)
 	}
 
-	// 8. Offline KeyRing-scoped Rules .zip audit replay!
-	zipBytes, man, err := svc.ExportLawBookZip(ctx, "treasury", krRestored)
+	// 8. Offline KeyRing-scoped JSON Rules audit replay!
+	lbBytes, man, err := svc.ExportLawBookJSON(ctx, "treasury", krRestored)
 	if err != nil || man == nil {
-		t.Fatalf("ExportLawBookZip: man=%+v err=%v", man, err)
+		t.Fatalf("ExportLawBookJSON: man=%+v err=%v", man, err)
 	}
-	verifiedZip, err := verifycore.VerifyLawBookZip(zipBytes, man.IssuerPub)
-	if err != nil || !verifiedZip.OK || !verifiedZip.HandleVerified {
-		t.Fatalf("VerifyLawBookZip failed: %+v err=%v", verifiedZip, err)
+	verifiedLB, err := verifycore.VerifyLawBookJSON(lbBytes, man.IssuerPub)
+	if err != nil || !verifiedLB.OK || !verifiedLB.HandleVerified {
+		t.Fatalf("VerifyLawBookJSON failed: %+v err=%v", verifiedLB, err)
 	}
-	replayZip, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, `payout_cleared("agent-1")`, man.IssuerPub)
-	if err != nil || !strings.EqualFold(replayZip.Verdict, "PROVEN") {
-		t.Fatalf("ReplayQueryAgainstLawBookZip failed: %+v err=%v", replayZip, err)
+	replayLB, err := verifycore.ReplayQueryAgainstLawBookJSON(lbBytes, `payout_cleared("agent-1")`, man.IssuerPub)
+	if err != nil || !strings.EqualFold(replayLB.Verdict, "PROVEN") {
+		t.Fatalf("ReplayQueryAgainstLawBookJSON failed: %+v err=%v", replayLB, err)
 	}
 }

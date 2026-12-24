@@ -2,10 +2,10 @@ package judge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -206,19 +206,64 @@ func (s *Service) setPolicyDAGNamed(name string, rules []string) (*policy.Policy
 	return s.setPolicyDAGNamedLocked(name, rules)
 }
 
+func (s *Service) commitPolicyRuleFragments(ctx context.Context, rules []string) (map[string]reasoning.FragmentRef, error) {
+	refs := make(map[string]reasoning.FragmentRef, len(rules))
+	if polFrags, err := s.db.ListFragments(PoliciesShard); err == nil {
+		for _, f := range polFrags {
+			if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
+				continue
+			}
+			var rec struct {
+				Kind     string `json:"kind"`
+				RuleHash string `json:"ruleHash"`
+			}
+			if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "mangle-policy-rule" && rec.RuleHash != "" {
+				refs[rec.RuleHash] = reasoning.FragmentRef{Shard: PoliciesShard, Seq: f.Seq}
+			}
+		}
+	}
+	out := make(map[string]reasoning.FragmentRef, len(rules))
+	for _, rt := range rules {
+		rh := reasoning.ComputeRuleHash(rt)
+		if existing, ok := refs[rh]; ok {
+			out[rh] = existing
+			continue
+		}
+		stored, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, "mangle-policy-rule", map[string]any{
+			"kind":     "mangle-policy-rule",
+			"ruleHash": rh,
+			"ruleText": rt,
+		}, false)
+		if err != nil {
+			return nil, fmt.Errorf("memory: commit policy rule fragment: %w", err)
+		}
+		if stored != nil {
+			ref := reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
+			refs[rh] = ref
+			out[rh] = ref
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) setPolicyDAGNamedLocked(name string, rules []string) (*policy.PolicyDAG, *policy.PolicyCommitment, error) {
-	dag, err := policy.CompilePolicyDAG(rules)
+	return s.setPolicyDAGWithMetaLocked(name, rules, "", nil)
+}
+
+func (s *Service) setPolicyDAGWithMetaLocked(
+	name string, rules []string, jurisdiction string, domainInheritance map[string]string,
+) (*policy.PolicyDAG, *policy.PolicyCommitment, error) {
+	dag, err := validateInitialPolicyDAG(policy.CompilePolicyDAG(rules))
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := policy.ProvePolicyDAGLevelIsolation(dag); err != nil {
+	ctx := context.Background()
+	ruleRefs, err := s.commitPolicyRuleFragments(ctx, dag.Rules())
+	if err != nil {
 		return nil, nil, err
 	}
-	if conflicts, cErr := policy.DetectPolicyConflicts(dag); cErr != nil {
-		return nil, nil, cErr
-	} else if len(conflicts) > 0 {
-		return nil, nil, fmt.Errorf("memory: PolicyDAG conflict detected (§14): %s", strings.Join(conflicts, "; "))
-	}
+	dag = dag.WithRuleFragmentRefs(ruleRefs)
+
 	s.mu.RLock()
 	prevDAG := s.policyDAG
 	var prevRef *reasoning.FragmentRef
@@ -244,20 +289,22 @@ func (s *Service) setPolicyDAGNamedLocked(name string, rules []string) (*policy.
 		"rootHex":   dag.RootHex(),
 		"canonical": canonical,
 		"rules":     dag.Rules(),
+		"ruleRefs":  ruleRefs,
+	}
+	if jRoots := dag.JurisdictionRoots(); len(jRoots) > 0 {
+		payload["jurisdictionRoots"] = jRoots
 	}
 	if prevRef != nil && prevDAG != nil {
 		payload["prevSeq"] = prevRef.Seq
 		payload["prevHash"] = prevDAG.RootHex()
 		payload["prevRootHex"] = prevDAG.RootHex()
-		if edge, eErr := policy.FinalizePolicyEdge(policy.PolicyEdgeCommitment{
-			ParentHash: prevDAG.RootHex(),
-			ChildHash:  dag.RootHex(),
-			Timestamp:  time.Now().Unix(),
-		}); eErr == nil {
+		clk := s.resolveAdjudicationConsensusClock(PoliciesShard, -1, 0)
+		if edge, eErr := policy.BuildPolicyInheritanceEdge(prevDAG, dag, jurisdiction, domainInheritance, clk.timeMS/1000, clk.height); eErr == nil {
 			payload["inheritanceEdge"] = edge
+			dag = dag.WithInheritanceEdge(&edge)
 		}
 	}
-	stored, _, err := s.CommitSystemAuditRecord(context.Background(), PoliciesShard, "mangle-policy-dag", payload, false)
+	stored, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, "mangle-policy-dag", payload, false)
 	if err != nil {
 		return nil, nil, fmt.Errorf("memory: commit PolicyDAG to %s: %w", PoliciesShard, err)
 	}

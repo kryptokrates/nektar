@@ -22,7 +22,6 @@ import (
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
-	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -553,8 +552,8 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	var pairedReplay *verifycore.LawBookReplayResult
 	if pairedZipBase64 != "" && bundle.Adjudication != nil && strings.TrimSpace(bundle.Adjudication.QueryAtom) != "" {
-		if zipRaw, zErr := base64.StdEncoding.DecodeString(pairedZipBase64); zErr == nil && len(zipRaw) > 0 {
-			if rr, rErr := verifycore.ReplayQueryAgainstLawBookZip(zipRaw, bundle.Adjudication.QueryAtom, bundle.Receipt.IssuerPub); rErr == nil {
+		if lbRaw, zErr := base64.StdEncoding.DecodeString(pairedZipBase64); zErr == nil && len(lbRaw) > 0 {
+			if rr, rErr := verifycore.ReplayQueryAgainstLawBookJSON(lbRaw, bundle.Adjudication.QueryAtom, bundle.Receipt.IssuerPub); rErr == nil {
 				pairedReplay = rr
 			}
 		}
@@ -623,91 +622,4 @@ func (a *App) resolveBundleSignerHandlePub(memoryMode bool) func(context.Context
 		}
 		return peer.Pub, nil
 	}
-}
-
-func isBinaryArchiveContentType(ct string) bool {
-	return strings.HasPrefix(ct, "application/zip") ||
-		strings.HasPrefix(ct, "application/octet-stream") ||
-		strings.HasPrefix(ct, "application/x-zip")
-}
-
-func readArchiveVerifyBody(r *http.Request) ([]byte, error) {
-	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
-	if isBinaryArchiveContentType(ct) {
-		return io.ReadAll(r.Body)
-	}
-	var in struct {
-		ArchiveBase64 string `json:"archiveBase64,omitempty"`
-		CapsuleBase64 string `json:"capsuleBase64,omitempty"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		return nil, err
-	}
-	b64 := strings.TrimSpace(in.ArchiveBase64)
-	if b64 == "" {
-		b64 = strings.TrimSpace(in.CapsuleBase64)
-	}
-	if b64 == "" {
-		return nil, errors.New("archiveBase64 is required")
-	}
-	dec, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return nil, fmt.Errorf("invalid base64 archive: %w", err)
-	}
-	return dec, nil
-}
-
-func (a *App) handleVerifySpaceArchive(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Nektar-CSRF")
-	if r.Method == http.MethodOptions {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if !a.allowVerifyIP(r) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
-		return
-	}
-	releaseVerify, ok := a.acquireVerifySlot(r.Context())
-	if !ok {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "verification capacity busy; retry shortly"})
-		return
-	}
-	defer releaseVerify()
-	r.Body = http.MaxBytesReader(w, r.Body, memrepo.MaxCapsuleDecodedBytes)
-	raw, err := readArchiveVerifyBody(r)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	opts := verifycore.ArchiveVerifyOptions{
-		OfflineStructural: a.mem == nil || a.mem.Chain().Network() == "memory",
-	}
-	if a.mem != nil && a.mem.Chain().Network() != "memory" {
-		opts.Tracker = a.mem.Chain().Tracker()
-	}
-	rep, err := verifycore.VerifySpaceArchive(r.Context(), raw, opts)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if rep.OK && !rep.EncryptedVault {
-		_, dagRep, dErr := memrepo.VerifyCapsuleStream(r.Context(), bytes.NewReader(raw), memrepo.CapsuleVerifyOpts{
-			Objects:              a.mem.Objects(),
-			Tracker:              opts.Tracker,
-			MemoryMode:           opts.OfflineStructural,
-			AllowMissingExternal: true,
-		})
-		if dErr != nil {
-			rep.OK = false
-			rep.Verdict = "red"
-			rep.Reason = dErr.Error()
-		} else if dagRep != nil && !dagRep.OK {
-			rep.OK = false
-			rep.Verdict = "red"
-			rep.Reason = dagRep.Reason
-		}
-	}
-	writeJSON(w, http.StatusOK, rep)
 }

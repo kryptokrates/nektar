@@ -4,7 +4,7 @@
     "name": "kryptokrates",
     "url": "https://github.com/kryptokrates/nektar"
   },
-  "description": "Verifiable cross-agent memory, deterministic pre-tool safety & verification gates, and offline .proof.html Proof Cards.",
+  "description": "Verifiable cross-agent memory, deterministic pre-tool safety & verification gates, and offline signed .zip / .receipt.json proofs.",
   "plugins": [
     {
       "name": "nektar",

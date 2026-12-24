@@ -171,7 +171,7 @@ func scoreSkillTrigger(doc skillDoc, prompt string) int {
 	// Exact domain phrase boosts mirroring LLM frontmatter skill selection.
 	phraseBoosts := map[string][]string{
 		"nektar":        {"handoff", "worktree", "remember", "recall", "[!lock]", "--require-verify", "--tdd", "--freeze"},
-		"nektar-verify": {".proof.html", ".receipt.json", "nektarr1.", "offline", "tamper", "verify"},
+		"nektar-verify": {".receipt.json", "lawbook", "nektarr1.", "offline", "tamper", "verify"},
 		"nektar-audit":  {"trust-boundary", "trust boundary", "security audit", "false-positive", "refutation", "vulnerability", "exploit"},
 	}
 	for _, ph := range phraseBoosts[doc.Name] {
@@ -193,9 +193,9 @@ func TestSkillsTriggerRoutingEvalMatrix(t *testing.T) {
 		{"Recall our project memory across git worktrees and generate a nektar handoff packet for Codex", "nektar"},
 		{"Save this root cause in encrypted [!LOCK] memory and arm --require-verify before completion", "nektar"},
 		{"Enable smart --tdd and --freeze pre-tool gates with nektar setup and nektar protect", "nektar"},
-		{"Verify this shared fix.proof.html Proof Card and verdict.receipt.json 100% offline for tampering", "nektar-verify"},
-		{"Check if this nektarr1. receipt token and signed Rules .zip archive pass offline SPV verification", "nektar-verify"},
-		{"Inspect whether the visible HTML text in latest.proof.html matches its signed SHA-256 archive", "nektar-verify"},
+		{"Verify this shared verdict.receipt.json and offline lawbook snapshot for tampering", "nektar-verify"},
+		{"Check if this nektarr1. receipt token and signed Rules JSON snapshot pass offline SPV verification", "nektar-verify"},
+		{"Inspect whether verdict.receipt.json passes offline tamper verification", "nektar-verify"},
 		{"Run a trust-boundary security audit on our webhook auth, refute false-positives, and lock any exploit forever", "nektar-audit"},
 		{"Audit shell and RPC inputs for command injection vulnerabilities and commit a Mangle prohibition rule", "nektar-audit"},
 		{"Review trust boundary privilege escalation risks with mandatory false-positive refutation", "nektar-audit"},

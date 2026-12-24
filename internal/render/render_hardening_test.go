@@ -154,19 +154,29 @@ func TestOutputDAGBuildSignVerifyAndTamperMatrix(t *testing.T) {
 	if err != nil || dag == nil {
 		t.Fatalf("BuildOutputDAG: dag=%v err=%v", dag, err)
 	}
+	const tsMS int64 = 1_766_600_000_000
+	dag.TimestampMS = tsMS
 
 	out := CompilePresentation([]protocol.CanonicalAssertion{atom}, nil, DefaultRegistry(), 0)
-	if err := SignOutputDAG(dag, out.OutputDigest, pubHex, func(d32 []byte) ([]byte, error) {
-		sig, sErr := priv.Sign(d32)
-		if sErr != nil {
-			return nil, sErr
+	out.OutputDAG = dag
+	out.OutputDigest = ComputeCompiledOutputDigest(out)
+	signWith := func(k *ec.PrivateKey) func([]byte) ([]byte, error) {
+		return func(d32 []byte) ([]byte, error) {
+			sig, sErr := k.Sign(d32)
+			if sErr != nil {
+				return nil, sErr
+			}
+			return sig.Serialize(), nil
 		}
-		return sig.Serialize(), nil
-	}); err != nil {
+	}
+	if err := SignOutputDAG(dag, out.OutputDigest, tsMS, pubHex, signWith(priv)); err != nil {
 		t.Fatalf("SignOutputDAG: %v", err)
 	}
-	if err := VerifyOutputDAG(dag, step, out.OutputDigest); err != nil {
-		t.Fatalf("VerifyOutputDAG(valid): %v", err)
+	if err := VerifyOutputDAGWithSigner(dag, step, out.OutputDigest, pubHex); err != nil {
+		t.Fatalf("VerifyOutputDAGWithSigner(valid): %v", err)
+	}
+	if err := VerifyCompiledOutput(out, []protocol.CanonicalAssertion{atom}, DefaultRegistry()); err != nil {
+		t.Fatalf("VerifyCompiledOutput(with signed OutputDAG): %v", err)
 	}
 
 	// Tamper 1: reversed topological edge (cycle / order violation) MUST fail.
@@ -195,6 +205,61 @@ func TestOutputDAGBuildSignVerifyAndTamperMatrix(t *testing.T) {
 	dropped.Edges = nil
 	if err := VerifyOutputDAG(&dropped, step, out.OutputDigest); err == nil {
 		t.Fatal("expected omitted EDB leaf premise to fail VerifyOutputDAG")
+	}
+
+	// Tamper 4: unsigned OutputDAG MUST fail closed (§18.5).
+	unsigned := *dag
+	unsigned.SignatureHex = ""
+	if err := VerifyOutputDAG(&unsigned, step, out.OutputDigest); err == nil {
+		t.Fatal("SECURITY FAILURE: VerifyOutputDAG accepted unsigned OutputDAG (§18.5)")
+	}
+
+	// Tamper 5: tampered TimestampMS (tau_i) MUST fail closed (§18.5).
+	badTS := *dag
+	badTS.TimestampMS = tsMS + 1
+	if err := VerifyOutputDAG(&badTS, step, out.OutputDigest); err == nil {
+		t.Fatal("SECURITY FAILURE: VerifyOutputDAG accepted altered timestampMs (§18.5)")
+	}
+	zeroTS := *dag
+	zeroTS.TimestampMS = 0
+	if err := VerifyOutputDAG(&zeroTS, step, out.OutputDigest); err == nil {
+		t.Fatal("SECURITY FAILURE: VerifyOutputDAG accepted zero timestampMs (§18.5)")
+	}
+
+	// Tamper 6: rogue keypair signing OutputDAG MUST fail pinned signer verification (§18.5).
+	roguePriv, err := ec.NewPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roguePubHex := hex.EncodeToString(roguePriv.PubKey().Compressed())
+	rogueDAG := *dag
+	if err := SignOutputDAG(&rogueDAG, out.OutputDigest, tsMS, roguePubHex, signWith(roguePriv)); err != nil {
+		t.Fatalf("SignOutputDAG(rogue): %v", err)
+	}
+	if err := VerifyOutputDAGWithSigner(&rogueDAG, step, out.OutputDigest, pubHex); err == nil {
+		t.Fatal("SECURITY FAILURE: VerifyOutputDAGWithSigner accepted rogue signerPub (§18.5)")
+	}
+
+	// Tamper 7: non-hex 64-char CommitmentHex MUST fail strict 32-byte hex check (§18.2).
+	nonHex := *dag
+	nonHex.Nodes = append([]OutputDAGNode(nil), dag.Nodes...)
+	nonHex.Nodes[0].CommitmentHex = strings.Repeat("z", 64)
+	if err := VerifyOutputDAG(&nonHex, step, out.OutputDigest); err == nil {
+		t.Fatal("SECURITY FAILURE: VerifyOutputDAG accepted non-hex 64-char commitmentHex (§18.2)")
+	}
+
+	// Tamper 8: rewired forward edge (even validly re-signed by issuer) MUST fail canonical step parity (§18.4).
+	rewired := *dag
+	rewired.Edges = append([]OutputDAGEdge(nil), dag.Edges...)
+	rewired.Edges = append(rewired.Edges, OutputDAGEdge{FromID: dag.Nodes[0].ID, ToID: dag.TerminalNodeID})
+	rewiredOut := out
+	rewiredOut.OutputDAG = &rewired
+	rewiredOut.OutputDigest = ComputeCompiledOutputDigest(rewiredOut)
+	if err := SignOutputDAG(&rewired, rewiredOut.OutputDigest, tsMS, pubHex, signWith(priv)); err != nil {
+		t.Fatalf("SignOutputDAG(rewired): %v", err)
+	}
+	if err := VerifyOutputDAGWithSigner(&rewired, step, rewiredOut.OutputDigest, pubHex); err == nil {
+		t.Fatal("SECURITY FAILURE: VerifyOutputDAGWithSigner accepted rewired forward edge mismatching step (§18.4)")
 	}
 }
 

@@ -292,22 +292,22 @@ func parsePredicateSchemaItem(raw string) (PredicateSchemaItem, bool) {
 	}, true
 }
 
-// ImportLawBookZip verifies a signed `.zip` Rules archive fail-closed via `verifycore.VerifyLawBookZip`
-// and commits all verified tier facts, rules, and policy rules into `targetShard`.
-func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipBytes []byte, expectedIssuerPub string) (*LawBookImportResult, error) {
-	if len(zipBytes) == 0 {
-		return nil, errors.New("memory: empty Rules .zip archive")
+// ImportLawBookJSON verifies a signed RFC 8259 JSON Rules snapshot fail-closed via `verifycore.VerifyLawBookJSON`
+// and commits all verified tier facts and rules into `targetShard`.
+func (s *Service) ImportLawBookJSON(ctx context.Context, targetShard string, rawJSON []byte, expectedIssuerPub string) (*LawBookImportResult, error) {
+	if len(rawJSON) == 0 {
+		return nil, errors.New("memory: empty Rules JSON snapshot")
 	}
-	ver, err := verifycore.VerifyLawBookZip(zipBytes, strings.TrimSpace(expectedIssuerPub))
+	ver, err := verifycore.VerifyLawBookJSON(rawJSON, strings.TrimSpace(expectedIssuerPub))
 	if err != nil {
-		return nil, fmt.Errorf("memory: Rules .zip verification failed: %w", err)
+		return nil, fmt.Errorf("memory: Rules JSON verification failed: %w", err)
 	}
 	if !ver.OK {
 		reason := ver.Reason
 		if reason == "" {
-			reason = "invalid Rules archive signature or manifest"
+			reason = "invalid Rules snapshot signature or manifest"
 		}
-		return nil, fmt.Errorf("memory: Rules .zip rejected: %s", reason)
+		return nil, fmt.Errorf("memory: Rules JSON rejected: %s", reason)
 	}
 	sh := strings.TrimSpace(targetShard)
 	if sh == "" {

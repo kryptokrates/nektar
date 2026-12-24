@@ -2,6 +2,7 @@ package judge
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
 	"net/http/httptest"
@@ -21,10 +22,10 @@ func TestP2PSyncChaosRecovery(t *testing.T) {
 	t.Run("AbortedAndResumedDiskStagedChunkTransfer", func(t *testing.T) {
 		stagingDir := filepath.Join(t.TempDir(), "sync-staging")
 
-		// Synthesize a 420 KiB payload (> 2 * 160 KiB => 3 uniform streaming chunks).
-		rawZip := make([]byte, 420*1024)
-		for i := range rawZip {
-			rawZip[i] = byte((i*31 + 17) & 0xff)
+		// Synthesize an incompressible 300 KiB payload (~400 KiB base64 JSON => 3 streaming chunks).
+		rawZip := make([]byte, 300*1024)
+		if _, rErr := rand.Read(rawZip); rErr != nil {
+			t.Fatal(rErr)
 		}
 		domains := map[string]string{
 			"aaaa1111": "finance",

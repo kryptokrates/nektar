@@ -4,19 +4,17 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"codeberg.org/TauCeti/mangle-go/ast"
 
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-
-	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // VerifyActiveKeyRingForCaller cryptographically verifies that `kr` is signed by this node's
@@ -264,7 +262,7 @@ func (s *Service) evaluateAdjudicationPolicy(
 		if action == "" {
 			action = "read"
 		}
-		return princ, action, res, false, nil, strings.Repeat("0", 64), nil
+		return princ, action, res, true, nil, strings.Repeat("0", 64), errors.New("memory: PolicyDAG not initialized")
 	}
 	polRoot = dag.RootHex()
 	explicitGate := action != "" || in.PolicyPrincipal != nil || in.PolicyResource != nil
@@ -289,7 +287,13 @@ func (s *Service) checkCitedFragmentsPolicyDeniedWithSnapshot(
 	ctxAttrs map[string]string,
 ) bool {
 	dag := s.PolicyDAG()
-	if dag == nil || step == nil || !dag.HasActionRule("read") {
+	if step == nil {
+		return false
+	}
+	if dag == nil {
+		return true
+	}
+	if !dag.HasActionRule("read") {
 		return false
 	}
 	for _, ref := range collectCitedFactRefsFromStep(step) {
@@ -300,19 +304,23 @@ func (s *Service) checkCitedFragmentsPolicyDeniedWithSnapshot(
 		if snap != nil && ref.Shard == snap.Shard {
 			tier, ok := snap.FactTierBySeq[ref.Seq]
 			if !ok {
-				continue
+				return true
+			}
+			cls := strings.TrimSpace(snap.FactClassBySeq[ref.Seq])
+			if cls == "" {
+				cls = ClassLawBookFact
 			}
 			res = policy.Resource{
 				Type:  "Fragment",
 				ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
 				Level: int64(tier),
 				Shard: ref.Shard,
-				Class: ClassLawBookFact,
+				Class: cls,
 			}
 		} else {
 			rec, err := s.db.GetFragment(ref.Shard, ref.Seq)
 			if err != nil {
-				continue
+				return true
 			}
 			res = policy.Resource{
 				Type:  "Fragment",
@@ -322,7 +330,7 @@ func (s *Service) checkCitedFragmentsPolicyDeniedWithSnapshot(
 				Class: rec.Class,
 			}
 		}
-		if _, allowed, pErr := dag.EvaluateAndProveWithContext(princ, "read", res, ctxAttrs); pErr == nil && !allowed {
+		if _, allowed, pErr := dag.EvaluateAndProveWithContext(princ, "read", res, ctxAttrs); pErr != nil || !allowed {
 			return true
 		}
 	}
@@ -393,42 +401,6 @@ func computeAdjudicationDerivedTierWithSnapshot(
 	}
 	walk(step)
 	return maxTier
-}
-
-func (s *Service) buildAdjudicationCausalityTrailWithSnapshot(
-	shard string,
-	snap *CompiledShardSnapshot,
-	step *reasoning.DerivationStep,
-	delegations []reasoning.Delegation,
-	tr protocol.AdjudicationTransition,
-) []string {
-	var trail []string
-	for _, d := range delegations {
-		trail = append(trail, fmt.Sprintf("delegation:%s:%s", d.Delegator, d.Decision))
-	}
-	if step != nil {
-		for _, ref := range collectCitedFactRefsFromStep(step) {
-			if ref.Seq <= 0 {
-				continue
-			}
-			var edges []core.RefinementEdge
-			if snap != nil && ref.Shard == snap.Shard && snap.RefinesBySeq != nil {
-				edges = snap.RefinesBySeq[ref.Seq]
-			} else {
-				edges = s.loadFragmentRefines(ref.Shard, ref.Seq)
-			}
-			for _, e := range edges {
-				tSh := e.TargetShard
-				if tSh == "" {
-					tSh = ref.Shard
-				}
-				trail = append(trail, fmt.Sprintf("refines:%s#%d->%s#%d(%s)", ref.Shard, ref.Seq, tSh, e.TargetSeq, e.Kind))
-			}
-			trail = append(trail, fmt.Sprintf("premise:%s#%d", ref.Shard, ref.Seq))
-		}
-	}
-	trail = append(trail, fmt.Sprintf("transition:%s#%d:%s", shard, tr.Seq, tr.PostStateRoot))
-	return trail
 }
 
 func indexL0ForbidRuleHeads(l0Rules []string) map[string]bool {

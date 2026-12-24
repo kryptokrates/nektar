@@ -21,7 +21,8 @@ var TagPolicyEdgeV1 = []byte("nektar:policy-edge:v1")
 type PolicyEdgeCommitment struct {
 	ParentHash        string            `json:"parentHash"`                  // h_i: 64-hex parent policy commitment
 	ChildHash         string            `json:"childHash"`                   // h_j: 64-hex child/refined policy commitment
-	Timestamp         int64             `json:"timestamp"`                   // tau_ij
+	Timestamp         int64             `json:"timestamp"`                   // tau_ij (consensus block time when anchored; 0 if unanchored)
+	BlockHeight       int64             `json:"blockHeight,omitempty"`       // SPV-settled block height when anchored
 	Jurisdiction      string            `json:"jurisdiction,omitempty"`      // optional regional/regulatory scope r
 	DomainInheritance map[string]string `json:"domainInheritance,omitempty"` // Phi_{i->j}: parent domain -> child domain
 	EdgeHash          string            `json:"edgeHash"`                    // 64-hex DSHA256(TagPolicyEdgeV1 || CanonicalJSON)
@@ -61,13 +62,27 @@ func DetectPolicyConflicts(dag *PolicyDAG) ([]string, error) {
 	if !hasPermit {
 		conflicts = append(conflicts, "policydag: policy contains zero permit rules (total lockout)")
 	}
+	staticConflicts, err := detectStaticPolicyConflicts(dag.Rules())
+	if err != nil {
+		return nil, err
+	}
+	conflicts = append(conflicts, staticConflicts...)
 	dagConflicts, err := detectDAGPermitForbidOverlap(dag)
 	if err != nil {
 		return nil, err
 	}
 	conflicts = append(conflicts, dagConflicts...)
-	sort.Strings(conflicts)
-	return conflicts, nil
+	// Deduplicate while preserving deterministic sorted output.
+	seen := make(map[string]bool, len(conflicts))
+	dedup := conflicts[:0]
+	for _, c := range conflicts {
+		if !seen[c] {
+			seen[c] = true
+			dedup = append(dedup, c)
+		}
+	}
+	sort.Strings(dedup)
+	return dedup, nil
 }
 
 type policyProbeSets struct {
@@ -157,6 +172,23 @@ func collectPolicyProbeDomains(rules []string) (shards, classes, jurisdictions [
 
 func detectDAGPermitForbidOverlap(dag *PolicyDAG) ([]string, error) {
 	shards, classes, jurisdictions, ctxPairs := collectPolicyProbeDomains(dag.Rules())
+	// Sweep one active_jurisdiction at a time (plus empty) to match runtime single-jurisdiction
+	// semantics — never assert two mutually exclusive jurisdictions simultaneously.
+	probeJ := make([]string, 0, len(jurisdictions)+1)
+	probeJ = append(probeJ, "")
+	probeJ = append(probeJ, jurisdictions...)
+	var conflicts []string
+	for _, j := range probeJ {
+		c, err := probeDAGOverlapForJurisdiction(dag.Rules(), shards, classes, j, ctxPairs)
+		if err != nil {
+			return nil, err
+		}
+		conflicts = append(conflicts, c...)
+	}
+	return conflicts, nil
+}
+
+func probeDAGOverlapForJurisdiction(rules, shards, classes []string, jurisdiction string, ctxPairs [][2]string) ([]string, error) {
 	var b strings.Builder
 	b.WriteString("Decl requested_action(P, A, R).\n")
 	b.WriteString("Decl principal_type(P, T).\n")
@@ -196,14 +228,14 @@ func detectDAGPermitForbidOverlap(dag *PolicyDAG) ([]string, error) {
 		fmt.Fprintf(&b, "principal_type(%q, \"Agent\").\n", p)
 		fmt.Fprintf(&b, "principal_level(%q, \"100\").\n", p)
 	}
-	for _, j := range jurisdictions {
-		fmt.Fprintf(&b, "active_jurisdiction(%q).\n", j)
+	if jurisdiction != "" {
+		fmt.Fprintf(&b, "active_jurisdiction(%q).\n", jurisdiction)
 	}
 	for _, kv := range ctxPairs {
 		fmt.Fprintf(&b, "context_attr(%q, %q).\n", kv[0], kv[1])
 	}
 
-	for _, r := range dag.Rules() {
+	for _, r := range rules {
 		b.WriteString(r)
 		b.WriteByte('\n')
 	}

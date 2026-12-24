@@ -224,7 +224,7 @@ func verifyAuditPremiseAncestryOffline(ctx context.Context, bundle *AuditBundle,
 			}
 		}
 	}
-	return nil
+	return verifyPremiseAncestryAcyclic(allNodes)
 }
 
 // VerifyAuditBundle verifies an §16 AuditBundle completely offline without any SQLite store:
@@ -267,6 +267,7 @@ func VerifyAuditBundle(ctx context.Context, bundle *AuditBundle, opts AuditVerif
 	if err := reasoning.VerifyDelegations(bundle.Receipt); err != nil {
 		return fail(err.Error())
 	}
+	out.DelegationsVerified = len(bundle.Receipt.Delegations)
 	if err := reasoning.VerifyReceiptSignature(bundle.Receipt); err != nil {
 		return fail(err.Error())
 	}
@@ -712,6 +713,9 @@ func verifyAuditCitationsRulesAndClaims(
 		extraNegFacts:          negSnapshotFacts,
 		out:                    out,
 	}); err != nil {
+		return fail(err.Error())
+	}
+	if err := verifyAuditBundleOutputDAG(&workBundle, &derivRcp); err != nil {
 		return fail(err.Error())
 	}
 	if err := verifyAdjudicationNegationCoverage(&workBundle); err != nil {

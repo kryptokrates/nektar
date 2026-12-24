@@ -164,11 +164,11 @@ jobs:
     strategy:
       matrix:
         include:
-          - { goos: linux,   goarch: amd64, ext: '',     platform: linux, archive: nektar-linux-amd64.tar.gz,   mcpb: nektar-linux-amd64.mcpb }
-          - { goos: linux,   goarch: arm64, ext: '',     platform: linux, archive: nektar-linux-arm64.tar.gz,   mcpb: nektar-linux-arm64.mcpb }
-          - { goos: darwin,  goarch: arm64, ext: '',     platform: darwin, archive: nektar-darwin-arm64.tar.gz, mcpb: nektar-darwin-arm64.mcpb }
-          - { goos: darwin,  goarch: amd64, ext: '',     platform: darwin, archive: nektar-darwin-amd64.tar.gz, mcpb: nektar-darwin-amd64.mcpb }
-          - { goos: windows, goarch: amd64, ext: '.exe', platform: win32, archive: nektar-windows-amd64.zip,    mcpb: nektar-windows-amd64.mcpb }
+          - { goos: linux,   goarch: amd64, ext: '',     platform: linux, archive: nektar-linux-amd64.tar.gz }
+          - { goos: linux,   goarch: arm64, ext: '',     platform: linux, archive: nektar-linux-arm64.tar.gz }
+          - { goos: darwin,  goarch: arm64, ext: '',     platform: darwin, archive: nektar-darwin-arm64.tar.gz }
+          - { goos: darwin,  goarch: amd64, ext: '',     platform: darwin, archive: nektar-darwin-amd64.tar.gz }
+          - { goos: windows, goarch: amd64, ext: '.exe', platform: win32, archive: nektar-windows-amd64.tar.gz }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -199,27 +199,13 @@ jobs:
             -ldflags="-s -w -buildid= -X github.com/kryptokrates/nektar-core/buildinfo.Version=${VERSION} -X github.com/kryptokrates/nektar-core/buildinfo.Commit=${COMMIT} -X github.com/kryptokrates/nektar-core/buildinfo.Date=${BUILD_DATE}" \
             -o "dist/nektar${{ matrix.ext }}" ./cmd/nektar
           touch -d "@$SOURCE_DATE_EPOCH" "dist/nektar${{ matrix.ext }}"
-          if [ "${{ matrix.goos }}" = "windows" ]; then
-            (cd dist && TZ=UTC zip -X -q "../${{ matrix.archive }}" "nektar${{ matrix.ext }}")
-          else
-            tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
-              -cf - -C dist "nektar${{ matrix.ext }}" | gzip -n > "${{ matrix.archive }}"
-          fi
-          # Build 1-click Claude Desktop MCPB (.mcpb) extension bundle (zero Node/npm required).
-          rm -rf dist-mcpb && mkdir -p dist-mcpb/bin
-          cp "dist/nektar${{ matrix.ext }}" "dist-mcpb/bin/nektar${{ matrix.ext }}"
-          sed -e "s|{{VERSION}}|${VERSION}|g" \
-              -e "s|{{EXT}}|${{ matrix.ext }}|g" \
-              -e "s|{{PLATFORM}}|${{ matrix.platform }}|g" \
-              packaging/mcpb/manifest.json.tmpl > dist-mcpb/manifest.json
-          touch -d "@$SOURCE_DATE_EPOCH" dist-mcpb/manifest.json "dist-mcpb/bin/nektar${{ matrix.ext }}"
-          (cd dist-mcpb && TZ=UTC zip -X -r -q "../${{ matrix.mcpb }}" manifest.json "bin/nektar${{ matrix.ext }}")
+          tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+            -cf - -C dist "nektar${{ matrix.ext }}" | gzip -n > "${{ matrix.archive }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.archive }}
           path: |
             ${{ matrix.archive }}
-            ${{ matrix.mcpb }}
 
   release-assets:
     # Auto-publish fresh binaries & checksums to the rolling nightly release on every green

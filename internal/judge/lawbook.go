@@ -70,11 +70,13 @@ type CommitRulesInput struct {
 // When Merge is true, Rules are merged into the active PolicyDAG (starting from DefaultPolicyDAGRules
 // if none is loaded) and any matching RemoveRules are pruned before level-isolation and conflict checks.
 type CommitPolicyInput struct {
-	Name        string   `json:"name,omitempty"`
-	Rules       []string `json:"rules,omitempty"`
-	ILangSource string   `json:"ilangSource,omitempty"`
-	Merge       bool     `json:"merge,omitempty"`
-	RemoveRules []string `json:"removeRules,omitempty"`
+	Name              string            `json:"name,omitempty"`
+	Rules             []string          `json:"rules,omitempty"`
+	ILangSource       string            `json:"ilangSource,omitempty"`
+	Merge             bool              `json:"merge,omitempty"`
+	RemoveRules       []string          `json:"removeRules,omitempty"`
+	Jurisdiction      string            `json:"jurisdiction,omitempty"`
+	DomainInheritance map[string]string `json:"domainInheritance,omitempty"`
 }
 
 // LawBookStateSummary records the latest canonical per-shard ABoxRoot & RulesRoot commitments.
@@ -579,7 +581,7 @@ func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy
 		}
 		rules = merged
 	}
-	dag, _, err := s.setPolicyDAGNamedLocked(name, rules)
+	dag, _, err := s.setPolicyDAGWithMetaLocked(name, rules, in.Jurisdiction, in.DomainInheritance)
 	if err == nil {
 		s.InvalidateOwnerKeyRingCache("")
 		if s.bus != nil {

@@ -553,9 +553,7 @@ func verifyLetTransformStep(
 	step *DerivationStep,
 	cl ast.Clause,
 	env map[string]ast.BaseTerm,
-	factVer FactVerifier,
-	ruleVer RuleVerifier,
-	negVer NegationVerifier,
+	vctx *derivVerifyCtx,
 	depth int,
 ) error {
 	if step.Aggregation != nil {
@@ -566,7 +564,7 @@ func verifyLetTransformStep(
 		premByAtom[pn.Atom] = pn
 	}
 	for _, pr := range cl.Premises {
-		if err := verifyRulePremise(pr, env, premByAtom, factVer, ruleVer, negVer, depth); err != nil {
+		if err := verifyRulePremise(pr, env, premByAtom, vctx, depth); err != nil {
 			return err
 		}
 	}
@@ -585,9 +583,7 @@ func verifyLetTransformStep(
 func verifyDoAggregationStep(
 	step *DerivationStep,
 	cl ast.Clause,
-	factVer FactVerifier,
-	ruleVer RuleVerifier,
-	negVer NegationVerifier,
+	vctx *derivVerifyCtx,
 	depth int,
 ) error {
 	agg := step.Aggregation
@@ -627,7 +623,7 @@ func verifyDoAggregationStep(
 			premByAtom[pn.Atom] = pn
 		}
 		for _, pr := range cl.Premises {
-			if err := verifyRulePremise(pr, rowEnv, premByAtom, factVer, ruleVer, negVer, depth); err != nil {
+			if err := verifyRulePremise(pr, rowEnv, premByAtom, vctx, depth); err != nil {
 				return fmt.Errorf("proof: aggregation row %d premise invalid: %w", i, err)
 			}
 		}

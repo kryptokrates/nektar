@@ -115,3 +115,57 @@ func TestPolicyDAGForbidCannotBeBypassedByRuleTokensNewlinesOrUnicode(t *testing
 		t.Fatalf("VerifyPolicyDAGProof failed for safe commit_rule with :-: %v", err)
 	}
 }
+
+func TestPolicyDAGRejectsMultiClauseRuleString(t *testing.T) {
+	rules := append(append([]string(nil), DefaultPolicyDAGRules...),
+		`helper(P, R) :- requested_action(P, "read", R). forbid(P, "read", R) :- helper(P, R).`,
+	)
+	if _, err := CompilePolicyDAG(rules); err == nil {
+		t.Fatal("expected CompilePolicyDAG to reject multi-clause rule string (prevents ForbidRulesRoot skip)")
+	}
+}
+
+func TestPolicyDAGAuthorizeCacheKeyIncludesResourceID(t *testing.T) {
+	rules := append(append([]string(nil), DefaultPolicyDAGRules...),
+		`forbid(P, "read", "secret-doc") :- requested_action(P, "read", "secret-doc").`,
+	)
+	dag, err := CompilePolicyDAG(rules)
+	if err != nil {
+		t.Fatalf("CompilePolicyDAG: %v", err)
+	}
+	p := Principal{Type: "Agent", ID: "alice", Level: 50}
+	resNormal := Resource{Type: "Fragment", ID: "normal-doc", Shard: "finance", Level: 25, Class: "fact"}
+	resSecret := Resource{Type: "Fragment", ID: "secret-doc", Shard: "finance", Level: 25, Class: "fact"}
+	allowNormal, err := dag.Authorize(p, "read", resNormal)
+	if err != nil || !allowNormal {
+		t.Fatalf("expected normal-doc allowed, got allow=%v err=%v", allowNormal, err)
+	}
+	allowSecret, err := dag.Authorize(p, "read", resSecret)
+	if err != nil || allowSecret {
+		t.Fatalf("expected secret-doc denied despite cached normal-doc allow, got allow=%v err=%v", allowSecret, err)
+	}
+}
+
+func TestPolicyDAGHasActionRuleASTMatching(t *testing.T) {
+	dag, err := CompilePolicyDAG([]string{
+		`permit(P, "write", R) :- requested_action(P, "write", R), level_ok(P, R), resource_class(R, "read"), !forbid(P, "write", R).`,
+	})
+	if err != nil {
+		t.Fatalf("CompilePolicyDAG: %v", err)
+	}
+	if dag.HasActionRule("read") {
+		t.Fatal("expected HasActionRule(read)=false when \"read\" only appears in permit body")
+	}
+	if !dag.HasActionRule("write") {
+		t.Fatal("expected HasActionRule(write)=true")
+	}
+	wildcardDAG, err := CompilePolicyDAG([]string{
+		`permit(P, A, R) :- requested_action(P, A, R), level_ok(P, R), !forbid(P, A, R).`,
+	})
+	if err != nil {
+		t.Fatalf("CompilePolicyDAG(wildcard): %v", err)
+	}
+	if !wildcardDAG.HasActionRule("read") {
+		t.Fatal("expected HasActionRule(read)=true for unbound action variable")
+	}
+}

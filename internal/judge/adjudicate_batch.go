@@ -240,15 +240,16 @@ func (s *Service) getOrIssueOwnerKeyRing(ctx context.Context, shard string, maxT
 
 // AdjudicateBatchQuery is one query entry inside AdjudicateBatchInput.
 type AdjudicateBatchQuery struct {
-	QueryAtom            string                   `json:"queryAtom"`
-	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
-	QueryFacts           []string                 `json:"queryFacts,omitempty"`
-	PolicyAction         string                   `json:"policyAction,omitempty"`
-	PolicyResource       *policy.Resource         `json:"policyResource,omitempty"`
-	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty"`
-	ILangJudgeBlock      string                   `json:"ilangJudgeBlock,omitempty"`
-	ILangVectorBPS       map[string]int64         `json:"ilangVectorBps,omitempty"`
-	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty"`
+	QueryAtom             string                   `json:"queryAtom"`
+	ProhibitionQueryAtom  string                   `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts            []string                 `json:"queryFacts,omitempty"`
+	PolicyAction          string                   `json:"policyAction,omitempty"`
+	PolicyResource        *policy.Resource         `json:"policyResource,omitempty"`
+	ContextAttrs          map[string]string        `json:"contextAttrs,omitempty"`
+	ILangJudgeBlock       string                   `json:"ilangJudgeBlock,omitempty"`
+	ILangVectorBPS        map[string]int64         `json:"ilangVectorBps,omitempty"`
+	PresentationPlan      *render.PresentationPlan `json:"presentationPlan,omitempty"`
+	CausalParentDecisions []string                 `json:"causalParentDecisions,omitempty"`
 }
 
 // AdjudicateBatchInput evaluates multiple ground queries against one shared Rules snapshot
@@ -263,6 +264,7 @@ type AdjudicateBatchInput struct {
 	PolicyPrincipal           *policy.Principal      `json:"policyPrincipal,omitempty"`
 	ContextAttrs              map[string]string      `json:"contextAttrs,omitempty"`
 	Delegations               []reasoning.Delegation `json:"delegations,omitempty"`
+	CausalParentDecisions     []string               `json:"causalParentDecisions,omitempty"`
 	ConsensusTimeMS           int64                  `json:"consensusTimeMs,omitempty"`
 	MaxDisclosedTier          *int                   `json:"maxDisclosedTier,omitempty"`
 	ExportBundle              *bool                  `json:"exportBundle,omitempty"`
@@ -351,6 +353,10 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 		maps.Copy(mergedCtx, in.ContextAttrs)
 		maps.Copy(mergedCtx, q.ContextAttrs)
 
+		mergedParents := make([]string, 0, len(in.CausalParentDecisions)+len(q.CausalParentDecisions))
+		mergedParents = append(mergedParents, in.CausalParentDecisions...)
+		mergedParents = append(mergedParents, q.CausalParentDecisions...)
+
 		qIn := AdjudicateInput{
 			Shard:                     shard,
 			QueryAtom:                 normQuery,
@@ -368,6 +374,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			ILangVectorBPS:            q.ILangVectorBPS,
 			PresentationPlan:          q.PresentationPlan,
 			Delegations:               in.Delegations,
+			CausalParentDecisions:     mergedParents,
 			ConsensusTimeMS:           in.ConsensusTimeMS,
 			MaxDisclosedTier:          in.MaxDisclosedTier,
 			ExportBundle:              in.ExportBundle,

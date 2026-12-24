@@ -133,13 +133,13 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil || !verUnprov.OK || !verUnprov.AttestationOnly || verUnprov.AdjudicationVerdict != "UNPROVABLE" {
 		t.Fatalf("offline VerifyAuditBundle(UNPROVABLE) failed: ver=%+v err=%v", verUnprov, err)
 	}
-	zipBytes, _, err := svc.ExportLawBookZip(ctx, "governor", nil)
+	lbBytes, _, err := svc.ExportLawBookJSON(ctx, "governor", nil)
 	if err != nil {
-		t.Fatalf("ExportLawBookZip: %v", err)
+		t.Fatalf("ExportLawBookJSON: %v", err)
 	}
-	repUnprov, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, `can_spend("agent-1", "eur", 9000)`, pubHex)
+	repUnprov, err := verifycore.ReplayQueryAgainstLawBookJSON(lbBytes, `can_spend("agent-1", "eur", 9000)`, pubHex)
 	if err != nil || repUnprov.Verdict != "UNPROVABLE" {
-		t.Fatalf("offline .zip replay expected UNPROVABLE, got %+v err=%v", repUnprov, err)
+		t.Fatalf("offline JSON replay expected UNPROVABLE, got %+v err=%v", repUnprov, err)
 	}
 
 	// 5. Adjudicate revoked agent-bad -> DENIED with formal prohibition derivation proof!

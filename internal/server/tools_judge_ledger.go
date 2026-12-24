@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,7 +188,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			}
 		}
 		return out, nil
-	case "export_zip":
+	case "export_json", "export":
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {
 			return nil, err
@@ -205,14 +204,14 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 				}
 			}
 		}
-		zipBytes, man, err := tb.mem.ExportLawBookZip(ctx, sh, kr)
+		rawJSON, man, err := tb.mem.ExportLawBookJSON(ctx, sh, kr)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{
-			"manifest":     man,
-			"zipBase64":    base64.StdEncoding.EncodeToString(zipBytes),
-			"archiveBytes": len(zipBytes),
+			"manifest":    man,
+			"lawBookJson": json.RawMessage(rawJSON),
+			"bytes":       len(rawJSON),
 		}, nil
 	case "instance_dag":
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)

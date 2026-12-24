@@ -154,7 +154,7 @@ jobs:
         run: |
           go test -v ./internal/reasoning -run 'TestDelegationAndReceiptHardening|TestR1|TestR2|TestR3|TestP1'
           go test -v ./internal/policy -run 'TestDecisionReceiptSigning|TestR1PolicyDAG|TestR1DetectPolicyConflicts'
-          go test -v ./internal/verifycore -run 'TestCompositeNotarization|TestVerifycoreImportFence|TestR3LawBookZip'
+          go test -v ./internal/verifycore -run 'TestCompositeNotarization|TestVerifycoreImportFence|TestLawBookJSON'
           go test -v ./pkg/proofgate
       - name: Fuzz smoke (3s each)
         run: |

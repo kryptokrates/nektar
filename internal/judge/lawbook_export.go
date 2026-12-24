@@ -170,12 +170,12 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 	return rebuilt, nil
 }
 
-// ExportLawBookZip exports all facts and rules unlocked by `kr` (or an explicit owner KeyRing if kr==nil)
-// into a standard, human-readable `.zip` Rules archive (`nektar-lawbook-archive/v2`) signed by the node key.
+// ExportLawBookJSON exports all facts and rules unlocked by `kr` (or an explicit owner KeyRing if kr==nil)
+// into a standard RFC 8259 JSON Rules snapshot (`nektar-lawbook/json`) signed by the node key.
 // Scoped KeyRing exports (`kr != nil`) omit node-global PolicyDAG rules so unrelated shard/operator ACLs
 // never leak to buyers or external recipients. Owner exports (`kr == nil`) filter out rules restricted
 // strictly to other shards via positive `resource_shard(_, "<other>")` guards.
-func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattice.KeyRing) ([]byte, *verifycore.LawBookArchiveManifest, error) {
+func (s *Service) ExportLawBookJSON(ctx context.Context, shard string, kr *lattice.KeyRing) ([]byte, *verifycore.LawBookArchiveManifest, error) {
 	sh := strings.TrimSpace(shard)
 	if sh == "" {
 		sh = "default"
@@ -231,7 +231,7 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 			return bstack.SignArtifactRawWithWallet(ctx, s.port.WalletInterface(), tag, payload)
 		}
 	}
-	return verifycore.ExportLawBookZip(verifycore.LawBookZipInput{
+	return verifycore.ExportLawBookJSON(verifycore.LawBookJSONInput{
 		Shard:             sh,
 		ClearanceRoot:     kr.ClearanceRoot,
 		FactsByTier:       uf.byTier,

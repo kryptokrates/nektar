@@ -47,7 +47,7 @@ func addCoreCommands(root *cobra.Command, h Handlers) {
 		{"status", "Show engine health (--line, -i, --json, --verbose)", h.Status},
 		{"ask", "Search verified agent fixes & notes (~10 ms)", h.Ask},
 		{"remember", "Save a private note into encrypted local Memory", h.Remember},
-		{"verify", "Verify .proof.html, .receipt.json, signed .zip, or nektarr1.* token offline", h.Verify},
+		{"verify", "Verify .receipt.json, signed JSON Rules snapshot, or nektarr1.* token offline", h.Verify},
 	}
 	for _, it := range items {
 		cmd := legacyLeaf(it.use, it.short, it.fn)
@@ -177,18 +177,16 @@ func buildReceiptsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
 		Use:     "receipts",
 		Aliases: []string{"receipt"},
-		Short:   "Offline verification, HTML receipts, PR proofs, traces & Rules ledger",
+		Short:   "Offline verification, JSON receipts, traces & Rules ledger",
 		Hidden:  true,
 	}
 	grp.AddCommand(
-		legacyLeaf("verify", "Verify .proof.html, .receipt.json, signed .zip, or nektarr1.* offline", h.Verify),
-		legacyLeaf("proof", "Export & open your latest shareable HTML receipt", h.Proof),
-		legacyLeaf("share", "Preview Shared vs. Private secrets & export a shareable HTML receipt", h.Share),
-		legacyLeaf("adopt", "Verify an HTML receipt or .zip offline & adopt the fix", h.Adopt),
-		legacyLeaf("pr", "Attach or verify a secret-safe Agent Work Proof on a GitHub PR", h.PR),
+		legacyLeaf("verify", "Verify .receipt.json, signed JSON Rules snapshot, or nektarr1.* offline", h.Verify),
+		legacyLeaf("share", "Preview Shared vs. Private secrets & export a signed JSON snapshot", h.Share),
+		legacyLeaf("adopt", "Verify a .receipt.json or signed JSON snapshot offline & adopt the fix", h.Adopt),
 		legacyLeaf("retract", "Inspect or retract an anchored artifact via its witness UTXO", h.Retract),
 		legacyLeaf("traces", "Inspect hash-chained transition records and lineage", h.Trace),
-		legacyLeaf("ledger", "Inspect Rules history, decision logs, or export signed .zip", h.Ledger),
+		legacyLeaf("ledger", "Inspect Rules history, decision logs, or export signed JSON snapshot", h.Ledger),
 	)
 	return grp
 }
@@ -202,13 +200,11 @@ func buildHiddenProofsGroup(h Handlers) *cobra.Command {
 	}
 	grp.AddCommand(
 		legacyLeaf("verify", "Verify offline", h.Verify),
-		legacyLeaf("proof", "Export HTML receipt", h.Proof),
-		legacyLeaf("share", "Save HTML receipt", h.Share),
+		legacyLeaf("share", "Save signed JSON snapshot", h.Share),
 		legacyLeaf("adopt", "Adopt verified fix", h.Adopt),
-		legacyLeaf("pr", "GitHub PR proof", h.PR),
 		legacyLeaf("retract", "Retract anchored artifact", h.Retract),
 		legacyLeaf("traces", "Inspect hash-chained transition records", h.Trace),
-		legacyLeaf("ledger", "Inspect Rules history or export signed .zip", h.Ledger),
+		legacyLeaf("ledger", "Inspect Rules history or export signed JSON snapshot", h.Ledger),
 	)
 	return grp
 }
@@ -221,7 +217,7 @@ func buildHiddenHistoryGroup(h Handlers) *cobra.Command {
 	}
 	grp.AddCommand(
 		legacyLeaf("traces", "Inspect hash-chained transition records", h.Trace),
-		legacyLeaf("ledger", "Inspect Rules history or export signed .zip", h.Ledger),
+		legacyLeaf("ledger", "Inspect Rules history or export signed JSON snapshot", h.Ledger),
 	)
 	return grp
 }
@@ -309,11 +305,9 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 	}{
 		{"protect", "Arm deterministic Rules", h.Protect},
 		{"demo", "Run the 60-second live Memory + Rules demo", h.Demo},
-		{"pr", "Attach or verify a GitHub PR Agent Work Proof", h.PR},
-		{"proof", "Open latest .proof.html Proof Card", h.Proof},
 		{"handoff", "Generate a secret-safe agent handoff packet", h.Handoff},
-		{"share", "Save a self-verifying .proof.html Proof Card", h.Share},
-		{"adopt", "Verify & adopt a .proof.html or .zip fix", h.Adopt},
+		{"share", "Save a signed JSON snapshot", h.Share},
+		{"adopt", "Verify & adopt a .receipt.json or signed JSON fix", h.Adopt},
 		{"undo", "Cancel a recent auto-saved memory inside 5-min window", h.Undo},
 		{"serve", "Run headless Nektar server in foreground", h.Serve},
 		{"assert", "Save typed ground facts into Rules", h.Assert},
@@ -322,7 +316,7 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 		{"clearance", "Mint a scoped, expiring Handoff Key", h.Clearance},
 		{"adjudicate", "Evaluate an action and export .receipt.json", h.Adjudicate},
 		{"gate", "PreToolUse harness hook or proof-gated HTTP proxy", h.Gate},
-		{"ledger", "Inspect Rules history or export signed .zip", h.Ledger},
+		{"ledger", "Inspect Rules history or export signed JSON snapshot", h.Ledger},
 		{"eval", "Run offline memory-poisoning & exfiltration eval suite", h.Eval},
 		{"retract", "Inspect or retract an anchored artifact", h.Retract},
 		{"wallet", "Optional BSV wallet status", h.Wallet},

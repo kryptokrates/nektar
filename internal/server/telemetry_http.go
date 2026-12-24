@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar/internal/promscrape"
 	"io"
 	"math"
 	"net/http"
@@ -266,7 +267,7 @@ func (a *App) collectHubTelemetry(ctx context.Context, forceProbe bool, localSpo
 	return hubs, maxLag, sumErrs
 }
 
-func (a *App) scrapeCatalogMetrics(ctx context.Context, catalog []discovery.HubCatalogEntry) map[string]hubMetricsSnapshot {
+func (a *App) scrapeCatalogMetrics(ctx context.Context, catalog []discovery.HubCatalogEntry) map[string]promscrape.HubSnapshot {
 	urls := make([]string, 0, len(catalog))
 	for _, c := range catalog {
 		if !c.Reachable || c.NetworkMismatch {
@@ -276,7 +277,7 @@ func (a *App) scrapeCatalogMetrics(ctx context.Context, catalog []discovery.HubC
 			urls = append(urls, norm)
 		}
 	}
-	scraped := make(map[string]hubMetricsSnapshot, len(urls))
+	scraped := make(map[string]promscrape.HubSnapshot, len(urls))
 	if len(urls) == 0 {
 		return scraped
 	}
@@ -289,7 +290,7 @@ func (a *App) scrapeCatalogMetrics(ctx context.Context, catalog []discovery.HubC
 	return scraped
 }
 
-func buildHubTelemetryEntry(c discovery.HubCatalogEntry, hs hubMetricsSnapshot, hasScrape bool, now int64, sponsor [2]uint64) hubTelemetryEntry {
+func buildHubTelemetryEntry(c discovery.HubCatalogEntry, hs promscrape.HubSnapshot, hasScrape bool, now int64, sponsor [2]uint64) hubTelemetryEntry {
 	status := "offline"
 	if c.Connected && c.Reachable {
 		status = "nominal"

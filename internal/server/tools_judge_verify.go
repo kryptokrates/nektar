@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +16,7 @@ import (
 	"strings"
 )
 
-const maxVerifyLawBookZipBytes = 16 << 20 // 16 MiB local .zip verification cap
+const maxVerifyLawBookJSONBytes = 16 << 20 // 16 MiB local JSON Rules verification cap
 
 var embeddedReceiptTokenRE = regexp.MustCompile(`\bnektar[rp]1\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\b`)
 
@@ -41,58 +40,51 @@ func extractMarkdownReceiptTokens(markdown string) []string {
 	return out
 }
 
-func loadLawBookZipBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) ([]byte, error) {
-	if raw := strings.TrimSpace(in.LawBookZipBase64); raw != "" {
-		zipBytes, err := base64.StdEncoding.DecodeString(raw)
-		if err != nil {
-			return nil, fmt.Errorf("invalid lawBookZipBase64: %w", err)
-		}
-		return zipBytes, nil
+func loadLawBookJSONBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) ([]byte, error) {
+	if len(in.LawBookJSON) > 0 && string(in.LawBookJSON) != "null" {
+		return in.LawBookJSON, nil
 	}
-	rawPath := strings.TrimSpace(in.LawBookZipPath)
+	rawPath := strings.TrimSpace(in.LawBookJSONPath)
 	if rawPath == "" {
-		return nil, errors.New("verify action=lawbook requires lawBookZipBase64 or lawBookZipPath")
+		return nil, errors.New("verify action=lawbook requires lawBookJson or lawBookJsonPath")
 	}
-	if err := requireOperatorForJudgeTool(ctx, "verify(lawBookZipPath)"); err != nil {
+	if err := requireOperatorForJudgeTool(ctx, "verify(lawBookJsonPath)"); err != nil {
 		return nil, err
 	}
 	cleanPath := filepath.Clean(rawPath)
-	if !strings.EqualFold(filepath.Ext(cleanPath), ".zip") {
-		return nil, fmt.Errorf("verify lawBookZipPath must point to a .zip file (got %q)", filepath.Base(cleanPath))
+	if !strings.EqualFold(filepath.Ext(cleanPath), ".json") {
+		return nil, fmt.Errorf("verify lawBookJsonPath must point to a .json file (got %q)", filepath.Base(cleanPath))
 	}
-	f, err := os.Open(cleanPath) //nolint:gosec // operator-authenticated local Rules .zip verification path
+	f, err := os.Open(cleanPath) //nolint:gosec // operator-authenticated local JSON Rules verification path
 	if err != nil {
-		return nil, fmt.Errorf("open lawBookZipPath %q: %w", cleanPath, err)
+		return nil, fmt.Errorf("open lawBookJsonPath %q: %w", cleanPath, err)
 	}
 	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat lawBookZipPath %q: %w", cleanPath, err)
+		return nil, fmt.Errorf("stat lawBookJsonPath %q: %w", cleanPath, err)
 	}
 	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("lawBookZipPath %q must be a regular file", cleanPath)
+		return nil, fmt.Errorf("lawBookJsonPath %q must be a regular file", cleanPath)
 	}
-	if st.Size() > maxVerifyLawBookZipBytes {
-		return nil, fmt.Errorf("lawBookZipPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookZipBytes>>20)
+	if st.Size() > maxVerifyLawBookJSONBytes {
+		return nil, fmt.Errorf("lawBookJsonPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookJSONBytes>>20)
 	}
-	zipBytes, err := io.ReadAll(io.LimitReader(f, maxVerifyLawBookZipBytes+1))
+	rawJSON, err := io.ReadAll(io.LimitReader(f, maxVerifyLawBookJSONBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read lawBookZipPath %q: %w", cleanPath, err)
+		return nil, fmt.Errorf("read lawBookJsonPath %q: %w", cleanPath, err)
 	}
-	if len(zipBytes) > maxVerifyLawBookZipBytes {
-		return nil, fmt.Errorf("lawBookZipPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookZipBytes>>20)
+	if len(rawJSON) > maxVerifyLawBookJSONBytes {
+		return nil, fmt.Errorf("lawBookJsonPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookJSONBytes>>20)
 	}
-	return zipBytes, nil
+	return rawJSON, nil
 }
 
 func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) (any, error) {
-	if strings.TrimSpace(in.LawBookZipBase64) == "" && strings.TrimSpace(in.ZipBase64) != "" {
-		in.LawBookZipBase64 = in.ZipBase64
-	}
 	act := strings.ToLower(strings.TrimSpace(in.Action))
 	if act == "" {
 		switch {
-		case strings.TrimSpace(in.LawBookZipBase64) != "" || strings.TrimSpace(in.LawBookZipPath) != "":
+		case (len(in.LawBookJSON) > 0 && string(in.LawBookJSON) != "null") || strings.TrimSpace(in.LawBookJSONPath) != "":
 			act = "lawbook"
 		case len(in.InstanceDAG) > 0 && string(in.InstanceDAG) != "null":
 			act = "instance_dag"
@@ -118,6 +110,44 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		act = "token"
 	}
 	switch act {
+	case "freshness_check":
+		fm := tb.currentFreshness()
+		if fm == nil {
+			return nil, errors.New("freshness manager unavailable")
+		}
+		return fm.check(ctx, FreshnessCheckRequest{
+			Shard: in.Shard, ShardTag: in.ShardTag, OldBatchN: in.OldBatchN,
+			OldLeafHex: in.OldLeafHex, Hubs: in.FreshHubs, Offline: in.Offline, Force: in.Force,
+		})
+	case "freshness_list":
+		fm := tb.currentFreshness()
+		if fm == nil {
+			return nil, errors.New("freshness manager unavailable")
+		}
+		return map[string]any{"items": fm.list()}, nil
+	case "freshness_watch":
+		if err := requireOperatorForJudgeTool(ctx, "verify(freshness_watch)"); err != nil {
+			return nil, err
+		}
+		fm := tb.currentFreshness()
+		if fm == nil {
+			return nil, errors.New("freshness manager unavailable")
+		}
+		return fm.watch(ctx, FreshnessWatchItem{
+			ShardTag: in.ShardTag, OldBatchN: in.OldBatchN, OldLeafHex: in.OldLeafHex, Label: in.Label, Hubs: in.FreshHubs,
+		})
+	case "freshness_unwatch":
+		if err := requireOperatorForJudgeTool(ctx, "verify(freshness_unwatch)"); err != nil {
+			return nil, err
+		}
+		fm := tb.currentFreshness()
+		if fm == nil {
+			return nil, errors.New("freshness manager unavailable")
+		}
+		if err := fm.unwatch(ctx, in.ShardTag, in.OldLeafHex); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
 	case "instance_dag":
 		if len(in.InstanceDAG) == 0 || string(in.InstanceDAG) == "null" {
 			return nil, errors.New("verify action=instance_dag requires instanceDag")
@@ -135,14 +165,14 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		}
 		return map[string]any{"ok": true, "verdict": "green", "shard": b.Shard, "headMmrRoot": b.HeadMMRRoot, "vertexCount": len(b.Vertices)}, nil
 	case "lawbook":
-		zipBytes, err := loadLawBookZipBytesForVerify(ctx, in)
+		rawJSON, err := loadLawBookJSONBytesForVerify(ctx, in)
 		if err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.QueryAtom) != "" {
-			return verifycore.ReplayQueryAgainstLawBookZip(zipBytes, in.QueryAtom, in.ExpectedIssuerPubHex)
+			return verifycore.ReplayQueryAgainstLawBookJSON(rawJSON, in.QueryAtom, in.ExpectedIssuerPubHex)
 		}
-		return verifycore.VerifyLawBookZip(zipBytes, in.ExpectedIssuerPubHex)
+		return verifycore.VerifyLawBookJSON(rawJSON, in.ExpectedIssuerPubHex)
 	case "bundle":
 		if len(in.Bundle) == 0 || string(in.Bundle) == "null" {
 			return nil, errors.New("verify action=bundle requires bundle")

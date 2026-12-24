@@ -56,6 +56,7 @@ type CompiledShardSnapshot struct {
 	AssertionsBySeq   map[int64][]protocol.CanonicalAssertion
 	PlainBySeq        map[int64][]byte
 	FactTierBySeq     map[int64]int
+	FactClassBySeq    map[int64]string
 	RuleTierBySeq     map[int64]int
 	RefinesBySeq      map[int64][]core.RefinementEdge
 	RulesByTier       map[int][]string
@@ -354,6 +355,7 @@ func compileKeylessShardSnapshot(
 		AssertionsBySeq:   uf.assertionsBySeq,
 		PlainBySeq:        uf.plainBySeq,
 		FactTierBySeq:     uf.tierBySeq,
+		FactClassBySeq:    uf.classBySeq,
 		RuleTierBySeq:     ruleTierBySeq,
 		RefinesBySeq:      uf.refinesBySeq,
 		RulesByTier:       rulesByTier,

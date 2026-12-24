@@ -68,6 +68,7 @@ type App struct {
 	watchdog     *autonomy.Watchdog
 	backupMgr    *backup.Manager
 	syncWorker   *judge.SyncWorker
+	freshness    *freshnessManager
 	toolbox      *Toolbox
 	mcpSrv       *mcp.Server
 	cfg          Config
@@ -215,6 +216,8 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		payeeClaims:   &payee.Claims{},
 		sessionAudit:  sessionAudit,
 	}
+	app.freshness = newFreshnessManager(app)
+	tb.SetFreshness(app.freshness)
 	tb.SetCompanionVerifier(app.tryVerifyCompanionReceipt)
 	if vs != nil {
 		vs.SetOnPoolPromote(app.bridgePromotedCommunityNoteToMemory)
@@ -238,6 +241,9 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	}
 	if app.syncWorker != nil {
 		app.syncWorker.Start(bgCtx)
+	}
+	if app.freshness != nil {
+		app.goBackground(app.freshness.runLoop)
 	}
 	if tb != nil {
 		tb.SetEnsureOfferTunnel(app.EnsureOfferTunnel)

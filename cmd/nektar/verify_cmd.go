@@ -17,7 +17,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/memrepo"
-	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -41,8 +40,6 @@ func looksLikeLocalArtifactPath(p string) bool {
 	}
 	lower := strings.ToLower(p)
 	return strings.HasSuffix(lower, ".json") ||
-		strings.HasSuffix(lower, ".zip") ||
-		strings.HasSuffix(lower, ".html") ||
 		strings.HasSuffix(lower, ".md") ||
 		strings.HasSuffix(lower, ".markdown") ||
 		strings.ContainsAny(p, `/\`)
@@ -51,35 +48,33 @@ func looksLikeLocalArtifactPath(p string) bool {
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar verify [proof.html | PR.md | note.md | receipt.json | archive.zip | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, live code drift, and safety rules.\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar verify [note.md | receipt.json | lawbook.json | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, live code drift, and safety rules.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	token := fs.String("token", "", "Receipt or proof header token (nektarr1.* | nektarp1.*)")
 	bundlePath := fs.String("bundle", "", "Verify a standalone offline §16 AuditBundle JSON file (zero SQLite required)")
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
-	renewArchive := fs.String("renew", "", "Wrap an existing verified .zip archive in a fresh RFC-4998-style signed evidence renewal envelope")
-	outPathFlag := fs.String("out", "", "Output path for -renew")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
-	queryAtom := fs.String("query", "", "Optional query atom for offline signed .zip Rules replay")
-	expectedPub := fs.String("issuer-pub", "", "Optional pinned 66-hex issuer pubkey for .zip Rules archive or nektarp1.* token")
+	queryAtom := fs.String("query", "", "Optional query atom for offline signed JSON Rules replay")
+	expectedPub := fs.String("issuer-pub", "", "Optional pinned 66-hex issuer pubkey for JSON Rules snapshot or nektarp1.* token")
 	netName := fs.String("network", "", "Network for SPV verification (testnet|main|memory)")
-	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
+	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on bundles")
+	offlineMode := fs.Bool("offline", false, "Disable all network calls including automatic Overlay Hub freshness checks")
 	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
 	checkRetracted := fs.Bool("check-retracted", false, "Query on-chain witness UTXO spend status; refuse retracted artifacts with REFUSED-RETRACTED")
+	checkFresh := fs.Bool("check-fresh", false, "Query Overlay Hubs + blinded SMT witness to check if cited fragments were superseded, contradicted, or forgotten")
+	showUTXO := fs.Bool("show-utxo", false, "Resolve and display decoded fields of the latest unspent NektarAnchor UTXO output")
+	freshHubs := fs.String("fresh-hubs", "", "Comma-separated Overlay Hub origins for -check-fresh (defaults to overlay.nektar.run, overlay2.nektar.run)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	workspaceMode := fs.Bool("workspace", false, "Run the 4-pillar Workspace Memory & Rules audit for the current directory")
 	cwdFlag := fs.String("cwd", "", "Workspace directory override for bare `nektar verify` / -workspace")
 	strictMode := fs.Bool("strict", false, "Exit non-zero on code-drifted or stale workspace memories")
-	shareLink := fs.Bool("share-link", false, "Print a compact offline #bundle= / #archive= proof fragment for a verified .receipt.json or .zip file")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	pos, err := parseMemoryArgs(fs, args)
 	if err != nil {
 		return err
 	}
 
-	if renewIn := strings.TrimSpace(*renewArchive); renewIn != "" {
-		return renewArchiveFileCLI(renewIn, *outPathFlag, *dataDir, *netName, *asJSON)
-	}
 	if bp := strings.TrimSpace(*bundlePath); bp != "" {
 		return verifyAuditBundleFileCLI(bp, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
 	}
@@ -101,17 +96,7 @@ func cmdVerify(args []string) error {
 		}
 	}
 
-	// Standalone offline .proof.html Proof Card (verifies HTML SHA-256 + embedded signed .zip + SPV + trajectory).
-	if isProofCardHTMLOnDisk(target) {
-		if err := verifyProofCardHTMLFileCLI(target, *netName, *offlineStructural, *asJSON); err != nil {
-			return err
-		}
-		if *checkRetracted {
-			return enforceNotRetractedCLI(target, *netName, *asJSON)
-		}
-		return nil
-	}
-	// Markdown document on disk (GitHub PR Proof Card block OR Markdown note with embedded receipts).
+	// Markdown document on disk with embedded receipt tokens.
 	if isMarkdownFileOnDisk(target) {
 		return verifyMarkdownArtifactCLI(mdVerifyCLIOpts{
 			filePath:          target,
@@ -132,11 +117,9 @@ func cmdVerify(args []string) error {
 				return err
 			}
 		}
-		if *shareLink {
-			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI receipt path
-				if link, lErr := receipt.EncodeProofCardBundleURL("", raw); lErr == nil {
-					fmt.Printf("\nOffline Proof Fragment: %s\n", link)
-				}
+		if *checkFresh || *showUTXO || (!*asJSON && !*offlineMode && !*offlineStructural && strings.TrimSpace(os.Getenv("NEKTAR_OFFLINE")) != "1" && !strings.EqualFold(strings.TrimSpace(*netName), "memory")) {
+			if err := enforceFreshnessCLI(target, *netName, *offlineStructural, *freshHubs, *showUTXO, *asJSON); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -153,28 +136,13 @@ func cmdVerify(args []string) error {
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
 	}
-	// Signed Rules .zip archive (nektar-lawbook-archive/v2).
-	if isLawBookZipOnDisk(target) {
-		return verifyLawBookZipFileCLI(target, *queryAtom, *expectedPub)
+	// Signed JSON Rules snapshot (nektar-lawbook/json).
+	if isLawBookJSONOnDisk(target) {
+		return verifyLawBookJSONFileCLI(target, *queryAtom, *expectedPub)
 	}
-	// Portable Space .zip archive (Open Memory Archive v2).
-	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
-		if err := verifyCapsuleFileCLI(target, *netName, *offlineStructural, *asJSON); err != nil {
-			return err
-		}
-		if *checkRetracted {
-			if err := enforceNotRetractedCLI(target, *netName, *asJSON); err != nil {
-				return err
-			}
-		}
-		if *shareLink {
-			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI archive path
-				if link, lErr := receipt.EncodeProofCardArchiveURL("", raw); lErr == nil {
-					fmt.Printf("\nProof Card URL: %s\n", link)
-				}
-			}
-		}
-		return nil
+	// Standard JSON bundle stream (nektar-bundle/json).
+	if isBundleJSONFileOnDisk(target) {
+		return verifyBundleJSONFileCLI(target, *netName, *offlineStructural, *asJSON)
 	}
 	// Zero-argument `nektar verify` (when NEKTAR_MEMORY is unset) or explicit `-workspace` runs the 4-pillar Workspace Memory & Safety Audit.
 	if *workspaceMode || (target == "" && strings.TrimSpace(os.Getenv("NEKTAR_MEMORY")) == "") {
@@ -241,15 +209,15 @@ func verifyInstanceDAGFileCLI(p string) error {
 	})
 }
 
-func isLawBookZipOnDisk(p string) bool {
-	if p == "" {
+func isLawBookJSONOnDisk(p string) bool {
+	if p == "" || !strings.HasSuffix(strings.ToLower(p), ".json") {
 		return false
 	}
 	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
 	if err != nil {
 		return false
 	}
-	return verifycore.IsLawBookZip(raw)
+	return verifycore.IsLawBookJSON(raw)
 }
 
 func verifyProofHeaderTokenCLI(tok, expectedPub string, offlineStructural, allowUnanchored bool) error {
@@ -276,19 +244,19 @@ func verifyProofHeaderTokenCLI(tok, expectedPub string, offlineStructural, allow
 	})
 }
 
-func verifyLawBookZipFileCLI(p, queryAtom, expectedPub string) error {
+func verifyLawBookJSONFileCLI(p, queryAtom, expectedPub string) error {
 	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(queryAtom) != "" {
-		rep, rErr := verifycore.ReplayQueryAgainstLawBookZip(raw, queryAtom, expectedPub)
+		rep, rErr := verifycore.ReplayQueryAgainstLawBookJSON(raw, queryAtom, expectedPub)
 		if rErr != nil {
 			return rErr
 		}
 		return printJSON(rep)
 	}
-	res, err := verifycore.VerifyLawBookZip(raw, expectedPub)
+	res, err := verifycore.VerifyLawBookJSON(raw, expectedPub)
 	if err != nil {
 		code := verifycore.ClassifyRefusalCode(err.Error())
 		return cliExitError{
@@ -299,15 +267,56 @@ func verifyLawBookZipFileCLI(p, queryAtom, expectedPub string) error {
 	return printJSON(res)
 }
 
-func isCapsuleFileOnDisk(p string) bool {
-	if p == "" {
+func isBundleJSONFileOnDisk(p string) bool {
+	if p == "" || !strings.HasSuffix(strings.ToLower(p), ".json") {
 		return false
 	}
 	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
 	if err != nil {
 		return false
 	}
-	return verifycore.IsNektarArchiveZIP(raw)
+	return memrepo.IsArchiveBytes(raw)
+}
+
+func verifyBundleJSONFileCLI(filePath, netFlag string, offlineStructural, asJSON bool) error {
+	netName := strings.TrimSpace(netFlag)
+	if netName == "" {
+		netName = envOr("NEKTAR_NETWORK", "main")
+	}
+	raw, err := os.ReadFile(filepath.Clean(filePath)) //nolint:gosec // G304: user-specified CLI bundle path
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tracker, memoryMode, err := buildVerifyTracker(netName, offlineStructural)
+	if err != nil {
+		return err
+	}
+	_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
+		Tracker:              tracker,
+		MemoryMode:           offlineStructural || memoryMode,
+		AllowMissingExternal: true,
+	})
+	if dErr != nil {
+		return dErr
+	}
+	if asJSON {
+		if err := printJSON(dagRep); err != nil {
+			return err
+		}
+	} else {
+		fmt.Printf("ok=%v reason=%s\n", dagRep.OK, dagRep.Reason)
+	}
+	if !dagRep.OK {
+		code := verifycore.ClassifyRefusalCode(dagRep.Reason)
+		return cliExitError{
+			Code:   verifycore.ExitCodeForRefusal(code),
+			Msg:    fmt.Sprintf("%s: %s", code, dagRep.Reason),
+			Silent: true,
+		}
+	}
+	return nil
 }
 
 func verifyReceiptCLI(tok, dataDir, netName string) error {
@@ -399,107 +408,6 @@ func verifyResultOK(raw any) bool {
 	}
 	v, _ := m["ok"].(bool)
 	return v
-}
-
-func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural, asJSON bool) error {
-	netName := strings.TrimSpace(netFlag)
-	if netName == "" {
-		netName = envOr("NEKTAR_NETWORK", "main")
-	}
-	raw, err := os.ReadFile(filePath) //nolint:gosec // G304: user-specified CLI archive path
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	tracker, memoryMode, err := buildVerifyTracker(netName, offlineStructural)
-	if err != nil {
-		return err
-	}
-	rep, err := verifycore.VerifySpaceArchive(ctx, raw, verifycore.ArchiveVerifyOptions{
-		Tracker:           tracker,
-		OfflineStructural: offlineStructural || memoryMode,
-		ExpectedNetwork:   strings.TrimSpace(netFlag),
-	})
-	if err != nil {
-		return err
-	}
-	if rep.OK && !rep.EncryptedVault {
-		if rep.RenewalsVerified == 0 {
-			_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
-				Tracker:              tracker,
-				MemoryMode:           offlineStructural || memoryMode,
-				AllowMissingExternal: true,
-			})
-			if dErr != nil {
-				rep.OK = false
-				rep.Verdict = "red"
-				rep.Reason = dErr.Error()
-			} else if dagRep != nil && !dagRep.OK {
-				rep.OK = false
-				rep.Verdict = "red"
-				rep.Reason = dagRep.Reason
-			}
-		}
-		if rep.OK {
-			trajTarget := raw
-			if rep.RenewalsVerified > 0 {
-				trajTarget = unwrapInnerPriorZipIfRenewed(raw)
-			}
-			if fErr := verifySpaceArchiveTrajectoryFaithfulness(trajTarget, rep); fErr != nil {
-				rep.OK = false
-				rep.Verdict = "red"
-				rep.Reason = fErr.Error()
-			}
-		}
-	}
-	if err := printArchiveVerifyCLI(filePath, rep, asJSON); err != nil {
-		return err
-	}
-	if !rep.OK {
-		code := verifycore.ClassifyRefusalCode(rep.Reason)
-		return cliExitError{
-			Code:   verifycore.ExitCodeForRefusal(code),
-			Msg:    fmt.Sprintf("%s: %s", code, rep.Reason),
-			Silent: true,
-		}
-	}
-	return nil
-}
-
-func printArchiveVerifyCLI(filePath string, rep *verifycore.ArchiveVerifyReport, asJSON bool) error {
-	if asJSON {
-		return printJSON(rep)
-	}
-	badge := "✓ VERIFIED"
-	if !rep.OK {
-		badge = "✗ " + verifycore.ClassifyRefusalCode(rep.Reason)
-	} else if rep.Verdict == "amber" {
-		if rep.Finality == "mempool_accepted" {
-			badge = "⚠ BROADCAST (awaiting block)"
-		} else {
-			badge = "⚠ SIGNED (unanchored)"
-		}
-	}
-	fmt.Printf("%s  %s (%s · %d note(s), %d trace(s), %d anchor(s))\n",
-		badge, filePath, rep.Space, rep.NotesVerified, rep.TracesVerified, rep.AnchorsVerified)
-	if rep.Finality != "" {
-		fmt.Printf("  Finality: %s\n", rep.Finality)
-	}
-	if rep.NotBeforeMinHeight > 0 || rep.AnchoredMaxHeight > 0 {
-		fmt.Printf("  Time window: after block #%d -> settled block #%d\n", rep.NotBeforeMinHeight, rep.AnchoredMaxHeight)
-	}
-	if rep.RenewalsVerified > 0 {
-		fmt.Printf("  Renewals: %d verified evidence renewal(s)\n", rep.RenewalsVerified)
-	}
-	if rep.LatencyNote != "" {
-		fmt.Printf("  Latency:  %s\n", rep.LatencyNote)
-	}
-	if rep.Reason != "" {
-		fmt.Printf("  %s\n", rep.Reason)
-	}
-	fmt.Printf("  %s\n", rep.TruthNote)
-	return nil
 }
 
 func isAuditBundleFileOnDisk(p string) bool {
@@ -649,6 +557,7 @@ func printAuditBundleHumanVerdict(filePath string, bundle *judge.AuditBundle, ve
 	if ver.NotBeforeMinHeight > 0 || ver.AnchoredMaxHeight > 0 {
 		fmt.Printf("  Time window: after block #%d -> settled block #%d\n", ver.NotBeforeMinHeight, ver.AnchoredMaxHeight)
 	}
+	fmt.Printf("  Freshness:   UNCHECKED SNAPSHOT (verified as of recorded batch only; pass --check-fresh to verify against latest Overlay Hub tip)\n")
 	if ver.LatencyNote != "" {
 		fmt.Printf("  Latency:    %s\n", ver.LatencyNote)
 	}

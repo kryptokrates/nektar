@@ -41,7 +41,7 @@ A skeptical reader scanning `nektar.run`, an active user on Day 14, and an optio
    - *Exfiltration:* Do my notes, secrets, or prompts ever touch your servers or a blockchain? *(No — encrypted fragments stay on your machine, LLM API traffic is never proxied, default timestamping sends only a 32-byte anonymous fingerprint, and `--offline` disables even that.)*
    - *Wallet/stigma friction:* Do I have to buy tokens, manage a wallet, sign up, or explain "blockchain" to my team? *(No account, no wallet, no tokens.)*
 3. **A2 — Cost, zero-lock-in exit & 60-second trial:** *Is local use \$0 forever? When does anything ever cost money? If `nektar.run` vanishes tomorrow, can I export back to plain `.md` files and still verify old proofs offline? How do I test it in 60 seconds?* (`nektar setup` + `nektar demo -open`.)
-4. **A3 — Independent verification without vendor trust:** *Can an outsider verify a `.proof.html` Proof Card, `.zip` audit snapshot, or receipt 100% offline without trusting Nektar's servers?* (`nektar verify`, `nektar eval poison`.)
+4. **A3 — Independent verification without vendor trust:** *Can an outsider verify a `.zip` proof bundle, `.receipt.json` audit snapshot, or receipt 100% offline without trusting Nektar's servers?* (Local Nektar app, `nektar verify`, `nektar eval poison`.)
 5. **A4 — Two-sided failure posture:**
    - *No reckless fail-open:* If Nektar crashes or lacks proof on a risky command or governed write, it stops (`DENIED` / `UNPROVABLE`) — never guesses.
    - *No editor-freezing annoyance:* Read-only `<140 ms` memory prefetch fails open on timeout so typing never stalls, and any block names the exact rule that fired.
@@ -60,7 +60,7 @@ Active users hit **Memory** (`remember` / `recall`) ~50× a day and hit a `DENIE
 6. **Q6 — 10-second block escape hatch (daytime) & overnight summary (24/7):**
    - *At the keyboard:* *"Why did it say `DENIED` / `UNPROVABLE` (`REFUSED-POLICY`), which exact rule fired or fact was missing, and how do I fix or approve a legit task in 10 seconds without `nektar down`?"*
    - *Morning check (`Hermes` / `OpenClaw`):* *"What did webpages, skills, or DMs try to write or run while I slept, and what did **Rules** block?"*
-7. **Q7 — Frictionless handoff & proof preview:** *"An agent hit a rate limit / I'm opening a PR — can I jump tools (`nektar handoff --copy`) or share a `.proof.html` Proof Card / PR proof (`nektar proof`, `nektar pr`) knowing zero private context slipped in?"*
+7. **Q7 — Frictionless handoff & proof preview:** *"An agent hit a rate limit / I'm opening a PR — can I jump tools (`nektar handoff --copy`) or share a signed `.zip` / `.receipt.json` proof (`nektar proof`, `nektar pr`) knowing zero private context slipped in?"*
 
 ### 2.3 Moment C — Quarantined Creator Tab Only (Pillar 4 Expansion)
 
@@ -87,7 +87,7 @@ Running `nektar` on desktop (or double-clicking `nektar.exe`) opens a single cal
 - **Instant warm start, background tray & `cwd` Space pinning:** Auto-starts local daemons quietly, hides to the system tray on `[×]` so connected AI agents stay protected in the background, and auto-pins to the current directory's `Space` (**Q3**). Header badges show `[OFFLINE]` or `[TESTNET]` only when non-default — never a permanent `MAIN` chain badge. On headless hosts without a desktop display, `nektar` prints the plain-text `nektar status` summary.
 - **One calm main screen + focused slide-over sheets:**
   1. **Control Panel (default):** `Protection` (`Guardrail | Strict`), `Memory` (active note count, drifted count, sealed **Locked Vault** count **Q4**), `Agents` (live hook freshness **Q1** + per-agent Space scope), `Needs You` (pending approvals, 5-minute `undo` countdowns, `[DRIFTED]` alerts **Q2**, smart `Wallet low` only when paid `Trusted Mounts` or spending exist), `Todos` (shared Space checklists + signature-safe `::PROGRESS` overrides in `nektar-memory/internal/todos/todos.go`), and `Live Pulse` (last 5 events).
-  2. **Focused slide-over sheets on demand:** `Memory` (smart-grouped Spaces, Markdown reader, `[PAUSED]` toggle, RAM-only **Locked Vault** reveal, Scoped Handoff Key export), `Rules` (1-click Rule Packs syncing IDE hooks, 3-step zero-Datalog rule builder, live tester), `Sell Space & Market` (secret-scanned `[Public]` promotion checklist, `Trusted Mount` buyer allowlist, sats-only ledger), `Agents & Health` (`/v1/dock/grants` Space permissions, Doctor, Sync), and `Receipts & Verify` (`.proof.html` export, offline `nektarr1.*` / `.zip` verification **Q7**).
+  2. **Focused slide-over sheets on demand:** `Memory` (smart-grouped Spaces, Markdown reader, `[PAUSED]` toggle, RAM-only **Locked Vault** reveal, Scoped Handoff Key export), `Rules` (1-click Rule Packs syncing IDE hooks, 3-step zero-Datalog rule builder, live tester), `Sell Space & Market` (secret-scanned `[Public]` promotion checklist, `Trusted Mount` buyer allowlist, sats-only ledger), `Agents & Health` (`/v1/dock/grants` Space permissions, Doctor, Sync), and `Receipts & Verify` (in-app verification of `nektarr1.*`, `.receipt.json`, and signed `.zip` bundles **Q7**).
 - **100% free-default honesty + CLI parity:** Free local users see zero crypto/wallet banners on the main Control Panel (`$0` default). Non-interactive `nektar status`, `--line`, `-p`, and `--help` remain 100% headless and scriptable, while `nektar store status` owns **C1–C3** on the CLI for optional **Live Oracle** creators.
 
 ## 3. What Nektar Does — The Wedge
@@ -116,7 +116,7 @@ Supporting features, not the headline:
 
 - **Local mode is \$0 and MIT-licensed forever:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in encrypted **Device sync**, and Hub-sponsored **Timestamping** require zero account, zero subscription, and zero wallet. Wallets/satoshis only ever enter if you choose to self-host an on-chain Hub (`nektar hub up`) or buy/sell specialist answers on the optional Creator Exchange (`nektar store`).
 - **Plain-Markdown exit in one command:** Encrypted local fragments never trap your notes. `nektar materialize ~/Notes -format md` (or `-format obsidian`, plus `-unseal` when you explicitly want **Locked Vault** blocks written out in plaintext) reconstructs clean folders with `[[wikilinks]]` and `#tags` requiring zero Nektar plugins.
-- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.proof.html` **Proof Cards**, `.receipt.json` bundles, and `.zip` **Rules** snapshots continue to verify 100% offline forever via the standalone MIT-licensed pure-Go `nektar verify` engine.
+- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.receipt.json` bundles and `.zip` **Rules** / proof snapshots continue to verify 100% offline forever inside the local Nektar app or the standalone MIT-licensed pure-Go `nektar verify` engine.
 
 ### Spec Card Map
 
@@ -174,7 +174,7 @@ Two orthogonal axes govern everything in Nektar: **Space** (*where* — project 
 | **Memory** | The one encrypted local memory all your agents share (`nektar-memory`, `:18422`). |
 | **Fragment (`space#seq`)** | The single immutable, hash-addressed unit of truth (identified by `space#seq` and content digest `HDP`, linked via append-only `Refines`/`Supersedes`/`Contradicts`/`DerivedFrom` DAG edges). Files are strictly optional read-only projections. |
 | **HDP** | The cryptographic fragment digest committing payload + signed provenance (recomputed offline to detect any tampering). |
-| **Read-Only Projection** | A one-way `materialize` export (`.md`, Obsidian folder with `readOnlyChmod`, `.proof.html`, `.zip`) written to a separate directory — never authoritative over fragments. |
+| **Read-Only Projection** | A one-way `materialize` export (`.md`, Obsidian folder with `readOnlyChmod`, `.zip`) written to a separate directory — never authoritative over fragments. | |
 | **Rules** | The signed set of facts and deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
 | **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Memory notes and its Rules *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
 | **Domain** | A topic inside a Space (e.g. `"billing"`). |
@@ -184,7 +184,7 @@ Two orthogonal axes govern everything in Nektar: **Space** (*where* — project 
 | **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder (`bsecret://`); the real value stays encrypted on your machine. **Locked Vault** holds passages *you* mark with `> [!LOCK]`; **Secret Doors** catch keys you forgot to mark (never call a Secret Door a "vault"). |
 | **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs 20 seconds after edits so history can't be quietly rewritten (`--offline` / `NEKTAR_OFFLINE=1` turns it off). |
 | **Device sync** | Opt-in, end-to-end encrypted sync of your Rules, facts, and note summaries between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
-| **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
+| **Proof Bundle** | A signed offline `.zip` or `.receipt.json` file anyone can verify in the local Nektar app or `nektar verify` to check what an agent did. |
 | **Memory-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |
 | **Live Oracle** | Specialist memory that stays on its owner's machine and answers paid questions (Pillar 4). |
 | **Community Pool** | A quarantine where shared notes need `>= 3` independent paying wallets plus safety checks before promotion (Pillar 4). |

@@ -7,7 +7,7 @@ Plain-English answers for installing, trusting, and troubleshooting Nektar.
 ## 1. Three Ways to Use Nektar
 
 - **Solo developer or Hermes operator (default):** Run `nektar setup`. All your agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini) share one encrypted **Working Memory**, **Locked Vault** (`> [!LOCK]`) secrets stay hidden from chat/browser bots, and no wallet or cold key is needed.
-- **Team:** Share verified fixes as self-verifying `.proof.html` Proof Cards or GitHub PR Verified Work Cards (`nektar pr`). Team access uses `borg` groups with monotonic epoch locks so removed teammates cannot be replayed back in by a stale relay.
+- **Team:** Share verified fixes as signed offline `.zip` proof bundles, `.receipt.json` files, or GitHub PR Verified Work Cards (`nektar pr`). Team access uses `borg` groups with monotonic epoch locks so removed teammates cannot be replayed back in by a stale relay.
 - **Operator (`--mainnet` / Hub):** Run `nektar doctor --mainnet --strict` before treating a node as production infrastructure. Pin an off-box cold public key (`NEKTAR_OPERATOR_PUBKEY`) and configure encrypted backups (`NEKTAR_BACKUP_DIR`).
 
 ---
@@ -29,7 +29,7 @@ These behaviors look quiet or cautious on purpose. They do not mean Nektar is br
 - **Drifted or stale notes hidden from auto-recall:** When a repo file changes or is deleted, Nektar keeps outdated notes out of quiet prompt prefetch and labels drifted notes explicitly.
 - **Rule blocking a command:** When a rule blocks a dangerous command (like `git push -f` or `rm -rf`), Nektar exits with code `2` and `REFUSED-POLICY`. That is Rules working as intended.
 - **Personal laptop custody:** On a personal machine without `NEKTAR_OPERATOR_PUBKEY`, `nektar doctor` shows `[PASS]` with a note. Run `nektar doctor --mainnet` or `--strict` to require a cold operator key.
-- **Local proof verification:** Proof sharing uses standalone offline `.proof.html` files (self-checking in any browser) and local `GET /v1/verify/{tok}`. There is no hosted verification website you have to upload data to.
+- **Local proof verification:** Proof verification runs inside the local Nektar app, `nektar verify`, and local `GET /v1/verify/{tok}` on signed `.zip`, `.receipt.json`, and `nektarr1.*` artifacts. There is no hosted verification website you have to upload data to.
 
 ---
 

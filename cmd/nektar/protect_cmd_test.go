@@ -1,21 +1,11 @@
 package main
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/memengine"
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestProtectZeroDatalogPacksPlainEnglishRulesAndNonDestructiveHooks(t *testing.T) {
@@ -154,8 +144,8 @@ func TestProtectZeroDatalogPacksPlainEnglishRulesAndNonDestructiveHooks(t *testi
 	}
 }
 
-func TestDemoAndOfflineProofCardHTMLVerification(t *testing.T) {
-	// 1. Live Shield demo returns DENIED on force-push and PROVEN on go test with signed receipts.
+func TestDemoShieldVerdicts(t *testing.T) {
+	// Live Shield demo returns DENIED on force-push and PROVEN on go test with signed receipts.
 	demoRaw := captureOutput(t, func() {
 		if err := cmdDemo([]string{"-json"}); err != nil {
 			t.Fatalf("cmdDemo -json failed: %v", err)
@@ -170,73 +160,6 @@ func TestDemoAndOfflineProofCardHTMLVerification(t *testing.T) {
 	}
 	if tok, _ := demoRes["blockedReceipt"].(string); !strings.HasPrefix(tok, "nektarr1.") {
 		t.Fatalf("expected signed nektarr1.* receipt on DENIED verdict, got %q", tok)
-	}
-
-	// 2. Build a real signed Space .zip via nektar-core/memengine, wrap it in a `.proof.html` card,
-	// verify `nektar verify card.proof.html` passes offline, and verify 1-char tamper fails closed!
-	ctx := context.Background()
-	tmp := t.TempDir()
-	db, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: filepath.Join(tmp, "chain")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = port.Close() }()
-	eng, err := memengine.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memengine.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bodyMD := "# Fix SQLite busy timeout\n\nVerified with `go test ./...`."
-	if _, err := eng.Remember(ctx, memengine.RememberInput{
-		Shard:  "demo-proof",
-		Path:   "memory/work/fix.md",
-		Text:   bodyMD,
-		Public: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_, _, zipBytes, err := eng.ExportCapsuleAuthorized(ctx, "demo-proof", "main", "", memengine.ShareableCapsulePrincipal(), true)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mdSum := sha256.Sum256([]byte(bodyMD))
-	zipSum := sha256.Sum256(zipBytes)
-	cardHTML := fmt.Sprintf(`<!doctype html><html><body>
-<pre id="work-md">%s</pre>
-<script id="nektar-archive" type="application/nektar-archive+base64">%s</script>
-<script id="nektar-meta" type="application/json">{"mdSha256":%q,"archiveSha256":%q}</script>
-</body></html>`,
-		bodyMD,
-		base64.StdEncoding.EncodeToString(zipBytes),
-		hex.EncodeToString(mdSum[:]),
-		hex.EncodeToString(zipSum[:]),
-	)
-
-	cardPath := filepath.Join(tmp, "fix.proof.html")
-	if err := os.WriteFile(cardPath, []byte(cardHTML), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_ = captureOutput(t, func() {
-		if err := cmdVerify([]string{cardPath, "--offline-structural"}); err != nil {
-			t.Fatalf("expected valid .proof.html to verify cleanly via `nektar verify`, got: %v", err)
-		}
-	})
-
-	// Tamper 1 character in visible HTML `<pre id="work-md">` -> must fail closed!
-	tamperedPath := filepath.Join(tmp, "tampered.proof.html")
-	tamperedHTML := strings.Replace(cardHTML, "SQLite busy timeout", "SQLite Xusy timeout", 1)
-	if err := os.WriteFile(tamperedPath, []byte(tamperedHTML), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	err = cmdVerify([]string{tamperedPath, "--offline-structural"})
-	if err == nil || !strings.Contains(err.Error(), "TAMPER DETECTED") {
-		t.Fatalf("expected 1-char HTML tamper to fail closed with TAMPER DETECTED, got: %v", err)
 	}
 }
 

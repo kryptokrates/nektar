@@ -194,13 +194,13 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 	if err != nil || res.Verdict != protocol.VerdictProven || !strings.HasPrefix(res.ReceiptToken, "nektarr1.") {
 		t.Fatalf("expected PROVEN + nektarr1.* receipt, got res=%+v err=%v", res, err)
 	}
-	// Verify receipt offline using verifycore + Rules zip export (zero split-brain!).
-	zipBytes, _, err := h.mem.ExportLawBookZip(h.ctx, "proj-gw", h.kr)
+	// Verify receipt offline using verifycore + JSON Rules export (zero split-brain!).
+	lbBytes, _, err := h.mem.ExportLawBookJSON(h.ctx, "proj-gw", h.kr)
 	if err != nil {
-		t.Fatalf("ExportLawBookZip: %v", err)
+		t.Fatalf("ExportLawBookJSON: %v", err)
 	}
-	if rep, err := verifycore.VerifyLawBookZip(zipBytes, h.kr.IssuerPubHex); err != nil || !rep.OK {
-		t.Fatalf("VerifyLawBookZip failed: rep=%+v err=%v", rep, err)
+	if rep, err := verifycore.VerifyLawBookJSON(lbBytes, h.kr.IssuerPubHex); err != nil || !rep.OK {
+		t.Fatalf("VerifyLawBookJSON failed: rep=%+v err=%v", rep, err)
 	}
 
 	// Bypass command with `-exec` stays UNPROVABLE even though it starts with "go test ".

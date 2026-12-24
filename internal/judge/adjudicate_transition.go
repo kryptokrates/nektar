@@ -17,30 +17,88 @@ import (
 	"github.com/kryptokrates/nektar-core/protocol"
 )
 
-func computeAdjudicationOutputDigest(
-	verdict protocol.AdjudicationVerdict,
-	queryAtom, derivDigest string,
-	compiled *render.CompiledOutput,
-) string {
+func computeAdjudicationOutputDigest(verdict protocol.AdjudicationVerdict, queryAtom, derivDigest string, compiled *render.CompiledOutput) string {
 	compiledDigest := ""
 	if compiled != nil {
 		compiledDigest = compiled.OutputDigest
 	}
-	return core.ToHex(core.DSHA256(core.Concat(
-		[]byte("nektar:adj-out:v2"),
-		core.Field([]byte(verdict)),
-		core.Field([]byte(queryAtom)),
-		core.Field([]byte(derivDigest)),
-		core.Field([]byte(compiledDigest)),
-	)))
+	return core.ToHex(core.DSHA256(core.Concat([]byte("nektar:adj-out:v2"), core.Field([]byte(verdict)), core.Field([]byte(queryAtom)), core.Field([]byte(derivDigest)), core.Field([]byte(compiledDigest)))))
+}
+
+// compileSignedAdjudicationOutput builds and signs the §18 CompiledOutput + OutputDAG on every
+// unredacted PROVEN or formal DENIED adjudication carrying a DerivationStep (fails closed on signing errors).
+func (s *Service) compileSignedAdjudicationOutput(ctx context.Context, f adjFinalizeInput, tsMS int64) ([]protocol.CanonicalAssertion, *render.CompiledOutput, bool, error) {
+	provenAssertions := collectUnlockedProvenAssertionsWithSnapshot(f.snap, f.factRecs, f.kr, f.manifests, f.finalStep, f.in.MaxDisclosedTier)
+	redactDeriv := f.in.MaxDisclosedTier != nil && f.derivedTier > *f.in.MaxDisclosedTier && f.finalStep != nil
+	if redactDeriv || f.finalStep == nil || (f.verdict != protocol.VerdictProven && f.verdict != protocol.VerdictDenied) {
+		return provenAssertions, nil, redactDeriv, nil
+	}
+	plan := f.in.PresentationPlan
+	if f.verdict == protocol.VerdictDenied {
+		plan = nil // Never apply untrusted presentation plans to a formal prohibition.
+		provenAssertions = nil
+		if lifted, okLift := render.GroundAtomToAssertionWithModality(f.finalStep.DerivedAtom, f.shard, "prohibition"); okLift {
+			provenAssertions = []protocol.CanonicalAssertion{lifted}
+		}
+	} else if len(provenAssertions) == 0 {
+		if lifted, okLift := render.GroundAtomToAssertion(f.finalStep.DerivedAtom, f.shard); okLift {
+			provenAssertions = []protocol.CanonicalAssertion{lifted}
+		}
+	}
+	if len(provenAssertions) == 0 {
+		return provenAssertions, nil, redactDeriv, nil
+	}
+	out := render.CompilePresentation(provenAssertions, plan, nil, f.clk.timeMS)
+	outDAG, err := render.BuildOutputDAG(f.finalStep, f.derivDigest)
+	if err != nil {
+		return nil, nil, redactDeriv, fmt.Errorf("judge: build §18 OutputDAG: %w", err)
+	}
+	if outDAG != nil {
+		outDAG.TimestampMS = tsMS
+		out.OutputDAG = outDAG
+		out.OutputDigest = render.ComputeCompiledOutputDigest(out)
+		signFn := func(digest32 []byte) ([]byte, error) { return s.port.SignDigest(ctx, digest32) }
+		if err := render.SignOutputDAG(out.OutputDAG, out.OutputDigest, tsMS, f.issuerPubHex, signFn); err != nil {
+			return nil, nil, redactDeriv, fmt.Errorf("judge: sign §18 OutputDAG: %w", err)
+		}
+	}
+	return provenAssertions, &out, redactDeriv, nil
+}
+
+// SignOutputDAG signs a §18 OutputDAG using the node's active signing key.
+func (s *Service) SignOutputDAG(ctx context.Context, dag *render.OutputDAG, outputDigest string, tsMS int64) error {
+	if s == nil || s.port == nil {
+		return errors.New("judge: signing port unavailable for OutputDAG")
+	}
+	pub, err := s.port.SigningPubKey(ctx)
+	if err != nil {
+		return fmt.Errorf("judge: load signing key for OutputDAG: %w", err)
+	}
+	if pub == nil {
+		return errors.New("judge: nil signing public key for OutputDAG")
+	}
+	return render.SignOutputDAG(dag, outputDigest, tsMS, hex.EncodeToString(pub.Compressed()), func(d []byte) ([]byte, error) { return s.port.SignDigest(ctx, d) })
+}
+
+func (s *Service) prepareAdjudicationS16Commitments(f adjFinalizeInput) ([]protocol.CausalLink, string, error) {
+	return reasoning.BuildAdjudicationCausalCommitments(
+		f.verdict, f.normQuery, f.in.CausalParentDecisions, f.in.Delegations, f.finalStep,
+		func(ref reasoning.FragmentRef) []core.RefinementEdge {
+			if f.snap != nil && ref.Shard == f.snap.Shard && f.snap.RefinesBySeq != nil {
+				return f.snap.RefinesBySeq[ref.Seq]
+			}
+			return s.loadFragmentRefines(ref.Shard, ref.Seq)
+		},
+	)
 }
 
 func (s *Service) appendAdjudicationTransition(
 	ctx context.Context,
 	shard string,
 	tr protocol.AdjudicationTransition,
+	baseCausalLinks []protocol.CausalLink,
 	issuerPubHex string,
-) (protocol.AdjudicationTransition, error) {
+) (protocol.AdjudicationTransition, []protocol.CausalLink, error) {
 	unlock := s.lockShard(shard)
 	defer unlock()
 
@@ -49,15 +107,37 @@ func (s *Service) appendAdjudicationTransition(
 	s.ensureIssuerHeadLoadedLocked()
 
 	var finalized protocol.AdjudicationTransition
+	var finalLinks []protocol.CausalLink
 	var pendingHead IssuerTransparencyHead
 	_, err := s.db.AppendAdjudicationTransitionWithKV(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
 		cand := tr
 		cand.Seq = nextSeq
+		links := make([]protocol.CausalLink, 0, len(baseCausalLinks)+1)
 		if nextSeq == 1 || strings.TrimSpace(prevPostStateRoot) == "" {
 			cand.PreStateRoot = strings.Repeat("0", 64)
 		} else {
-			cand.PreStateRoot = prevPostStateRoot
+			prevRoot := strings.ToLower(strings.TrimSpace(prevPostStateRoot))
+			cand.PreStateRoot = prevRoot
+			dup := false
+			for _, cl := range baseCausalLinks {
+				if cl.Role == protocol.CausalRolePriorDecision && strings.EqualFold(cl.DecisionHash, prevRoot) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				links = append(links, protocol.CausalLink{
+					DecisionHash: prevRoot,
+					Role:         protocol.CausalRolePriorDecision,
+				})
+			}
 		}
+		links = append(links, baseCausalLinks...)
+		cDig, cErr := protocol.ComputeCausalLinksDigest(links)
+		if cErr != nil {
+			return store.AdjudicationTransitionRow{}, cErr
+		}
+		cand.CausalLinksDigest = cDig
 		nh, tErr := s.computeNextIssuerTransparencyLocked(&cand)
 		if tErr != nil {
 			return store.AdjudicationTransitionRow{}, tErr
@@ -74,6 +154,7 @@ func (s *Service) appendAdjudicationTransition(
 			return store.AdjudicationTransitionRow{}, mErr
 		}
 		finalized = fin
+		finalLinks = links
 		return store.AdjudicationTransitionRow{
 			Shard:             shard,
 			Seq:               fin.Seq,
@@ -88,7 +169,7 @@ func (s *Service) appendAdjudicationTransition(
 		return kvIssuerTransparencyHead, string(raw)
 	})
 	if err != nil {
-		return protocol.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
+		return protocol.AdjudicationTransition{}, nil, fmt.Errorf("memory: persist adjudication transition: %w", err)
 	}
 	s.issuerHead = pendingHead
 	s.adjChainMu.Lock()
@@ -98,7 +179,7 @@ func (s *Service) appendAdjudicationTransition(
 		delete(s.adjChainCache, shard)
 	}
 	s.adjChainMu.Unlock()
-	return finalized, nil
+	return finalized, finalLinks, nil
 }
 
 type adjReceiptSpec struct {
@@ -178,11 +259,11 @@ func (s *Service) signDetachedAdjudicationReceipt(ctx context.Context, rcp *reas
 		return "", err
 	}
 	signPub, err := s.port.SigningPubKey(ctx)
-	if err != nil || signPub == nil {
-		if err == nil {
-			err = errors.New("nil signing public key")
-		}
+	if err != nil {
 		return "", fmt.Errorf("memory: load receipt signing key: %w", err)
+	}
+	if signPub == nil {
+		return "", errors.New("memory: load receipt signing key: nil key")
 	}
 	rcp.IssuerPub = hex.EncodeToString(signPub.Compressed())
 	signDigest, err := reasoning.ReceiptSignDigest(*rcp)
@@ -190,11 +271,11 @@ func (s *Service) signDetachedAdjudicationReceipt(ctx context.Context, rcp *reas
 		return "", fmt.Errorf("memory: compute detached receipt sign digest: %w", err)
 	}
 	issuerSig, err := s.port.SignDigest(ctx, signDigest)
-	if err != nil || len(issuerSig) == 0 {
-		if err == nil {
-			err = errors.New("empty signature")
-		}
+	if err != nil {
 		return "", fmt.Errorf("memory: sign detached receipt: %w", err)
+	}
+	if len(issuerSig) == 0 {
+		return "", errors.New("memory: sign detached receipt: empty signature")
 	}
 	rcp.IssuerSig = hex.EncodeToString(issuerSig)
 	rcpHash, err := reasoning.ReceiptHash(*rcp)
@@ -240,14 +321,8 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 	}
 	if spec.zeroRetention {
 		tok, err := s.signDetachedAdjudicationReceipt(ctx, &rcpt)
-		if err != nil {
-			return reasoning.Receipt{}, "", err
-		}
-		return rcpt, tok, nil
+		return rcpt, tok, err
 	}
 	_, tok, _, err := s.signAndCommitReceipt(ctx, &rcpt, cites, false, nil)
-	if err != nil {
-		return reasoning.Receipt{}, "", err
-	}
-	return rcpt, tok, nil
+	return rcpt, tok, err
 }

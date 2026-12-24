@@ -218,18 +218,18 @@ func (s *Service) PublishDefaultPackToHub(
 	if krErr != nil {
 		return nil, fmt.Errorf("memory: issue scoped pack KeyRing: %w", krErr)
 	}
-	zipBytes, man, err := s.ExportLawBookZip(ctx, packShard, packKR)
+	packBytes, man, err := s.ExportLawBookJSON(ctx, packShard, packKR)
 	if err != nil {
-		return nil, fmt.Errorf("memory: export pack zip: %w", err)
+		return nil, fmt.Errorf("memory: export pack json: %w", err)
 	}
-	vRes, vErr := verifycore.VerifyLawBookZip(zipBytes, "")
+	vRes, vErr := verifycore.VerifyLawBookJSON(packBytes, "")
 	if vErr != nil || vRes == nil || !vRes.OK {
-		return nil, fmt.Errorf("memory: exported pack zip failed offline verification: err=%w res=%+v", vErr, vRes)
+		return nil, fmt.Errorf("memory: exported pack json failed offline verification: err=%w res=%+v", vErr, vRes)
 	}
 
 	bstoreHash := ""
 	if s.objects != nil {
-		if h, sErr := s.StoreArtifactInBstore(zipBytes); sErr == nil {
+		if h, sErr := s.StoreArtifactInBstore(packBytes); sErr == nil {
 			bstoreHash = h
 		}
 	}
@@ -237,7 +237,7 @@ func (s *Service) PublishDefaultPackToHub(
 	if pubHex == "" && s.port != nil {
 		pubHex = strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
 	}
-	zSum := sha256.Sum256(zipBytes)
+	pSum := sha256.Sum256(packBytes)
 	plainLines := make([]string, 0, len(applied.ExplainedRules))
 	for _, ex := range applied.ExplainedRules {
 		plainLines = append(plainLines, ex.PlainSentence)
@@ -254,7 +254,7 @@ func (s *Service) PublishDefaultPackToHub(
 		RulesRoot:       man.RulesRoot,
 		PolicyRoot:      man.PolicyRoot,
 		BstoreHash:      bstoreHash,
-		ZipSHA256:       hex.EncodeToString(zSum[:]),
+		ZipSHA256:       hex.EncodeToString(pSum[:]),
 		PriceSats:       0,
 		DefaultParams:   applied.ResolvedParams,
 		ExplainedRules:  plainLines,
@@ -262,7 +262,7 @@ func (s *Service) PublishDefaultPackToHub(
 	}
 	payload, err := json.Marshal(map[string]any{
 		"pack":      meta,
-		"zipBase64": base64.StdEncoding.EncodeToString(zipBytes),
+		"zipBase64": base64.StdEncoding.EncodeToString(packBytes),
 	})
 	if err != nil {
 		return nil, err
@@ -287,7 +287,7 @@ func (s *Service) PublishDefaultPackToHub(
 	return &PublishPackHubResult{
 		Pack:      meta,
 		HubURL:    hubURL,
-		ZipBytes:  len(zipBytes),
+		ZipBytes:  len(packBytes),
 		Verified:  true,
 		SelfTests: len(applied.SelfTests),
 	}, nil
@@ -354,8 +354,8 @@ func (s *Service) FetchHubPackCatalog(ctx context.Context, hubURLs []string) []C
 	return out
 }
 
-// InstallPackFromHub downloads a signed rule pack .zip from hubURL, checks its SHA-256
-// and full offline cryptographic proofs (fail-closed via ImportLawBookZip), and imports it into targetShard.
+// InstallPackFromHub downloads a signed rule pack JSON from hubURL, checks its SHA-256
+// and full offline cryptographic proofs (fail-closed via ImportLawBookJSON), and imports it into targetShard.
 func (s *Service) InstallPackFromHub(ctx context.Context, hubURL, packID, targetShard string) (*LawBookImportResult, error) {
 	u := strings.TrimRight(strings.TrimSpace(hubURL), "/")
 	id := strings.ToLower(strings.TrimSpace(packID))
@@ -403,7 +403,7 @@ func (s *Service) InstallPackFromHub(ctx context.Context, hubURL, packID, target
 	if sh == "" {
 		sh = "pack/" + id
 	}
-	return s.ImportLawBookZip(ctx, sh, zipBytes, body.Pack.PublisherPubHex)
+	return s.ImportLawBookJSON(ctx, sh, zipBytes, body.Pack.PublisherPubHex)
 }
 
 func (s *Service) hubPackHTTPClient(timeout time.Duration) *http.Client {

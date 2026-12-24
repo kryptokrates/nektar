@@ -82,12 +82,27 @@ func (s *Service) Base() *memengine.Service {
 	return s.Service
 }
 
+func validateInitialPolicyDAG(dag *policy.PolicyDAG, err error) (*policy.PolicyDAG, error) {
+	if err != nil {
+		return nil, err
+	}
+	if isoErr := policy.ProvePolicyDAGLevelIsolation(dag); isoErr != nil {
+		return nil, isoErr
+	}
+	if conflicts, cErr := policy.DetectPolicyConflicts(dag); cErr != nil {
+		return nil, cErr
+	} else if len(conflicts) > 0 {
+		return nil, fmt.Errorf("memory: PolicyDAG conflict detected (§14): %s", strings.Join(conflicts, "; "))
+	}
+	return dag, nil
+}
+
 func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (*policy.PolicyDAG, error) {
 	if len(cfgRules) > 0 {
-		return policy.CompilePolicyDAG(cfgRules)
+		return validateInitialPolicyDAG(policy.CompilePolicyDAG(cfgRules))
 	}
 	if strings.TrimSpace(cfgPolicy) != "" {
-		return policy.CompilePolicyDAGText(cfgPolicy)
+		return validateInitialPolicyDAG(policy.CompilePolicyDAGText(cfgPolicy))
 	}
 	// Primary and sole source of truth: replay latest valid PolicyDAG fragment from __policies__.
 	if polFrags, err := db.ListFragments(PoliciesShard); err == nil {
@@ -96,15 +111,21 @@ func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) 
 				continue
 			}
 			var rec struct {
-				Kind  string   `json:"kind"`
-				Rules []string `json:"rules"`
+				Kind            string                           `json:"kind"`
+				Rules           []string                         `json:"rules"`
+				RuleRefs        map[string]reasoning.FragmentRef `json:"ruleRefs,omitempty"`
+				InheritanceEdge *policy.PolicyEdgeCommitment     `json:"inheritanceEdge,omitempty"`
 			}
 			if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "mangle-policy-dag" {
-				return policy.CompilePolicyDAG(rec.Rules)
+				dag, err := validateInitialPolicyDAG(policy.CompilePolicyDAG(rec.Rules))
+				if err != nil {
+					return nil, err
+				}
+				return dag.WithRuleFragmentRefs(rec.RuleRefs).WithInheritanceEdge(rec.InheritanceEdge), nil
 			}
 		}
 	}
-	return policy.CompilePolicyDAG(nil)
+	return validateInitialPolicyDAG(policy.CompilePolicyDAG(nil))
 }
 
 // New constructs Rules Service backed by nektar-core/memengine.
@@ -403,6 +424,11 @@ func (s *Service) hydratePolicyShard(ctx context.Context, pc *policy.PolicyCommi
 			}
 		}
 	}
+	ruleRefs, err := s.commitPolicyRuleFragments(ctx, s.policyDAG.Rules())
+	if err != nil {
+		return err
+	}
+	s.policyDAG = s.policyDAG.WithRuleFragmentRefs(ruleRefs)
 	stored, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, "mangle-policy-dag", map[string]any{
 		"kind":      "mangle-policy-dag",
 		"name":      pc.Name,
@@ -410,6 +436,7 @@ func (s *Service) hydratePolicyShard(ctx context.Context, pc *policy.PolicyCommi
 		"rootHex":   wantRoot,
 		"canonical": pc.Text,
 		"rules":     s.policyDAG.Rules(),
+		"ruleRefs":  ruleRefs,
 	}, false)
 	if err != nil {
 		return fmt.Errorf("commit initial PolicyDAG to %s: %w", PoliciesShard, err)

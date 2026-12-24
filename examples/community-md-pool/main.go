@@ -168,20 +168,20 @@ func run(ctx context.Context) error {
 		fmt.Printf("  %-80s -> %-10s (offline verify=OK)\n", tc.Label, res.Verdict)
 	}
 
-	// 3. Export signed Rules .zip snapshot and verify it 100% offline.
-	zipBytes, _, err := svc.ExportLawBookZip(ctx, poolShard, nil)
+	// 3. Export signed Rules JSON snapshot and verify it 100% offline.
+	lbBytes, _, err := svc.ExportLawBookJSON(ctx, poolShard, nil)
 	if err != nil {
-		return fmt.Errorf("export lawbook zip: %w", err)
+		return fmt.Errorf("export lawbook json: %w", err)
 	}
-	zvr, err := verifycore.VerifyLawBookZip(zipBytes, "")
-	if err != nil || zvr == nil || !zvr.OK {
+	lvr, err := verifycore.VerifyLawBookJSON(lbBytes, "")
+	if err != nil || lvr == nil || !lvr.OK {
 		reason := ""
-		if zvr != nil {
-			reason = zvr.Reason
+		if lvr != nil {
+			reason = lvr.Reason
 		}
-		return fmt.Errorf("offline Rules .zip verify failed (err=%w reason=%s)", err, reason)
+		return fmt.Errorf("offline Rules JSON verify failed (err=%w reason=%s)", err, reason)
 	}
-	fmt.Printf("\nSigned Rules .zip exported (%d bytes) & verified 100%% offline (OK=%v)\n", len(zipBytes), zvr.OK)
+	fmt.Printf("\nSigned Rules JSON exported (%d bytes) & verified 100%% offline (OK=%v)\n", len(lbBytes), lvr.OK)
 	return nil
 }
 

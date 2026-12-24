@@ -1,19 +1,14 @@
 package main
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -23,8 +18,6 @@ import (
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/sysutil"
 )
-
-var reProofCardArchiveScript = regexp.MustCompile(`(?is)<script[^>]+id=["']nektar-archive["'][^>]*>(.*?)</script>`)
 
 type artifactRetractionReport struct {
 	OK             bool                `json:"ok"`
@@ -109,66 +102,6 @@ func extractOutpointsFromAuditBundle(raw []byte) ([]chain.OutpointRef, error) {
 	return out, nil
 }
 
-func extractOutpointsFromZipBytes(zipBytes []byte) ([]chain.OutpointRef, error) {
-	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
-	if err != nil {
-		return nil, fmt.Errorf("open zip: %w", err)
-	}
-	seen := make(map[string]bool)
-	var out []chain.OutpointRef
-	for _, f := range zr.File {
-		low := strings.ToLower(f.Name)
-		if !strings.HasSuffix(low, ".json") || f.UncompressedSize64 > 4<<20 {
-			continue
-		}
-		if low != ".nektar/proof.json" && low != ".nektar/manifest.json" && !strings.HasPrefix(low, "anchors/") {
-			continue
-		}
-		rc, oErr := f.Open()
-		if oErr != nil {
-			continue
-		}
-		data, _ := io.ReadAll(io.LimitReader(rc, 4<<20))
-		_ = rc.Close()
-		var generic any
-		if json.Unmarshal(data, &generic) != nil {
-			continue
-		}
-		collectTxIDsFromJSON(generic, func(txid string, vout uint32) {
-			out = appendUniqueOutpoint(out, seen, txid, vout)
-		})
-	}
-	return out, nil
-}
-
-func collectTxIDsFromJSON(v any, emit func(txid string, vout uint32)) {
-	switch x := v.(type) {
-	case map[string]any:
-		var vout uint32
-		if vf, ok := x["vout"].(float64); ok && vf >= 0 {
-			vout = uint32(vf)
-		}
-		for k, val := range x {
-			lk := strings.ToLower(k)
-			if s, ok := val.(string); ok && (lk == "txid" || lk == "anchortxid" || lk == "witnessoutpoint" || lk == "outpoint") {
-				if ref, err := chain.ParseOutpointRef(s); err == nil {
-					if strings.Contains(s, ":") {
-						emit(ref.TxID, ref.Vout)
-					} else {
-						emit(ref.TxID, vout)
-					}
-				}
-				continue
-			}
-			collectTxIDsFromJSON(val, emit)
-		}
-	case []any:
-		for _, item := range x {
-			collectTxIDsFromJSON(item, emit)
-		}
-	}
-}
-
 func extractArtifactOutpoints(target string) ([]chain.OutpointRef, string, error) {
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
@@ -184,26 +117,11 @@ func extractArtifactOutpoints(target string) ([]chain.OutpointRef, string, error
 	}
 	low := strings.ToLower(cleanPath)
 	switch {
-	case strings.HasSuffix(low, ".html"):
-		m := reProofCardArchiveScript.FindSubmatch(raw)
-		if len(m) < 2 {
-			return nil, "proof.html", errors.New("no embedded nektar-archive script block found in HTML")
-		}
-		b64 := strings.Join(strings.Fields(string(m[1])), "")
-		zipBytes, dErr := base64.StdEncoding.DecodeString(b64)
-		if dErr != nil {
-			return nil, "proof.html", fmt.Errorf("decode embedded archive base64: %w", dErr)
-		}
-		refs, zErr := extractOutpointsFromZipBytes(zipBytes)
-		return refs, "proof.html", zErr
-	case strings.HasSuffix(low, ".zip"):
-		refs, zErr := extractOutpointsFromZipBytes(raw)
-		return refs, "zip", zErr
 	case strings.HasSuffix(low, ".json"):
 		refs, jErr := extractOutpointsFromAuditBundle(raw)
 		return refs, "receipt.json", jErr
 	default:
-		return nil, "", fmt.Errorf("unsupported target %q (expected .proof.html, .zip, .receipt.json, or txid:vout)", target)
+		return nil, "", fmt.Errorf("unsupported target %q (expected .receipt.json or txid:vout)", target)
 	}
 }
 
@@ -277,7 +195,7 @@ func enforceNotRetractedCLI(target, netFlag string, asJSON bool) error {
 func cmdRetract(args []string) error {
 	fs := flag.NewFlagSet("retract", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar retract <proof.html | archive.zip | receipt.json | txid:vout> [flags]\n\nInspect or retract a single anchored artifact by checking/spending its witness UTXO without revoking your identity key.\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar retract <receipt.json | txid:vout> [flags]\n\nInspect or retract a single anchored artifact by checking/spending its witness UTXO without revoking your identity key.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	reasonFlag := fs.String("reason", "", "Optional human note explaining why this artifact is being retracted")
@@ -290,7 +208,7 @@ func cmdRetract(args []string) error {
 	}
 	if len(pos) == 0 {
 		fs.Usage()
-		return errors.New("retract requires a target (.proof.html, .zip, .receipt.json, or txid:vout)")
+		return errors.New("retract requires a target (.receipt.json or txid:vout)")
 	}
 	target := strings.TrimSpace(pos[0])
 	netName := getNet()

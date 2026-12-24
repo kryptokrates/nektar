@@ -2,11 +2,11 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 	"github.com/kryptokrates/nektar-core/lattice"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
@@ -212,17 +212,109 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (a *App) handleRenderCompile(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ProvenAssertions []protocol.CanonicalAssertion `json:"provenAssertions"`
-		Plan             *render.PresentationPlan      `json:"plan,omitempty"`
-		ConsensusTimeMS  int64                         `json:"consensusTimeMs,omitempty"`
+type renderCompileRequest struct {
+	Bundle            *verifycore.AuditBundle  `json:"bundle"`
+	Plan              *render.PresentationPlan `json:"plan,omitempty"`
+	ConsensusTimeMS   int64                    `json:"consensusTimeMs,omitempty"`
+	OfflineStructural bool                     `json:"offlineStructural,omitempty"`
+	AllowUnanchored   bool                     `json:"allowUnanchored,omitempty"`
+}
+
+func (a *App) verifyRenderBundleRequest(ctx context.Context, req renderCompileRequest) (int, string, string) {
+	if req.Bundle == nil {
+		return http.StatusBadRequest, "ERR_RENDER_BUNDLE_REQUIRED",
+			"render requires a verified AuditBundle (§18); raw unverified provenAssertions are rejected"
 	}
+	netName := ""
+	memoryMode := false
+	var tracker chaintracker.ChainTracker
+	if a.mem != nil && a.mem.Chain() != nil {
+		netName = a.mem.Chain().Network()
+		memoryMode = netName == "memory"
+		tracker = a.mem.Chain().Tracker()
+	}
+	ver, err := verifycore.VerifyAuditBundle(ctx, req.Bundle, verifycore.AuditVerifyOptions{
+		Tracker:           tracker,
+		OfflineStructural: memoryMode || req.OfflineStructural,
+		AllowUnanchored:   memoryMode || req.AllowUnanchored,
+		ExpectedNetwork:   netName,
+	})
+	if err != nil || ver == nil || !ver.OK {
+		reason := "AuditBundle verification failed"
+		if err != nil {
+			reason = err.Error()
+		} else if ver != nil && ver.Reason != "" {
+			reason = ver.Reason
+		}
+		return http.StatusForbidden, "ERR_RENDER_PROOF_INVALID", "render rejected unverified AuditBundle (§18): " + reason
+	}
+	if req.Bundle.PartiallyRedacted || ver.AttestationOnly || len(req.Bundle.Receipt.Derivations) == 0 {
+		return http.StatusForbidden, "ERR_RENDER_DERIVATION_REQUIRED",
+			"render requires an unredacted AuditBundle with a formal derivation proof (§18)"
+	}
+	return 0, "", ""
+}
+
+func extractVerifiedRenderAssertions(bundle *verifycore.AuditBundle, reqPlan *render.PresentationPlan) ([]protocol.CanonicalAssertion, *render.PresentationPlan) {
+	step := &bundle.Receipt.Derivations[0]
+	proven := append([]protocol.CanonicalAssertion(nil), bundle.ProvenAssertions...)
+	plan := reqPlan
+	isDenied := bundle.Adjudication != nil && bundle.Adjudication.Verdict == protocol.VerdictDenied
+	shardRef := ""
+	if bundle.Adjudication != nil {
+		shardRef = bundle.Adjudication.Shard
+	}
+	if isDenied {
+		plan = nil
+		if lifted, ok := render.GroundAtomToAssertionWithModality(step.DerivedAtom, shardRef, "prohibition"); ok {
+			proven = []protocol.CanonicalAssertion{lifted}
+		}
+	} else if len(proven) == 0 {
+		if lifted, ok := render.GroundAtomToAssertion(step.DerivedAtom, shardRef); ok {
+			proven = []protocol.CanonicalAssertion{lifted}
+		}
+	}
+	return proven, plan
+}
+
+func (a *App) handleRenderCompile(w http.ResponseWriter, r *http.Request) {
+	var req renderCompileRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	out := render.CompilePresentation(req.ProvenAssertions, req.Plan, nil, req.ConsensusTimeMS)
+	if status, code, msg := a.verifyRenderBundleRequest(r.Context(), req); code != "" {
+		writeJSON(w, status, map[string]string{"error": msg, "code": code})
+		return
+	}
+	step := &req.Bundle.Receipt.Derivations[0]
+	proven, plan := extractVerifiedRenderAssertions(req.Bundle, req.Plan)
+	effTimeMS := req.ConsensusTimeMS
+	if effTimeMS <= 0 {
+		effTimeMS = req.Bundle.ConsensusTimeMS
+	}
+	out := render.CompilePresentation(proven, plan, nil, effTimeMS)
+	outDAG, err := render.BuildOutputDAG(step, "")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	tsMS := time.Now().UnixMilli()
+	outDAG.TimestampMS = tsMS
+	out.OutputDAG = outDAG
+	out.OutputDigest = render.ComputeCompiledOutputDigest(out)
+	if err := a.mem.SignOutputDAG(r.Context(), out.OutputDAG, out.OutputDigest, tsMS); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := render.VerifyCompiledOutput(out, proven, nil); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := render.VerifyOutputDAG(out.OutputDAG, step, out.OutputDigest); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -236,36 +328,35 @@ func (a *App) handleLedgerTransitions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"shard": shard, "count": len(trs), "transitions": trs})
 }
 
-func decodeLawBookVerifyBody(r *http.Request) (zipBytes []byte, queryAtom, expectedPub string, err error) {
+func decodeLawBookVerifyBody(r *http.Request) (rawJSON []byte, queryAtom, expectedPub string, err error) {
 	queryAtom = strings.TrimSpace(r.URL.Query().Get("queryAtom"))
 	expectedPub = strings.TrimSpace(r.URL.Query().Get("expectedIssuerPub"))
-	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
-	if !strings.Contains(ct, "application/json") {
-		raw, rErr := io.ReadAll(r.Body)
-		return raw, queryAtom, expectedPub, rErr
+	body, rErr := io.ReadAll(r.Body)
+	if rErr != nil {
+		return nil, "", "", rErr
 	}
-	var req struct {
-		ZipBase64         string `json:"zipBase64"`
-		QueryAtom         string `json:"queryAtom,omitempty"`
-		ExpectedIssuerPub string `json:"expectedIssuerPub,omitempty"`
+	var env struct {
+		LawBook           json.RawMessage `json:"lawbook,omitempty"`
+		QueryAtom         string          `json:"queryAtom,omitempty"`
+		ExpectedIssuerPub string          `json:"expectedIssuerPub,omitempty"`
+		Manifest          json.RawMessage `json:"manifest,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return nil, "", "", err
+	if json.Unmarshal(body, &env) == nil && len(env.LawBook) > 0 {
+		if env.QueryAtom != "" {
+			queryAtom = env.QueryAtom
+		}
+		if env.ExpectedIssuerPub != "" {
+			expectedPub = env.ExpectedIssuerPub
+		}
+		return env.LawBook, queryAtom, expectedPub, nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ZipBase64))
-	if err != nil {
-		return nil, "", "", fmt.Errorf("invalid zipBase64: %w", err)
+	if len(env.Manifest) > 0 {
+		return body, queryAtom, expectedPub, nil
 	}
-	if req.QueryAtom != "" {
-		queryAtom = req.QueryAtom
-	}
-	if req.ExpectedIssuerPub != "" {
-		expectedPub = req.ExpectedIssuerPub
-	}
-	return raw, queryAtom, expectedPub, nil
+	return body, queryAtom, expectedPub, nil
 }
 
-func (a *App) handleVerifyLawBookZip(w http.ResponseWriter, r *http.Request) {
+func (a *App) handleVerifyLawBookJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
@@ -284,14 +375,14 @@ func (a *App) handleVerifyLawBookZip(w http.ResponseWriter, r *http.Request) {
 	}
 	defer releaseVerify()
 
-	zipBytes, queryAtom, expectedPub, err := decodeLawBookVerifyBody(r)
+	rawJSON, queryAtom, expectedPub, err := decodeLawBookVerifyBody(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 
 	if queryAtom != "" {
-		res, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, queryAtom, expectedPub)
+		res, err := verifycore.ReplayQueryAgainstLawBookJSON(rawJSON, queryAtom, expectedPub)
 		if err != nil {
 			writeErr(w, http.StatusUnprocessableEntity, err)
 			return
@@ -299,7 +390,7 @@ func (a *App) handleVerifyLawBookZip(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 		return
 	}
-	res, err := verifycore.VerifyLawBookZip(zipBytes, expectedPub)
+	res, err := verifycore.VerifyLawBookJSON(rawJSON, expectedPub)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
@@ -553,6 +644,24 @@ func (a *App) writeVerifyReceiptJSONWithAsOf(w http.ResponseWriter, ver *judge.R
 	}
 	if tr := a.buildReceiptTrustReport(ver, asOfBlock); tr != nil {
 		payload["trustReport"] = tr
+	}
+	if ver.OK && ver.Receipt != nil && a.freshness != nil && a.mem != nil && a.mem.DB() != nil && !isOfflineFreshnessEnv(a) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		freshMap := make(map[string]verifycore.FreshnessVerdict)
+		for _, ref := range ver.Receipt.FragmentRefs {
+			f, fErr := a.mem.DB().GetFragment(ref.Shard, ref.Seq)
+			if fErr != nil || f.BatchN < 0 || f.Leaf == "" {
+				continue
+			}
+			key := fmt.Sprintf("%s#%d", ref.Shard, ref.Seq)
+			if v, vErr := a.freshness.check(ctx, FreshnessCheckRequest{Shard: ref.Shard, OldBatchN: f.BatchN, OldLeafHex: f.Leaf}); vErr == nil {
+				freshMap[key] = v
+			}
+		}
+		cancel()
+		if len(freshMap) > 0 {
+			payload["freshness"] = freshMap
+		}
 	}
 	writeJSON(w, http.StatusOK, payload)
 }

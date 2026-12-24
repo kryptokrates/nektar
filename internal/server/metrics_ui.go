@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar/internal/promscrape"
 
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/sysutil"
@@ -27,63 +27,11 @@ const (
 	maxHubMetricsBodyBytes  = 512 << 10
 )
 
-type localMetricsSnapshot struct {
-	Network             string             `json:"network"`
-	UptimeSeconds       float64            `json:"uptimeSeconds"`
-	Goroutines          float64            `json:"goroutines"`
-	HeapAllocBytes      float64            `json:"heapAllocBytes"`
-	WalletConfirmedSats float64            `json:"walletConfirmedSats"`
-	WalletPendingSats   float64            `json:"walletPendingSats"`
-	WalletUTXOCount     float64            `json:"walletUtxoCount"`
-	SPVTipHeight        float64            `json:"spvTipHeight"`
-	SPVTipAgeSeconds    float64            `json:"spvTipAgeSeconds"`
-	SPVValidTotal       float64            `json:"spvValidTotal"`
-	SPVInvalidTotal     float64            `json:"spvInvalidTotal"`
-	ActiveSubscriptions float64            `json:"activeSubscriptions"`
-	GASPSyncLagSeconds  float64            `json:"gaspSyncLagSeconds"`
-	SweepErrorsTotal    float64            `json:"sweepErrorsTotal"`
-	DiskFreeBytes       float64            `json:"diskFreeBytes"`
-	DiskFreeRatio       float64            `json:"diskFreeRatio"`
-	PostageDepth        map[string]float64 `json:"postageDepth,omitempty"`
-	FragmentsTotal      float64            `json:"fragmentsTotal"`
-	ReceiptsTotal       float64            `json:"receiptsTotal"`
-	DealsTotal          float64            `json:"dealsTotal"`
-	RawText             string             `json:"rawText"`
-}
-
-type hubMetricsSnapshot struct {
-	URL              string  `json:"url"`
-	Reachable        bool    `json:"reachable"`
-	Status           string  `json:"status"`
-	Version          string  `json:"version,omitempty"`
-	Network          string  `json:"network,omitempty"`
-	LatencyMs        int64   `json:"latencyMs"`
-	GASPPeers        int     `json:"gaspPeers"`
-	GASPLagSeconds   int64   `json:"gaspLagSeconds"`
-	GASPSyncErrors   int64   `json:"gaspSyncErrors"`
-	SSESubscribers   int     `json:"sseSubscribers"`
-	Topics           int     `json:"topics"`
-	Lookups          int     `json:"lookups"`
-	TokenConfigured  bool    `json:"tokenConfigured"`
-	MetricsStatus    string  `json:"metricsStatus"` // "live", "forbidden", "no_token", "error"
-	MetricsError     string  `json:"metricsError,omitempty"`
-	UptimeSeconds    float64 `json:"uptimeSeconds,omitempty"`
-	Goroutines       float64 `json:"goroutines,omitempty"`
-	HeapAllocBytes   float64 `json:"heapAllocBytes,omitempty"`
-	DiskFreeBytes    float64 `json:"diskFreeBytes,omitempty"`
-	DiskFreeRatio    float64 `json:"diskFreeRatio,omitempty"`
-	SPVTipHeight     float64 `json:"spvTipHeight,omitempty"`
-	SPVTipAgeSeconds float64 `json:"spvTipAgeSeconds,omitempty"`
-	Records          float64 `json:"records,omitempty"`
-	JournalLines     float64 `json:"journalLines,omitempty"`
-	RawText          string  `json:"rawText,omitempty"`
-}
-
 type metricsSummaryResponse struct {
-	OK          bool                 `json:"ok"`
-	GeneratedAt int64                `json:"generatedAt"`
-	Local       localMetricsSnapshot `json:"local"`
-	Hubs        []hubMetricsSnapshot `json:"hubs"`
+	OK          bool                     `json:"ok"`
+	GeneratedAt int64                    `json:"generatedAt"`
+	Local       promscrape.LocalSnapshot `json:"local"`
+	Hubs        []promscrape.HubSnapshot `json:"hubs"`
 }
 
 type setHubMetricsTokenReq struct {
@@ -96,7 +44,7 @@ func (a *App) handleMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	rawLocal := string(a.buildMetricsPayload(ctx))
-	localSnap := parseLocalPrometheusSnapshot(rawLocal, a.currentNetworkName())
+	localSnap := promscrape.ParseLocalSnapshot(rawLocal, a.currentNetworkName())
 	hubURLs := a.metricsHubTargets()
 	tokens := a.loadHubMetricsTokens(ctx)
 	hubSnaps := a.scrapeHubMetricsConcurrent(ctx, hubURLs, tokens)
@@ -252,7 +200,7 @@ func (a *App) decryptStoredHubToken(ctx context.Context, val string) string {
 	return ""
 }
 
-func (a *App) scrapeHubMetricsConcurrent(ctx context.Context, urls []string, tokens map[string]string) []hubMetricsSnapshot {
+func (a *App) scrapeHubMetricsConcurrent(ctx context.Context, urls []string, tokens map[string]string) []promscrape.HubSnapshot {
 	if len(urls) == 0 {
 		return nil
 	}
@@ -261,7 +209,7 @@ func (a *App) scrapeHubMetricsConcurrent(ctx context.Context, urls []string, tok
 	if a.mem != nil {
 		port = a.mem.Chain()
 	}
-	out := make([]hubMetricsSnapshot, len(urls))
+	out := make([]promscrape.HubSnapshot, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Add(1)
@@ -278,8 +226,8 @@ func (a *App) scrapeHubMetricsConcurrent(ctx context.Context, urls []string, tok
 	return out
 }
 
-func scrapeSingleHub(ctx context.Context, port *chain.Port, client *http.Client, baseURL, token string) hubMetricsSnapshot {
-	snap := hubMetricsSnapshot{
+func scrapeSingleHub(ctx context.Context, port *chain.Port, client *http.Client, baseURL, token string) promscrape.HubSnapshot {
+	snap := promscrape.HubSnapshot{
 		URL:             baseURL,
 		Status:          "offline",
 		TokenConfigured: token != "",
@@ -299,7 +247,7 @@ func scrapeSingleHub(ctx context.Context, port *chain.Port, client *http.Client,
 	return snap
 }
 
-func fetchHubReadyz(ctx context.Context, client *http.Client, baseURL string, snap *hubMetricsSnapshot) {
+func fetchHubReadyz(ctx context.Context, client *http.Client, baseURL string, snap *promscrape.HubSnapshot) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", nil)
 	if err != nil {
 		return
@@ -341,7 +289,7 @@ func fetchHubReadyz(ctx context.Context, client *http.Client, baseURL string, sn
 	snap.Lookups = rz.Lookups
 }
 
-func fetchHubPromMetrics(ctx context.Context, client *http.Client, baseURL, token string, snap *hubMetricsSnapshot) {
+func fetchHubPromMetrics(ctx context.Context, client *http.Client, baseURL, token string, snap *promscrape.HubSnapshot) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/metrics", nil)
 	if err != nil {
 		snap.MetricsStatus = "error"
@@ -367,10 +315,10 @@ func fetchHubPromMetrics(ctx context.Context, client *http.Client, baseURL, toke
 		snap.MetricsError = "HTTP " + strconv.Itoa(resp.StatusCode)
 		return
 	}
-	applyPromSamplesToSnapshot(string(raw), snap)
+	promscrape.ApplyHubSamples(string(raw), snap)
 }
 
-func fetchHubPromMetricsBRC104(ctx context.Context, port *chain.Port, client *http.Client, baseURL string, snap *hubMetricsSnapshot) {
+func fetchHubPromMetricsBRC104(ctx context.Context, port *chain.Port, client *http.Client, baseURL string, snap *promscrape.HubSnapshot) {
 	resp, _, err := discovery.FetchWithBRC104And105Detailed(
 		ctx,
 		port,
@@ -391,132 +339,5 @@ func fetchHubPromMetricsBRC104(ctx context.Context, port *chain.Port, client *ht
 	if resp.StatusCode != http.StatusOK {
 		return
 	}
-	applyPromSamplesToSnapshot(string(raw), snap)
-}
-
-func applyPromSamplesToSnapshot(text string, snap *hubMetricsSnapshot) {
-	samples := parsePromTextSamples(text)
-	snap.MetricsStatus = "live"
-	snap.UptimeSeconds = firstPromMetric(samples, "nektar_uptime_seconds")
-	snap.Goroutines = firstPromMetric(samples, "go_goroutines")
-	snap.HeapAllocBytes = firstPromMetric(samples, "go_memstats_heap_alloc_bytes")
-	snap.DiskFreeBytes = firstPromMetric(samples, "nektar_disk_free_bytes")
-	snap.DiskFreeRatio = firstPromMetric(samples, "nektar_disk_free_ratio")
-	snap.SPVTipHeight = firstPromMetric(samples, "nektar_spv_tip_height")
-	snap.SPVTipAgeSeconds = firstPromMetric(samples, "nektar_spv_tip_age_seconds")
-	snap.Records = firstPromMetric(samples, "nektar_records")
-	snap.JournalLines = firstPromMetric(samples, "nektar_journal_lines")
-	snap.RawText = text
-}
-
-type promSample struct {
-	name   string
-	labels string
-	value  float64
-}
-
-func parsePromTextSamples(text string) []promSample {
-	lines := strings.Split(text, "\n")
-	out := make([]promSample, 0, len(lines)/3)
-	for _, raw := range lines {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		name, labels, valStr, ok := splitPromLine(line)
-		if !ok {
-			continue
-		}
-		v, err := strconv.ParseFloat(valStr, 64)
-		if err != nil {
-			continue
-		}
-		out = append(out, promSample{name: name, labels: labels, value: v})
-	}
-	return out
-}
-
-func splitPromLine(line string) (name, labels, valStr string, ok bool) {
-	if idx := strings.IndexByte(line, '{'); idx > 0 {
-		end := strings.IndexByte(line[idx:], '}')
-		if end <= 0 {
-			return "", "", "", false
-		}
-		name = line[:idx]
-		labels = line[idx+1 : idx+end]
-		rest := strings.Fields(line[idx+end+1:])
-		if len(rest) == 0 {
-			return "", "", "", false
-		}
-		return name, labels, rest[0], true
-	}
-	parts := strings.Fields(line)
-	if len(parts) < 2 {
-		return "", "", "", false
-	}
-	return parts[0], "", parts[1], true
-}
-
-func firstPromMetric(samples []promSample, name string) float64 {
-	for _, s := range samples {
-		if s.name == name {
-			return s.value
-		}
-	}
-	return 0
-}
-
-func extractPromLabel(labels, key string) string {
-	needle := key + `="`
-	_, after, ok := strings.Cut(labels, needle)
-	if !ok {
-		return ""
-	}
-	rest := after
-	before0, _, ok0 := strings.Cut(rest, "\"")
-	if !ok0 {
-		return ""
-	}
-	return before0
-}
-
-func parseLocalPrometheusSnapshot(text, network string) localMetricsSnapshot {
-	samples := parsePromTextSamples(text)
-	snap := localMetricsSnapshot{
-		Network:             network,
-		UptimeSeconds:       firstPromMetric(samples, "nektar_uptime_seconds"),
-		Goroutines:          firstPromMetric(samples, "go_goroutines"),
-		HeapAllocBytes:      firstPromMetric(samples, "go_memstats_heap_alloc_bytes"),
-		WalletConfirmedSats: firstPromMetric(samples, "nektar_wallet_confirmed_sats"),
-		WalletPendingSats:   firstPromMetric(samples, "nektar_wallet_pending_sats"),
-		WalletUTXOCount:     firstPromMetric(samples, "nektar_wallet_utxo_count"),
-		SPVTipHeight:        firstPromMetric(samples, "nektar_spv_tip_height"),
-		SPVTipAgeSeconds:    firstPromMetric(samples, "nektar_spv_tip_age_seconds"),
-		ActiveSubscriptions: firstPromMetric(samples, "nektar_hub_active_subscriptions"),
-		GASPSyncLagSeconds:  firstPromMetric(samples, "nektar_gasp_sync_lag_seconds"),
-		SweepErrorsTotal:    firstPromMetric(samples, "nektar_sweep_errors_total"),
-		DiskFreeBytes:       firstPromMetric(samples, "nektar_disk_free_bytes"),
-		DiskFreeRatio:       firstPromMetric(samples, "nektar_disk_free_ratio"),
-		FragmentsTotal:      firstPromMetric(samples, "nektar_fragments_total"),
-		ReceiptsTotal:       firstPromMetric(samples, "nektar_receipts_total"),
-		DealsTotal:          firstPromMetric(samples, "nektar_deals_total"),
-		PostageDepth:        make(map[string]float64),
-		RawText:             text,
-	}
-	for _, s := range samples {
-		switch s.name {
-		case "nektar_spv_verifications_total":
-			res := extractPromLabel(s.labels, "result")
-			if res == "valid" {
-				snap.SPVValidTotal += s.value
-			} else if slices.Contains([]string{"invalid", "timeout"}, res) {
-				snap.SPVInvalidTotal += s.value
-			}
-		case "nektar_postage_tree_depth":
-			if tree := extractPromLabel(s.labels, "tree"); tree != "" {
-				snap.PostageDepth[tree] = s.value
-			}
-		}
-	}
-	return snap
+	promscrape.ApplyHubSamples(string(raw), snap)
 }

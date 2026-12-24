@@ -2,7 +2,7 @@
   "name": "nektar",
   "displayName": "Nektar — Verifiable Agent Memory & Safety Spine",
   "version": "1.3.0-rc.2",
-  "description": "Persistent encrypted agent memory, deterministic safety & verify-before-stop gates, and offline .proof.html Proof Cards.",
+  "description": "Persistent encrypted agent memory, deterministic safety & verify-before-stop gates, and offline signed .zip / .receipt.json proofs.",
   "author": {
     "name": "kryptokrates",
     "url": "https://github.com/kryptokrates/nektar"

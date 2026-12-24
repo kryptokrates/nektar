@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
@@ -16,24 +15,21 @@ import (
 )
 
 // cmdDemo delivers the 60-second Nektar "Memory + Spine" Aha-moment:
-//  1. Memory: Agent A solves a bug (with a secret auto-locked in [!LOCK]), Agent B reuses the verified fix + .proof.html Proof Card.
+//  1. Memory: Agent A solves a bug (with a secret auto-locked in [!LOCK]), Agent B reuses the verified fix + JSON snapshot.
 //  2. Spine (Shield): Risky tool call (`git push --force origin main`) is mathematically DENIED outside the AI with a signed receipt, while `go test ./...` is PROVEN.
 func cmdDemo(args []string) error {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), `Usage: nektar demo [-open] [-copy] [-out proof.html]
+		fmt.Fprintf(fs.Output(), `Usage: nektar demo [-json]
 
 Run the 60-second live Memory + Shield demo:
-  1. Cross-agent memory reuse + automatic secret redaction + offline .proof.html Proof Card
+  1. Cross-agent memory reuse + automatic secret redaction + signed JSON snapshot
   2. Pre-tool Rules blocking a destructive command outside the AI with a signed receipt
 
 Flags:
 `)
 		fs.PrintDefaults()
 	}
-	openBrowser := fs.Bool("open", false, "Open the generated self-verifying .proof.html Proof Card in your default browser")
-	copyMD := fs.Bool("copy", false, "Copy the PR/Slack Proof Card summary to your clipboard")
-	outPath := fs.String("out", "", "Custom output path for the generated .proof.html Proof Card")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	if _, err := parseMemoryArgs(fs, args); err != nil {
 		return err
@@ -43,18 +39,7 @@ Flags:
 	compBin := findLocalMemoryCompanionBinary(selfExe)
 	companionRan := false
 	if compBin != "" && !*asJSON {
-		var compArgs []string
-		compArgs = append(compArgs, "demo")
-		if *openBrowser {
-			compArgs = append(compArgs, "-open")
-		}
-		if *copyMD {
-			compArgs = append(compArgs, "-copy")
-		}
-		if strings.TrimSpace(*outPath) != "" {
-			compArgs = append(compArgs, "-out", strings.TrimSpace(*outPath))
-		}
-		cmd := exec.CommandContext(context.Background(), compBin, compArgs...) //nolint:gosec // verified co-installed nektar-memory binary
+		cmd := exec.CommandContext(context.Background(), compBin, "demo") //nolint:gosec // verified co-installed nektar-memory binary
 		cmd.Env = append(os.Environ(), "NEKTAR_FORCE_TTY=1")
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

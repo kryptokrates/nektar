@@ -87,13 +87,13 @@ func TestP5_OfflineBfingerSPVKeyRingVaultsBorgRotationAndReplication(t *testing.
 		t.Fatalf("expected offline HandleVerified=true on AuditBundle, got %+v err=%v", verBundle, err)
 	}
 
-	zipBytes, _, err := judgeSvc.ExportLawBookZip(ctx, "compliance", nil)
+	lbBytes, _, err := judgeSvc.ExportLawBookJSON(ctx, "compliance", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	verZip, err := verifycore.VerifyLawBookZip(zipBytes, "")
-	if err != nil || !verZip.OK || !verZip.HandleVerified || verZip.Manifest.IssuerHandle != "judge@nektar.run" {
-		t.Fatalf("expected offline HandleVerified=true on LawBook .zip, got %+v err=%v", verZip, err)
+	verLB, err := verifycore.VerifyLawBookJSON(lbBytes, "")
+	if err != nil || !verLB.OK || !verLB.HandleVerified || verLB.Manifest.IssuerHandle != "judge@nektar.run" {
+		t.Fatalf("expected offline HandleVerified=true on LawBook JSON, got %+v err=%v", verLB, err)
 	}
 
 	// 3. bbox ECDH KeyRing delivery + bsecret owner self-vault + borg member revocation -> epoch rotation!
@@ -167,8 +167,8 @@ func TestP5_OfflineBfingerSPVKeyRingVaultsBorgRotationAndReplication(t *testing.
 	if err != nil || batchRes == nil || anchorRes == nil {
 		t.Fatalf("AppendAuditEvent (blogs blb/bla): batch=%+v anchor=%+v err=%v", batchRes, anchorRes, err)
 	}
-	// Build a >64 KiB payload (padded Rules .zip buffer) to exercise multi-chunk beefcat SPV streaming!
-	largePayload := append(append([]byte(nil), zipBytes...), bytes.Repeat([]byte("nektar-lawbook-pad-"), 4096)...)
+	// Build a >64 KiB payload (padded Rules JSON buffer) to exercise multi-chunk beefcat SPV streaming!
+	largePayload := append(append([]byte(nil), lbBytes...), bytes.Repeat([]byte("nektar-lawbook-pad-"), 4096)...)
 	bstoreHash, err := judgeSvc.StoreArtifactInBstore(largePayload)
 	if err != nil {
 		t.Fatalf("StoreArtifactInBstore: %v", err)

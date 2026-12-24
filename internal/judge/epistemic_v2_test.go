@@ -390,9 +390,9 @@ func TestCompactMMRProofAndConsistencyProofAcrossMultiBatch(t *testing.T) {
 		mmrRoots = append(mmrRoots, mb)
 	}
 
-	// Full shard integrity check including transitions + StateHash Q_n + MMR root + UTXO lineage!
+	// Full shard integrity check including transitions (4 writes + 4 anchors = 8) + StateHash Q_n + MMR root + UTXO lineage!
 	rep, err := svc.VerifyShardChain("mmr-log")
-	if err != nil || !rep.OK || rep.TransitionCount != 4 || rep.AnchorCount != 4 || rep.HeadStateQ == "" || rep.HeadMmrRoot == "" {
+	if err != nil || !rep.OK || rep.TransitionCount != 8 || !rep.Accepting || rep.AnchorCount != 4 || rep.HeadStateQ == "" || rep.HeadMmrRoot == "" {
 		t.Fatalf("VerifyShardChain failed: err=%v rep=%+v", err, rep)
 	}
 

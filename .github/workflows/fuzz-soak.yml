@@ -32,8 +32,7 @@ jobs:
           go test -run=^$ -fuzz=FuzzValidateTransitionText -fuzztime=15s ./internal/render
           go test -run=^$ -fuzz=FuzzCompilePresentationNeverLeaksUntrustedText -fuzztime=15s ./internal/render
           go test -run=^$ -fuzz=FuzzDecodeProofHeaderToken -fuzztime=15s ./internal/verifycore
-          go test -run=^$ -fuzz=FuzzVerifyLawBookZip -fuzztime=15s ./internal/verifycore
-          go test -run=^$ -fuzz=FuzzVerifySpaceArchive -fuzztime=15s ./internal/verifycore
+          go test -run=^$ -fuzz=FuzzVerifyLawBookJSON -fuzztime=15s ./internal/verifycore
           go test -run=^$ -fuzz=FuzzVerifyAuditBundleJSON -fuzztime=15s ./internal/verifycore
           go test -run=^$ -fuzz=FuzzAnalyzeShellCommand -fuzztime=15s ./internal/shellcanon
 

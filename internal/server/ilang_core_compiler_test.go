@@ -136,16 +136,16 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		t.Fatalf("offline VerifyAuditBundle failed on compiled iLang derivation: err=%v rep=%+v", vErr, vRep)
 	}
 
-	// Trap 2 Drift Binding: Export .zip Rules archive and verify signed ILangBindings + CompilerVersion offline!
-	zipBytes, zipManifest, zErr := mem.ExportLawBookZip(ctx, "finance", nil)
+	// Trap 2 Drift Binding: Export JSON Rules snapshot and verify signed ILangBindings + CompilerVersion offline!
+	lbBytes, lbManifest, zErr := mem.ExportLawBookJSON(ctx, "finance", nil)
 	if zErr != nil {
-		t.Fatalf("ExportLawBookZip: %v", zErr)
+		t.Fatalf("ExportLawBookJSON: %v", zErr)
 	}
-	if len(zipManifest.ILangBindings) < 2 || zipManifest.ILangBindings[0].CompilerVersion != ilangcore.CompilerVersion {
-		t.Fatalf("expected signed ILangBindings with CompilerVersion in .zip manifest, got %+v", zipManifest.ILangBindings)
+	if len(lbManifest.ILangBindings) < 2 || lbManifest.ILangBindings[0].CompilerVersion != ilangcore.CompilerVersion {
+		t.Fatalf("expected signed ILangBindings with CompilerVersion in JSON manifest, got %+v", lbManifest.ILangBindings)
 	}
-	if zVer, zvErr := verifycore.VerifyLawBookZip(zipBytes, zipManifest.IssuerPub); zvErr != nil || !zVer.OK {
-		t.Fatalf("offline VerifyLawBookZip with ILangBindings failed: err=%v res=%+v", zvErr, zVer)
+	if zVer, zvErr := verifycore.VerifyLawBookJSON(lbBytes, lbManifest.IssuerPub); zvErr != nil || !zVer.OK {
+		t.Fatalf("offline VerifyLawBookJSON with ILangBindings failed: err=%v res=%+v", zvErr, zVer)
 	}
 
 	// Trap 3 Zero-Trust Space Sync: Unsigned ::BOUNDARY in soul/soul.md MUST be rejected HTTP 403 by the Judge!

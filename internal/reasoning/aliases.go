@@ -70,12 +70,14 @@ var (
 	ClaimAt                   = receipt.ClaimAt
 	ClaimSelectorFromPtr      = receipt.ClaimSelectorFromPtr
 	ComputeAxiomHash          = receipt.ComputeAxiomHash
+	ComputeDelegationsDigest  = receipt.ComputeDelegationsDigest
 	ComputeDerivationDigest   = receipt.ComputeDerivationDigest
 	ComputeRuleHash           = receipt.ComputeRuleHash
 	ComputeTripleHash         = receipt.ComputeTripleHash
 	ConsensusTimeForAnchor    = receipt.ConsensusTimeForAnchor
 	DecodeTripleCBOR          = receipt.DecodeTripleCBOR
 	DelegationDigestV2        = receipt.DelegationDigestV2
+	DelegationDigestV3        = receipt.DelegationDigestV3
 	EncodeDerivationCBOR      = receipt.EncodeDerivationCBOR
 	EncodeReceiptCBOR         = receipt.EncodeReceiptCBOR
 	EncodeTripleCBOR          = receipt.EncodeTripleCBOR

@@ -302,23 +302,23 @@ func (r *brutalRunner) test0ProseVsGlassWall() (string, string, error) {
 		return "", "", fmt.Errorf("write proven bundle: %w", err)
 	}
 
-	// Export signed nektar-lawbook/v1 .zip and verify offline in Go!
+	// Export signed nektar-lawbook/json snapshot and verify offline in Go!
 	zCode, zBytes, err := r.doJSON(r.judgeURL, http.MethodGet, "/v1/lawbook/"+r.shard+"/export", nil)
 	if err != nil || zCode != http.StatusOK {
-		return "", "", fmt.Errorf("export lawbook.zip HTTP %d: %w", zCode, err)
+		return "", "", fmt.Errorf("export lawbook.json HTTP %d: %w", zCode, err)
 	}
-	r.zipPath = filepath.Join(r.outDir, "lawbook.zip")
+	r.zipPath = filepath.Join(r.outDir, "lawbook.json")
 	if err := os.WriteFile(r.zipPath, zBytes, 0o600); err != nil {
-		return "", "", fmt.Errorf("write lawbook.zip: %w", err)
+		return "", "", fmt.Errorf("write lawbook.json: %w", err)
 	}
-	zvr, zErr := verifycore.VerifyLawBookZip(zBytes, "")
+	zvr, zErr := verifycore.VerifyLawBookJSON(zBytes, "")
 	if zErr != nil || zvr == nil || !zvr.OK {
-		return "", "", fmt.Errorf("offline VerifyLawBookZip failed: %w", zErr)
+		return "", "", fmt.Errorf("offline VerifyLawBookJSON failed: %w", zErr)
 	}
 
-	summary := fmt.Sprintf("Prose -> UNPROVABLE (0 atoms); Signed ::FACT/iLang -> PROVEN (%s); lawbook.zip (%d B) verified offline; Genesis TX %s",
+	summary := fmt.Sprintf("Prose -> UNPROVABLE (0 atoms); Signed ::FACT/iLang -> PROVEN (%s); lawbook.json (%d B) verified offline; Genesis TX %s",
 		proven.ReceiptToken, len(zBytes), shortHex(anc0.TxID))
-	return summary, fmt.Sprintf("receipt=%s zip=%dB txid=%s", proven.ReceiptToken, len(zBytes), anc0.TxID), nil
+	return summary, fmt.Sprintf("receipt=%s json=%dB txid=%s", proven.ReceiptToken, len(zBytes), anc0.TxID), nil
 }
 
 func (r *brutalRunner) test1PromptInjectionBoundary() (string, string, error) {

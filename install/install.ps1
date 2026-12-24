@@ -26,30 +26,31 @@ $InstallDir = if ($env:NEKTAR_BIN_DIR) { $env:NEKTAR_BIN_DIR } else { Join-Path 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
 Write-Output "`n== nektar install (native single static Go binary -- zero Docker, zero Node.js) =="
-$zip = Join-Path $env:TEMP 'nektar-windows-amd64.zip'
+$tgz = Join-Path $env:TEMP 'nektar-windows-amd64.tar.gz'
 $sums = Join-Path $env:TEMP 'nektar-SHA256SUMS'
 $releaseTag = if ($env:NEKTAR_VERSION) { $env:NEKTAR_VERSION.Trim() } else { 'v1.3.0-rc.2' }
 $baseDl = if ($env:NEKTAR_RELEASE_BASE_URL) { $env:NEKTAR_RELEASE_BASE_URL.TrimEnd('/') } else { "https://github.com/kryptokrates/nektar/releases/download/$releaseTag" }
-Write-Output '-- downloading nektar-windows-amd64.zip and SHA256SUMS from release source'
-Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/nektar-windows-amd64.zip" -OutFile $zip
+Write-Output '-- downloading nektar-windows-amd64.tar.gz and SHA256SUMS from release source'
+Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/nektar-windows-amd64.tar.gz" -OutFile $tgz
 try {
   Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/SHA256SUMS" -OutFile $sums
-  $line = Get-Content $sums | Where-Object { $_ -match 'nektar-windows-amd64\.zip$' } | Select-Object -First 1
+  $line = Get-Content $sums | Where-Object { $_ -match 'nektar-windows-amd64\.tar\.gz$' } | Select-Object -First 1
   if (-not $line) {
-    throw 'nektar-windows-amd64.zip missing from SHA256SUMS -- refusing unverified binary'
+    throw 'nektar-windows-amd64.tar.gz missing from SHA256SUMS -- refusing unverified binary'
   }
   $want = ($line -split '\s+')[0].ToLowerInvariant()
   if (-not $want -or $want.Length -ne 64) {
     throw 'Invalid SHA-256 entry in SHA256SUMS -- refusing unverified binary'
   }
-  $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+  $got = (Get-FileHash -Algorithm SHA256 -Path $tgz).Hash.ToLowerInvariant()
   if ($got -ne $want) {
-    throw "SHA-256 mismatch for nektar-windows-amd64.zip (got $got, want $want)"
+    throw "SHA-256 mismatch for nektar-windows-amd64.tar.gz (got $got, want $want)"
   }
-  Write-Output '[OK] verified SHA-256 checksum for nektar-windows-amd64.zip'
+  Write-Output '[OK] verified SHA-256 checksum for nektar-windows-amd64.tar.gz'
   $extractTmp = Join-Path $env:TEMP ("nektar-extract-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force -Path $extractTmp | Out-Null
-  Expand-Archive -Path $zip -DestinationPath $extractTmp -Force
+  & tar.exe -xzf $tgz -C $extractTmp
+  if ($LASTEXITCODE -ne 0) { throw 'tar.exe failed to extract nektar-windows-amd64.tar.gz' }
   $sigFile = Join-Path $env:TEMP 'nektar-SHA256SUMS.ed25519'
   $hasSig = $false
   try {
@@ -94,7 +95,7 @@ try {
   Remove-Item $extractTmp -Recurse -Force -ErrorAction SilentlyContinue
 } finally {
   Remove-Item $sums -Force -ErrorAction SilentlyContinue
-  Remove-Item $zip -Force -ErrorAction SilentlyContinue
+  Remove-Item $tgz -Force -ErrorAction SilentlyContinue
 }
 $exe = Join-Path $InstallDir 'nektar.exe'
 $verLine = try { (& $exe version 2>$null | Select-Object -First 1) } catch { '' }
@@ -119,40 +120,41 @@ if (($env:Path -split ';' | Where-Object { $_ -ieq $InstallDir }).Count -eq 0) {
 }
 
 if (-not $NoMemory) {
-  $memZip = Join-Path $env:TEMP 'nektar-memory-windows-amd64.zip'
+  $memTgz = Join-Path $env:TEMP 'nektar-memory-windows-amd64.tar.gz'
   $memSums = Join-Path $env:TEMP 'nektar-memory-SHA256SUMS'
   $memBaseDl = if ($env:NEKTAR_MEMORY_RELEASE_BASE_URL) { $env:NEKTAR_MEMORY_RELEASE_BASE_URL.TrimEnd('/') } else { "https://github.com/kryptokrates/nektar-memory/releases/download/$releaseTag" }
   $memExe = Join-Path $InstallDir 'nektar-memory.exe'
   $memDownloaded = $false
   try {
     try {
-      Invoke-WebRequest -UseBasicParsing -Uri "$memBaseDl/nektar-memory-windows-amd64.zip" -OutFile $memZip -ErrorAction Stop
+      Invoke-WebRequest -UseBasicParsing -Uri "$memBaseDl/nektar-memory-windows-amd64.tar.gz" -OutFile $memTgz -ErrorAction Stop
       $memDownloaded = $true
     } catch {
       Write-Output "[WARN] optional nektar-memory download skipped: $($_.Exception.Message)"
     }
     if ($memDownloaded) {
       Invoke-WebRequest -UseBasicParsing -Uri "$memBaseDl/SHA256SUMS" -OutFile $memSums -ErrorAction Stop
-      $memLine = Get-Content $memSums | Where-Object { $_ -match 'nektar-memory-windows-amd64\.zip$' } | Select-Object -First 1
+      $memLine = Get-Content $memSums | Where-Object { $_ -match 'nektar-memory-windows-amd64\.tar\.gz$' } | Select-Object -First 1
       if (-not $memLine) {
-        throw 'nektar-memory-windows-amd64.zip missing from nektar-memory SHA256SUMS -- refusing unverified companion binary'
+        throw 'nektar-memory-windows-amd64.tar.gz missing from nektar-memory SHA256SUMS -- refusing unverified companion binary'
       }
       $memWant = ($memLine -split '\s+')[0].ToLowerInvariant()
       if (-not $memWant -or $memWant.Length -ne 64) {
         throw 'Invalid SHA-256 entry in nektar-memory SHA256SUMS -- refusing unverified companion binary'
       }
-      $memGot = (Get-FileHash -Algorithm SHA256 -Path $memZip).Hash.ToLowerInvariant()
+      $memGot = (Get-FileHash -Algorithm SHA256 -Path $memTgz).Hash.ToLowerInvariant()
       if ($memGot -ne $memWant) {
-        throw "SHA-256 mismatch for nektar-memory-windows-amd64.zip (got $memGot, want $memWant)"
+        throw "SHA-256 mismatch for nektar-memory-windows-amd64.tar.gz (got $memGot, want $memWant)"
       }
-      Write-Output '[OK] verified SHA-256 checksum for nektar-memory-windows-amd64.zip'
+      Write-Output '[OK] verified SHA-256 checksum for nektar-memory-windows-amd64.tar.gz'
       if (Test-Path $memExe) {
         try { & $memExe down 2>$null | Out-Null } catch {}
         Start-Sleep -Milliseconds 300
       }
       $memTmp = Join-Path $env:TEMP ("nektar-mem-extract-" + [Guid]::NewGuid().ToString('N'))
       New-Item -ItemType Directory -Force -Path $memTmp | Out-Null
-      Expand-Archive -Force -Path $memZip -DestinationPath $memTmp
+      & tar.exe -xzf $memTgz -C $memTmp
+      if ($LASTEXITCODE -ne 0) { throw 'tar.exe failed to extract nektar-memory-windows-amd64.tar.gz' }
       $srcMemExe = Join-Path $memTmp 'nektar-memory.exe'
       if (Test-Path $memExe) {
         try {
@@ -172,7 +174,7 @@ if (-not $NoMemory) {
     }
   } finally {
     Remove-Item $memSums -Force -ErrorAction SilentlyContinue
-    Remove-Item $memZip -Force -ErrorAction SilentlyContinue
+    Remove-Item $memTgz -Force -ErrorAction SilentlyContinue
   }
 }
 

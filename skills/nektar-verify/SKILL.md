@@ -1,8 +1,8 @@
 ---
 name: nektar-verify
 description: >
-  Export secret-scrubbed offline .proof.html Proof Cards for pull requests and handoffs, verify receipts
-  and archives 100% offline, and adopt verified fixes from teammates into your local agent memory.
+  Export secret-scrubbed offline signed .zip proof bundles and .receipt.json receipts for pull requests
+  and handoffs, verify them 100% offline in the local Nektar app or CLI, and adopt verified fixes safely.
 ---
 
 # Nektar Proof Cards & Offline Verification
@@ -16,18 +16,18 @@ Use this skill when creating a verifiable handoff for a pull request, auditing a
    nektar share -preview
    ```
    Shows exactly which **Public** verified steps and files will be shared and confirms that **Locked Vault** (`> [!LOCK]`) blocks, **Working Memory** internals, and detected secrets stay private on your machine.
-2. **Export a 1-click self-verifying Proof Card (`.proof.html`):**
+2. **Export a signed offline proof bundle (`.zip`):**
    ```sh
-   nektar share -open
+   nektar share -out fix.zip
    ```
-   Produces a standalone offline HTML card embedding a signed `.zip` archive and trajectory faithfulness proof (verifying tests passed *after* the final file edit).
+   Produces a signed offline `.zip` archive (verified in the local Nektar app or `nektar verify`) with trajectory faithfulness proof (verifying tests passed *after* the final file edit).
 3. **Verify offline (zero account, zero cloud):**
    ```sh
-   nektar verify <file.proof.html | verdict.receipt.json | archive.zip>
+   nektar verify <verdict.receipt.json | lawbook.json | archive.zip>
    ```
-   Or call the `verify` MCP tool (`verify(token="nektarr1....")`).
-4. **Adopt a verified Proof Card into your own agents' memory:**
+   Or open it inside the local Nektar app or call the `verify` MCP tool (`verify(token="nektarr1....")`).
+4. **Adopt a verified proof bundle into your own agents' memory:**
    ```sh
-   nektar adopt <file.proof.html>
+   nektar adopt <archive.zip | verdict.receipt.json>
    ```
    Verifies signatures, Merkle roots, and trajectory order offline before importing the solution into your local Space.

@@ -48,6 +48,7 @@ type AdjudicateInput struct {
 	ILangVectorBPS            map[string]int64         `json:"ilangVectorBps,omitempty"`
 	PresentationPlan          *render.PresentationPlan `json:"presentationPlan,omitempty"`
 	Delegations               []reasoning.Delegation   `json:"delegations,omitempty"`
+	CausalParentDecisions     []string                 `json:"causalParentDecisions,omitempty"`
 	ConsensusTimeMS           int64                    `json:"consensusTimeMs,omitempty"`
 	MaxDisclosedTier          *int                     `json:"maxDisclosedTier,omitempty"`
 	ExportBundle              *bool                    `json:"exportBundle,omitempty"`
@@ -94,6 +95,7 @@ type AdjudicateResult struct {
 	PolicyProof          *policy.PolicyDAGProof          `json:"policyProof,omitempty"`
 	AuthzReceipt         *policy.DecisionReceipt         `json:"authzReceipt,omitempty"`
 	CausalityTrail       []string                        `json:"causalityTrail,omitempty"`
+	CausalLinks          []protocol.CausalLink           `json:"causalLinks,omitempty"`
 	ProvenAssertions     []protocol.CanonicalAssertion   `json:"provenAssertions,omitempty"`
 	CompiledOutput       *render.CompiledOutput          `json:"compiledOutput,omitempty"`
 	ILangVerdict         *ilangcore.FV5Verdict           `json:"ilangVerdict,omitempty"`
@@ -238,6 +240,7 @@ type adjSingleSnapshotInput struct {
 
 func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSnapshotInput) (*AdjudicateResult, error) {
 	in := p.in
+	in.QueryFacts = p.validatedQueryFacts
 	shard := p.shard
 	normQuery := p.normQuery
 	snap := p.snap
@@ -491,29 +494,17 @@ type adjFinalizeInput struct {
 }
 
 func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeInput) (*AdjudicateResult, error) {
-	provenAssertions := collectUnlockedProvenAssertionsWithSnapshot(f.snap, f.factRecs, f.kr, f.manifests, f.finalStep, f.in.MaxDisclosedTier)
-	redactDeriv := f.in.MaxDisclosedTier != nil && f.derivedTier > *f.in.MaxDisclosedTier && f.finalStep != nil
-	if f.verdict == protocol.VerdictProven && len(provenAssertions) == 0 && f.finalStep != nil && f.in.PresentationPlan != nil && !redactDeriv {
-		if lifted, okLift := render.GroundAtomToAssertion(f.finalStep.DerivedAtom, f.shard); okLift {
-			provenAssertions = []protocol.CanonicalAssertion{lifted}
-		}
-	}
-	var compiled *render.CompiledOutput
-	if f.verdict == protocol.VerdictProven && len(provenAssertions) > 0 && !redactDeriv {
-		out := render.CompilePresentation(provenAssertions, f.in.PresentationPlan, nil, f.clk.timeMS)
-		if f.finalStep != nil {
-			if outDAG, dErr := render.BuildOutputDAG(f.finalStep, f.derivDigest); dErr == nil && outDAG != nil {
-				out.OutputDAG = outDAG
-				out.OutputDigest = render.ComputeCompiledOutputDigest(out)
-				_ = render.SignOutputDAG(out.OutputDAG, out.OutputDigest, f.issuerPubHex, func(digest32 []byte) ([]byte, error) {
-					return s.port.SignDigest(ctx, digest32)
-				})
-			}
-		}
-		compiled = &out
+	nowMS := time.Now().UnixMilli()
+	provenAssertions, compiled, redactDeriv, err := s.compileSignedAdjudicationOutput(ctx, f, nowMS)
+	if err != nil {
+		return nil, err
 	}
 
-	inputDigest, err := protocol.ComputeAdjudicationInputDigest(f.normQuery, f.atAnchor, f.in.ContextAttrs)
+	inputDigest, err := protocol.ComputeAdjudicationInputDigestWithFacts(f.normQuery, f.atAnchor, f.in.ContextAttrs, f.in.QueryFacts)
+	if err != nil {
+		return nil, err
+	}
+	baseCausalLinks, delDigest, err := s.prepareAdjudicationS16Commitments(f)
 	if err != nil {
 		return nil, err
 	}
@@ -538,14 +529,20 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		Verdict:           f.verdict,
 		DerivationDigest:  f.derivDigest,
 		OutputDigest:      outputDigest,
-		TimestampMS:       time.Now().UnixMilli(),
+		TimestampMS:       nowMS,
+		DelegationsDigest: delDigest,
 	}
 	var tr protocol.AdjudicationTransition
+	var causalLinks []protocol.CausalLink
 	var chainSnapshot []protocol.AdjudicationTransition
 	if f.in.ZeroRetention {
 		// Stateless Zero-Retention Paid Mode (Track 5): sign a Detached (Seq=0, PreStateRoot=64x0)
 		// transition strictly in RAM with unique UUIDv7 ID so Provider persists ZERO plaintext buyer
 		// PII and never forks its stateful adjudication_chain.
+		causalLinks = baseCausalLinks
+		if baseTr.CausalLinksDigest, err = protocol.ComputeCausalLinksDigest(causalLinks); err != nil {
+			return nil, err
+		}
 		baseTr.Seq = 0
 		baseTr.Detached = true
 		baseTr.PreStateRoot = strings.Repeat("0", 64)
@@ -560,7 +557,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		}
 		s.recordPaidMeterAudit(f.shard, f.normQuery, f.in.QueryFacts, tr, f.in.PaidTxID, f.in.PaidSats)
 	} else {
-		tr, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, f.issuerPubHex)
+		tr, causalLinks, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, baseCausalLinks, f.issuerPubHex)
 		if err != nil {
 			return nil, err
 		}
@@ -623,7 +620,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	if err != nil {
 		return nil, err
 	}
-	causalityTrail := s.buildAdjudicationCausalityTrailWithSnapshot(f.shard, f.snap, f.finalStep, f.in.Delegations, tr)
+	causalityTrail := reasoning.FormatCausalityTrail(f.shard, tr, causalLinks)
 	wantBundle := f.in.ExportBundle == nil || *f.in.ExportBundle
 	var bundle *verifycore.AuditBundle
 	if wantBundle {
@@ -656,7 +653,9 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 			maxDisclosedTier: f.in.MaxDisclosedTier,
 			sealedDerivs:     sealedDerivs,
 			causalityTrail:   causalityTrail,
+			causalLinks:      causalLinks,
 			ctxAttrs:         f.in.ContextAttrs,
+			queryFacts:       f.in.QueryFacts,
 			provenAssertions: provenAssertions,
 			compiled:         compiled,
 			kr:               f.kr,
@@ -723,6 +722,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		PolicyProof:          f.polProof,
 		AuthzReceipt:         f.authzRcpt,
 		CausalityTrail:       causalityTrail,
+		CausalLinks:          causalLinks,
 		ProvenAssertions:     provenAssertions,
 		CompiledOutput:       compiled,
 		ReceiptToken:         rcptToken,

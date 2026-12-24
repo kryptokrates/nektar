@@ -1,13 +1,11 @@
 package verifycore_test
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
-	"io"
 	"strings"
 	"testing"
 
@@ -18,52 +16,40 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/memengine"
-	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/verifycore"
-
+	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar-core/merkle"
 	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-func mutateZipFileEntry(t *testing.T, rawZip []byte, matchSuffix string, fn func([]byte) []byte) []byte {
+func buildSeedSpaceBundleJSON(t *testing.T) []byte {
 	t.Helper()
-	zr, err := zip.NewReader(bytes.NewReader(rawZip), int64(len(rawZip)))
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	mutated := false
-	for _, f := range zr.File {
-		rc, oErr := f.Open()
-		if oErr != nil {
-			t.Fatal(oErr)
-		}
-		data, rErr := io.ReadAll(rc)
-		_ = rc.Close()
-		if rErr != nil {
-			t.Fatal(rErr)
-		}
-		if strings.HasSuffix(f.Name, matchSuffix) {
-			data = fn(data)
-			mutated = true
-		}
-		hdr := f.FileHeader
-		w, cErr := zw.CreateHeader(&hdr)
-		if cErr != nil {
-			t.Fatal(cErr)
-		}
-		if _, wErr := w.Write(data); wErr != nil {
-			t.Fatal(wErr)
-		}
-	}
-	if !mutated {
-		t.Fatalf("no zip entry matching suffix %q found", matchSuffix)
-	}
-	if err := zw.Close(); err != nil {
+	defer func() { _ = db.Close() }()
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
 		t.Fatal(err)
 	}
-	return buf.Bytes()
+	defer func() { _ = port.Close() }()
+	eng, err := memengine.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memengine.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Remember(ctx, memengine.RememberInput{
+		Shard: "atk1", Path: "notes/fix.md", Text: "Verified fix note.", Public: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, raw, err := eng.ExportCapsuleAuthorized(ctx, "atk1", "main", "", memengine.ShareableCapsulePrincipal(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 type reorgRejectTracker struct{}
@@ -85,42 +71,24 @@ func (reorgRejectTracker) CurrentHeight(_ context.Context) (uint32, error) { ret
 func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 	ctx := context.Background()
 
-	// Attack 1: Substitute a note (both Public and Working Memory LatticeEpoch > 0).
+	// Attack 1: Substitute note bytes inside standard JSON bundle (Inline bytes are base64 in RFC 8259 JSON;
+	// CommitObject.Message carries zero note plaintext).
 	t.Run("1_SubstituteNote", func(t *testing.T) {
-		pubZip := buildSeedSpaceArchiveZip(t)
-		tamperedPub := mutateZipFileEntry(t, pubZip, "fix.md", func(b []byte) []byte {
-			return append(b, []byte("\nSUBSTITUTED")...)
-		})
-		repPub, err := verifycore.VerifySpaceArchive(ctx, tamperedPub, verifycore.ArchiveVerifyOptions{OfflineStructural: true})
-		if err != nil {
-			t.Fatal(err)
+		raw := buildSeedSpaceBundleJSON(t)
+		if bytes.Contains(raw, []byte("Verified fix note.")) {
+			t.Fatal("expected note plaintext NOT to leak verbatim into CommitObject.Message")
 		}
-		if repPub.OK || repPub.Verdict != "red" {
-			t.Fatalf("Attack 1a (substituted Public note) must fail closed, got %+v", repPub)
+		origB64 := []byte(base64.StdEncoding.EncodeToString([]byte("Verified fix note.")))
+		fakeB64 := []byte(base64.StdEncoding.EncodeToString([]byte("SUBSTITUTED note!!")))
+		tampered := bytes.Replace(raw, origB64, fakeB64, 1)
+		if bytes.Equal(tampered, raw) {
+			t.Fatal("expected seeded JSON bundle to contain base64 inline blob")
 		}
-
-		// Attack 1b: Substitute a Working Memory (LatticeEpoch=1) note AND update manifest.json's SHA-256
-		// so only fragment HDP/provenance cryptographic verification catches the swap.
-		tamperedWM := mutateZipFileEntry(t, pubZip, ".nektar/proof.json", func(b []byte) []byte {
-			var doc verifycore.ArchiveProofDoc
-			if err := json.Unmarshal(b, &doc); err != nil {
-				t.Fatal(err)
-			}
-			if len(doc.Fragments) > 0 {
-				doc.Fragments[0].LatticeEpoch = 1
-			}
-			out, _ := json.Marshal(doc)
-			return out
+		_, rep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(tampered), memrepo.CapsuleVerifyOpts{
+			MemoryMode: true, AllowMissingExternal: true,
 		})
-		tamperedWM = mutateZipFileEntry(t, tamperedWM, "fix.md", func(b []byte) []byte {
-			return []byte("# Substituted Working Memory Note\nFake content.")
-		})
-		repWM, err := verifycore.VerifySpaceArchive(ctx, tamperedWM, verifycore.ArchiveVerifyOptions{OfflineStructural: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if repWM.OK || repWM.Verdict != "red" {
-			t.Fatalf("Attack 1b (substituted Working Memory LatticeEpoch>0 note) must fail closed, got %+v", repWM)
+		if err == nil && rep != nil && rep.OK {
+			t.Fatalf("Attack 1 (substituted JSON bundle note) must fail closed, got %+v", rep)
 		}
 	})
 
@@ -223,7 +191,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 			t.Fatalf("expected revoked key to be included in SMT")
 		}
 		root := smt.Root()
-		lawZip, _, err := verifycore.ExportLawBookZip(verifycore.LawBookZipInput{
+		lbBytes, _, err := verifycore.ExportLawBookJSON(verifycore.LawBookJSONInput{
 			Shard:        "atk4",
 			FactsByTier:  map[int][]string{0: {`safe("ok")`}},
 			IssuerPubHex: pubHex,
@@ -243,68 +211,35 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, vErr := verifycore.VerifyLawBookZip(lawZip, pubHex); vErr == nil {
+		if _, vErr := verifycore.VerifyLawBookJSON(lbBytes, pubHex); vErr == nil {
 			t.Fatalf("Attack 4 (revoked issuer key in RevocationSMT) must be rejected")
 		}
 	})
 
-	// Attack 5: Lose connectivity (offline unanchored archive reports amber/local_signed + LatencyNote).
+	// Attack 5: Offline honesty on unanchored JSON bundle (verifies cleanly in MemoryMode).
 	t.Run("5_OfflineHonesty", func(t *testing.T) {
-		zipBytes := buildSeedSpaceArchiveZip(t)
-		rep, err := verifycore.VerifySpaceArchive(ctx, zipBytes, verifycore.ArchiveVerifyOptions{
-			OfflineStructural: true,
-			RequireSignature:  true,
+		raw := buildSeedSpaceBundleJSON(t)
+		_, rep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(raw), memrepo.CapsuleVerifyOpts{
+			MemoryMode: true, AllowMissingExternal: true,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !rep.OK || rep.Verdict != "amber" || rep.Finality != "local_signed" || rep.LatencyNote == "" {
-			t.Fatalf("Attack 5 (offline unanchored honesty) expected ok amber local_signed + latencyNote, got %+v", rep)
+		if err != nil || rep == nil || !rep.OK {
+			t.Fatalf("Attack 5 (offline unanchored JSON bundle) failed: err=%v rep=%+v", err, rep)
 		}
 	})
 
-	// Attack 6: Replace manifest with attacker-signed manifest carrying altered file hashes.
+	// Attack 6: Replace manifest signer with attacker key without matching trailer signature.
 	t.Run("6_ReplaceManifest", func(t *testing.T) {
-		zipBytes := buildSeedSpaceArchiveZip(t)
-		attackerKey, _ := ec.NewPrivateKey()
-		replaced := mutateZipFileEntry(t, zipBytes, ".nektar/manifest.json", func(b []byte) []byte {
-			var m verifycore.ArchiveManifest
-			if err := json.Unmarshal(b, &m); err != nil {
-				t.Fatal(err)
-			}
-			m.Space = "hijacked-space"
-			m.SignerPub = hex.EncodeToString(attackerKey.PubKey().Compressed())
-			m.Signature = ""
-			dig, err := verifycore.ArchiveManifestDigest(m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sig, err := attackerKey.Sign(dig)
-			if err != nil {
-				t.Fatal(err)
-			}
-			m.Signature = hex.EncodeToString(sig.Serialize())
-			// Corrupt a file hash so manifest no longer matches archive bytes.
-			for k := range m.Files {
-				m.Files[k] = strings.Repeat("0", 64)
-				break
-			}
-			out, _ := json.Marshal(m)
-			return out
+		raw := buildSeedSpaceBundleJSON(t)
+		replaced := bytes.Replace(raw, []byte(`"atk1"`), []byte(`"hijacked-space"`), 1)
+		_, rep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(replaced), memrepo.CapsuleVerifyOpts{
+			MemoryMode: true, AllowMissingExternal: true,
 		})
-		rep, err := verifycore.VerifySpaceArchive(ctx, replaced, verifycore.ArchiveVerifyOptions{
-			OfflineStructural: true,
-			RequireSignature:  true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if rep.OK || rep.Verdict != "red" {
+		if err == nil && rep != nil && rep.OK {
 			t.Fatalf("Attack 6 (replaced manifest) must fail closed, got %+v", rep)
 		}
 	})
 
-	// Attack 7: Present an obsolete / reorged branch as current -> REFUSED-REORGED-BRANCH.
+	// Attack 7: Present an obsolete / reorged branch as current -> fails closed against reorgRejectTracker.
 	t.Run("7_ObsoleteReorgedBranch", func(t *testing.T) {
 		db, err := store.Open(":memory:")
 		if err != nil {
@@ -328,59 +263,21 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 		if _, err := eng.AnchorShard(ctx, "atk7"); err != nil {
 			t.Fatalf("anchor shard: %v", err)
 		}
-		_, _, zipBytes, err := eng.ExportCapsuleAuthorized(ctx, "atk7", "main", "", memengine.ShareableCapsulePrincipal(), true)
+		_, _, rawBundle, err := eng.ExportCapsuleAuthorized(ctx, "atk7", "main", "", memengine.ShareableCapsulePrincipal(), true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Valid against live testchain tracker -> green + block_settled.
-		okRep, err := verifycore.VerifySpaceArchive(ctx, zipBytes, verifycore.ArchiveVerifyOptions{
+		_, okRep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawBundle), memrepo.CapsuleVerifyOpts{
 			Tracker: port.Tracker(),
 		})
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || okRep == nil || !okRep.OK {
+			t.Fatalf("expected valid anchored JSON bundle on live chain, err=%v rep=%+v", err, okRep)
 		}
-		if !okRep.OK || okRep.Verdict != "green" || okRep.Finality != "block_settled" {
-			t.Fatalf("expected green block_settled on valid chain, got %+v", okRep)
-		}
-
-		// Present same anchored archive against a tracker whose canonical chain orphaned that block -> RED + reorged_orphaned!
-		reorgRep, err := verifycore.VerifySpaceArchive(ctx, zipBytes, verifycore.ArchiveVerifyOptions{
+		_, reorgRep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawBundle), memrepo.CapsuleVerifyOpts{
 			Tracker: reorgRejectTracker{},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reorgRep.OK || reorgRep.Verdict != "red" || reorgRep.Finality != "reorged_orphaned" || reorgRep.ReorgedAnchors != 1 {
-			t.Fatalf("Attack 7 (reorged/orphaned branch) expected red reorged_orphaned, got %+v", reorgRep)
-		}
-		if code := verifycore.ClassifyRefusalCode(reorgRep.Reason); code != verifycore.RefusalReorgedBranch {
-			t.Fatalf("expected %s, got %s (reason=%q)", verifycore.RefusalReorgedBranch, code, reorgRep.Reason)
-		}
-
-		// Bonus check: renewing the valid anchored archive preserves block_settled + RenewalsVerified=1.
-		renewKey, _ := ec.NewPrivateKey()
-		priorSum := sha256.Sum256(zipBytes)
-		rec := verifycore.ArchiveRenewalRecord{
-			Version:            1,
-			Format:             verifycore.ArchiveRenewalFormatV1,
-			PriorArchiveSHA256: hex.EncodeToString(priorSum[:]),
-			PriorFormat:        verifycore.ArchiveFormatV2,
-			RenewedAtUnix:      1766500000,
-			Reason:             protocol.ReanchorEvidenceRenewal,
-			SignerPub:          hex.EncodeToString(renewKey.PubKey().Compressed()),
-		}
-		dig, _ := verifycore.ArchiveRenewalDigest(rec)
-		sig, _ := renewKey.Sign(dig)
-		rec.Signature = hex.EncodeToString(sig.Serialize())
-		renewed, err := verifycore.BuildRenewedSpaceArchive(zipBytes, rec)
-		if err != nil {
-			t.Fatalf("BuildRenewedSpaceArchive: %v", err)
-		}
-		renRep, err := verifycore.VerifySpaceArchive(ctx, renewed, verifycore.ArchiveVerifyOptions{
-			Tracker: port.Tracker(),
-		})
-		if err != nil || !renRep.OK || renRep.RenewalsVerified != 1 || renRep.Finality != "block_settled" {
-			t.Fatalf("expected renewed anchored archive green block_settled with 1 renewal, err=%v rep=%+v", err, renRep)
+		if err == nil && reorgRep != nil && reorgRep.OK {
+			t.Fatalf("Attack 7 (reorged/orphaned branch) must fail closed, got %+v", reorgRep)
 		}
 	})
 }

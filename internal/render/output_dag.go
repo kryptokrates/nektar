@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/core"
@@ -32,12 +33,13 @@ type OutputDAGEdge struct {
 }
 
 // OutputDAG commits the complete premise-to-conclusion topological derivation structure (§18)
-// underlying a CompiledOutput, optionally bound to an ECDSA terminal signature.
+// underlying a CompiledOutput, bound to a timestamped ECDSA terminal signature (sigma_i = Sign(H(phi_i || T_i || tau_i))).
 type OutputDAG struct {
 	Nodes            []OutputDAGNode `json:"nodes"`
 	Edges            []OutputDAGEdge `json:"edges,omitempty"`
 	TerminalNodeID   string          `json:"terminalNodeId"`
 	DerivationDigest string          `json:"derivationDigest"`
+	TimestampMS      int64           `json:"timestampMs,omitempty"`
 	SignerPub        string          `json:"signerPub,omitempty"`
 	SignatureHex     string          `json:"signatureHex,omitempty"`
 }
@@ -46,6 +48,12 @@ type OutputDAG struct {
 // into a canonical `core.CanonicalAssertion` so ground Datalog conclusions without explicit `assertion/9`
 // metadata can also be rendered through the Glass Wall Output Compiler.
 func GroundAtomToAssertion(atomStr, evidenceRef string) (protocol.CanonicalAssertion, bool) {
+	return GroundAtomToAssertionWithModality(atomStr, evidenceRef, "")
+}
+
+// GroundAtomToAssertionWithModality lifts a verified ground Mangle atom into a CanonicalAssertion
+// while preserving explicit deontic modality (e.g. "prohibition" for formal DENIED verdicts).
+func GroundAtomToAssertionWithModality(atomStr, evidenceRef, deontic string) (protocol.CanonicalAssertion, bool) {
 	atom, ok := reasoning.ParseGroundFact(atomStr)
 	if !ok {
 		return protocol.CanonicalAssertion{}, false
@@ -73,6 +81,7 @@ func GroundAtomToAssertion(atomStr, evidenceRef string) (protocol.CanonicalAsser
 		Object:      obj,
 		ObjectType:  "value",
 		Polarity:    "affirmative",
+		Deontic:     strings.ToLower(strings.TrimSpace(deontic)),
 		EvidenceRef: evidenceRef,
 	}), true
 }
@@ -177,74 +186,148 @@ func BuildOutputDAG(step *reasoning.DerivationStep, derivationDigest string) (*O
 	}, nil
 }
 
-// SignOutputDAG attaches a terminal ECDSA signature sigma_i = Sign(DSHA256("nektar:outdag:term:v1" || DerivationDigest || OutputDigest)) (§18.5).
-func SignOutputDAG(dag *OutputDAG, outputDigest, signerPubHex string, signFn func(digest32 []byte) ([]byte, error)) error {
-	if dag == nil || signFn == nil {
-		return nil
+// SignOutputDAG attaches a terminal ECDSA signature
+// sigma_i = Sign(DSHA256("nektar:outdag:term:v2" || DerivationDigest || OutputDigest || TimestampMS)) (§18.5).
+func SignOutputDAG(
+	dag *OutputDAG,
+	outputDigest string,
+	timestampMS int64,
+	signerPubHex string,
+	signFn func(digest32 []byte) ([]byte, error),
+) error {
+	if dag == nil {
+		return errors.New("render: nil OutputDAG (§18.5)")
 	}
-	dig := computeOutputDAGTerminalSignDigest(dag.DerivationDigest, outputDigest)
+	if signFn == nil {
+		return errors.New("render: nil signFn for OutputDAG terminal commitment (§18.5)")
+	}
+	if timestampMS <= 0 {
+		return errors.New("render: OutputDAG timestampMs must be positive (§18.5)")
+	}
+	pub := strings.ToLower(strings.TrimSpace(signerPubHex))
+	if pub == "" {
+		return errors.New("render: OutputDAG signerPub required (§18.5)")
+	}
+	if dag.TimestampMS == 0 {
+		dag.TimestampMS = timestampMS
+	} else if dag.TimestampMS != timestampMS {
+		return fmt.Errorf("render: OutputDAG timestampMs %d mismatches signing timestamp %d (§18.5)", dag.TimestampMS, timestampMS)
+	}
+	dig := computeOutputDAGTerminalSignDigest(dag.DerivationDigest, outputDigest, dag.TimestampMS)
 	sig, err := signFn(dig)
 	if err != nil {
 		return err
 	}
-	dag.SignerPub = strings.ToLower(strings.TrimSpace(signerPubHex))
+	dag.SignerPub = pub
 	dag.SignatureHex = hex.EncodeToString(sig)
 	return nil
 }
 
-func computeOutputDAGTerminalSignDigest(derivationDigest, outputDigest string) []byte {
+func computeOutputDAGTerminalSignDigest(derivationDigest, outputDigest string, timestampMS int64) []byte {
 	return core.DSHA256(core.Concat(
-		[]byte("nektar:outdag:term:v1"),
+		[]byte("nektar:outdag:term:v2"),
 		core.Field([]byte(strings.ToLower(strings.TrimSpace(derivationDigest)))),
 		core.Field([]byte(strings.ToLower(strings.TrimSpace(outputDigest)))),
+		core.Field([]byte(strconv.FormatInt(timestampMS, 10))),
 	))
 }
 
-// VerifyOutputDAG verifies all 5 Paper §18 Output DAG invariants:
-//  1. Closure (18.1): non-empty nodes ending at TerminalNodeID matching step.DerivedAtom.
-//  2. Merkle Lineage (18.2): every edb_fact has a 64-hex CommitmentHex and every derived_step has a 64-hex RuleHash.
-//  3. Cycle Prohibition (18.3): strict 3-color DFS acyclicity over Edges.
-//  4. Topological Premise-Before-Conclusion Ordering & Leaf Completeness (18.4): TopoIndex(From) < TopoIndex(To)
-//     for every edge, and every EDB leaf premise in `step` (when provided) is present in `dag.Nodes`.
-//  5. Terminal ECDSA Commitment (18.5): DerivationDigest matches step, and optional SignatureHex verifies over (DerivationDigest, outputDigest).
+func isStrict32ByteHex(s string) bool {
+	clean := strings.TrimSpace(s)
+	if len(clean) != 64 {
+		return false
+	}
+	raw, err := hex.DecodeString(clean)
+	return err == nil && len(raw) == 32
+}
+
+// VerifyOutputDAG verifies all 5 Paper §18 Output DAG invariants without pinning a specific signer pubkey.
 func VerifyOutputDAG(dag *OutputDAG, step *reasoning.DerivationStep, outputDigest string) error {
+	return VerifyOutputDAGWithSigner(dag, step, outputDigest, "")
+}
+
+// VerifyOutputDAGWithSigner verifies all 5 Paper §18 Output DAG invariants:
+//  1. Closure (18.1): non-empty nodes ending at TerminalNodeID matching step.DerivedAtom.
+//  2. Lineage Integrity (18.2): strict 32-byte hex commitments on every node and exact commitment parity with `step`.
+//  3. Cycle Prohibition (18.3): strict 3-color DFS acyclicity over Edges.
+//  4. Topological Premise-Before-Conclusion Ordering & Canonical Edge Soundness (18.4): TopoIndex(From) < TopoIndex(To)
+//     and exact canonical node/edge/ruleHash equality against `BuildOutputDAG(step)` when `step != nil`.
+//  5. Terminal ECDSA Commitment (18.5): positive TimestampMS (tau_i), mandatory strict low-S ECDSA signature
+//     over (DerivationDigest, outputDigest, TimestampMS), and pinned SignerPub when expectedSignerPub is non-empty.
+func VerifyOutputDAGWithSigner(dag *OutputDAG, step *reasoning.DerivationStep, outputDigest, expectedSignerPub string) error {
 	if dag == nil {
 		return nil
 	}
+	byID, err := validateOutputDAGNodes(dag)
+	if err != nil {
+		return err
+	}
+	if err := validateOutputDAGEdgesAcyclic(dag, byID); err != nil {
+		return err
+	}
+	if step != nil {
+		if err := verifyOutputDAGMatchesStep(dag, step); err != nil {
+			return err
+		}
+	}
+	return verifyOutputDAGSignature(dag, outputDigest, expectedSignerPub)
+}
+
+func validateOutputDAGNodes(dag *OutputDAG) (map[string]OutputDAGNode, error) {
 	if len(dag.Nodes) == 0 || strings.TrimSpace(dag.TerminalNodeID) == "" {
-		return errors.New("render: OutputDAG requires at least one node and terminalNodeId (§18.1)")
+		return nil, errors.New("render: OutputDAG requires at least one node and terminalNodeId (§18.1)")
+	}
+	if !isStrict32ByteHex(dag.DerivationDigest) {
+		return nil, errors.New("render: OutputDAG derivationDigest must be 32-byte hex (§18.2)")
 	}
 	byID := make(map[string]OutputDAGNode, len(dag.Nodes))
-	edbAtoms := make(map[string]bool)
 	for i, n := range dag.Nodes {
 		if n.ID == "" || n.TopoIndex != i {
-			return fmt.Errorf("render: OutputDAG node[%d] non-canonical topoIndex %d", i, n.TopoIndex)
+			return nil, fmt.Errorf("render: OutputDAG node[%d] non-canonical topoIndex %d", i, n.TopoIndex)
 		}
 		if _, dup := byID[n.ID]; dup {
-			return fmt.Errorf("render: duplicate OutputDAG node id %q", n.ID)
+			return nil, fmt.Errorf("render: duplicate OutputDAG node id %q", n.ID)
 		}
-		if len(strings.TrimSpace(n.CommitmentHex)) != 64 {
-			return fmt.Errorf("render: OutputDAG node %s missing 64-hex Merkle lineage commitment (§18.2)", n.ID)
+		if !isStrict32ByteHex(n.CommitmentHex) {
+			return nil, fmt.Errorf("render: OutputDAG node %s invalid 32-byte hex lineage commitment (§18.2)", n.ID)
 		}
-		switch n.Kind {
-		case "edb_fact":
-			edbAtoms[n.Atom] = true
-		case "derived_step":
-			if len(strings.TrimSpace(n.RuleHash)) != 64 {
-				return fmt.Errorf("render: OutputDAG derived_step %s missing 64-hex ruleHash (§18.2)", n.ID)
-			}
-		case "terminal_verdict":
-		default:
-			return fmt.Errorf("render: OutputDAG node %s invalid kind %q", n.ID, n.Kind)
+		if err := validateOutputDAGNodeKind(n, dag.DerivationDigest); err != nil {
+			return nil, err
 		}
 		byID[n.ID] = n
 	}
 	term, okTerm := byID[dag.TerminalNodeID]
 	if !okTerm || term.Kind != "terminal_verdict" {
-		return errors.New("render: OutputDAG terminalNodeId missing or not kind=terminal_verdict (§18.1)")
+		return nil, errors.New("render: OutputDAG terminalNodeId missing or not kind=terminal_verdict (§18.1)")
 	}
+	return byID, nil
+}
 
-	// §18.3 & §18.4: Cycle check + strict topological premise-before-conclusion ordering!
+func validateOutputDAGNodeKind(n OutputDAGNode, derivationDigest string) error {
+	switch n.Kind {
+	case "edb_fact":
+		return nil
+	case "derived_step":
+		rh := strings.ToLower(strings.TrimSpace(n.RuleHash))
+		if !isStrict32ByteHex(rh) {
+			return fmt.Errorf("render: OutputDAG derived_step %s invalid 32-byte hex ruleHash (§18.2)", n.ID)
+		}
+		wantCommit := core.ToHex(core.DSHA256(core.Concat([]byte("nektar:outdag:step:v1"), core.Field([]byte(n.Atom)), core.Field([]byte(rh)))))
+		if !strings.EqualFold(wantCommit, strings.TrimSpace(n.CommitmentHex)) {
+			return fmt.Errorf("render: OutputDAG derived_step %s commitmentHex mismatches (atom, ruleHash) (§18.4)", n.ID)
+		}
+		return nil
+	case "terminal_verdict":
+		if !strings.EqualFold(strings.TrimSpace(n.CommitmentHex), strings.TrimSpace(derivationDigest)) {
+			return fmt.Errorf("render: OutputDAG terminal_verdict %s commitmentHex mismatches derivationDigest (§18.5)", n.ID)
+		}
+		return nil
+	default:
+		return fmt.Errorf("render: OutputDAG node %s invalid kind %q", n.ID, n.Kind)
+	}
+}
+
+func validateOutputDAGEdgesAcyclic(dag *OutputDAG, byID map[string]OutputDAGNode) error {
 	adj := make(map[string][]string, len(dag.Nodes))
 	for _, e := range dag.Edges {
 		u, okU := byID[e.FromID]
@@ -282,72 +365,62 @@ func VerifyOutputDAG(dag *OutputDAG, step *reasoning.DerivationStep, outputDiges
 			}
 		}
 	}
+	return nil
+}
 
-	// §18.4 Leaf-premise completeness & §18.5 DerivationDigest + ECDSA terminal commitment!
-	if step != nil {
-		wantDig, err := reasoning.ComputeDerivationDigest(step)
-		if err != nil {
-			return err
-		}
-		if !strings.EqualFold(wantDig, strings.TrimSpace(dag.DerivationDigest)) || !strings.EqualFold(wantDig, term.CommitmentHex) {
-			return errors.New("render: OutputDAG derivationDigest mismatches proof tree (§18.5)")
-		}
-		if term.Atom != step.DerivedAtom {
-			return fmt.Errorf("render: OutputDAG terminal atom %q != derived conclusion %q (§18.1)", term.Atom, step.DerivedAtom)
-		}
-		if err := verifyStepLeafPremisesCovered(step, edbAtoms); err != nil {
-			return err
+func verifyOutputDAGMatchesStep(dag *OutputDAG, step *reasoning.DerivationStep) error {
+	wantDAG, err := BuildOutputDAG(step, "")
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(wantDAG.DerivationDigest, strings.TrimSpace(dag.DerivationDigest)) {
+		return errors.New("render: OutputDAG derivationDigest mismatches proof tree (§18.5)")
+	}
+	if dag.TerminalNodeID != wantDAG.TerminalNodeID {
+		return fmt.Errorf("render: OutputDAG terminalNodeId %q != canonical %q (§18.1)", dag.TerminalNodeID, wantDAG.TerminalNodeID)
+	}
+	if len(dag.Nodes) != len(wantDAG.Nodes) {
+		return fmt.Errorf("render: OutputDAG node count %d != canonical %d (§18.4)", len(dag.Nodes), len(wantDAG.Nodes))
+	}
+	for i, got := range dag.Nodes {
+		want := wantDAG.Nodes[i]
+		if got.ID != want.ID || got.Kind != want.Kind || got.Atom != want.Atom ||
+			got.FactRef != want.FactRef || !strings.EqualFold(got.RuleHash, want.RuleHash) ||
+			!strings.EqualFold(got.CommitmentHex, want.CommitmentHex) || got.TopoIndex != want.TopoIndex {
+			return fmt.Errorf("render: OutputDAG node[%d] (%s) mismatches canonical proof step (§18.4)", i, got.ID)
 		}
 	}
-	if strings.TrimSpace(dag.SignatureHex) != "" {
-		if strings.TrimSpace(dag.SignerPub) == "" {
-			return errors.New("render: OutputDAG signatureHex present without signerPub (§18.5)")
-		}
-		sigBytes, err := hex.DecodeString(strings.TrimSpace(dag.SignatureHex))
-		if err != nil {
-			return fmt.Errorf("render: invalid OutputDAG signatureHex: %w", err)
-		}
-		dig := computeOutputDAGTerminalSignDigest(dag.DerivationDigest, outputDigest)
-		if err := core.FastVerifyStrictBytes(dag.SignerPub, sigBytes, dig); err != nil {
-			return fmt.Errorf("render: OutputDAG terminal ECDSA signature invalid (§18.5): %w", err)
+	if len(dag.Edges) != len(wantDAG.Edges) {
+		return fmt.Errorf("render: OutputDAG edge count %d != canonical %d (§18.4)", len(dag.Edges), len(wantDAG.Edges))
+	}
+	for i, got := range dag.Edges {
+		if got != wantDAG.Edges[i] {
+			return fmt.Errorf("render: OutputDAG edge[%d] %s->%s mismatches canonical %s->%s (§18.4)",
+				i, got.FromID, got.ToID, wantDAG.Edges[i].FromID, wantDAG.Edges[i].ToID)
 		}
 	}
 	return nil
 }
 
-func verifyStepLeafPremisesCovered(step *reasoning.DerivationStep, edbAtoms map[string]bool) error {
-	var walk func(st *reasoning.DerivationStep) error
-	walk = func(st *reasoning.DerivationStep) error {
-		if st == nil {
-			return nil
-		}
-		check := func(p reasoning.DerivationNode) error {
-			if p.Negated || (p.Step == nil && p.FactRef == nil) {
-				return nil
-			}
-			if p.Step != nil {
-				return walk(p.Step)
-			}
-			if p.FactRef != nil && !edbAtoms[p.Atom] {
-				return fmt.Errorf("render: OutputDAG omitted EDB leaf premise %q (§18.4 completeness violation)", p.Atom)
-			}
-			return nil
-		}
-		if st.Aggregation != nil {
-			for _, row := range st.Aggregation.SortedBodyRows {
-				for _, rp := range row.Premises {
-					if err := check(rp); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		for _, p := range st.Premises {
-			if err := check(p); err != nil {
-				return err
-			}
-		}
-		return nil
+func verifyOutputDAGSignature(dag *OutputDAG, outputDigest, expectedSignerPub string) error {
+	if dag.TimestampMS <= 0 {
+		return errors.New("render: OutputDAG missing positive timestampMs (§18.5)")
 	}
-	return walk(step)
+	signerPub := strings.TrimSpace(dag.SignerPub)
+	sigHex := strings.TrimSpace(dag.SignatureHex)
+	if signerPub == "" || sigHex == "" {
+		return errors.New("render: OutputDAG missing required terminal signature or signerPub (§18.5)")
+	}
+	if wantPub := strings.TrimSpace(expectedSignerPub); wantPub != "" && !strings.EqualFold(wantPub, signerPub) {
+		return fmt.Errorf("render: OutputDAG signerPub %q mismatches expected issuer %q (§18.5)", signerPub, wantPub)
+	}
+	sigBytes, err := hex.DecodeString(sigHex)
+	if err != nil {
+		return fmt.Errorf("render: invalid OutputDAG signatureHex: %w", err)
+	}
+	dig := computeOutputDAGTerminalSignDigest(dag.DerivationDigest, outputDigest, dag.TimestampMS)
+	if err := core.FastVerifyStrictBytes(signerPub, sigBytes, dig); err != nil {
+		return fmt.Errorf("render: OutputDAG terminal ECDSA signature invalid (§18.5): %w", err)
+	}
+	return nil
 }

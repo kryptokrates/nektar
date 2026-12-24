@@ -61,6 +61,7 @@ type Toolbox struct {
 	dataDir           string
 	sessionAudit      *bstack.SessionAuditWriter
 	ensureOfferTunnel func(hubURL string)
+	freshness         *freshnessManager
 	companionVerify   func(ctx context.Context, tok string) *judge.ReceiptVerification
 	mu                sync.RWMutex
 }
@@ -94,6 +95,26 @@ func (tb *Toolbox) SetEnsureOfferTunnel(fn func(hubURL string)) {
 	tb.mu.Lock()
 	tb.ensureOfferTunnel = fn
 	tb.mu.Unlock()
+}
+
+// SetFreshness attaches the App's freshness watcher & cache for MCP verify parity.
+func (tb *Toolbox) SetFreshness(fm *freshnessManager) {
+	if tb == nil {
+		return
+	}
+	tb.mu.Lock()
+	tb.freshness = fm
+	tb.mu.Unlock()
+}
+
+func (tb *Toolbox) currentFreshness() *freshnessManager {
+	if tb == nil {
+		return nil
+	}
+	tb.mu.RLock()
+	fm := tb.freshness
+	tb.mu.RUnlock()
+	return fm
 }
 
 func (tb *Toolbox) triggerOfferTunnel(hubURL string) {

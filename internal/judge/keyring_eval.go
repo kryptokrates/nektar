@@ -33,6 +33,7 @@ type SealedLawBookRecord struct {
 	Tier       int                     `json:"tier"`
 	Domain     string                  `json:"domain"`
 	Epoch      uint64                  `json:"epoch"`
+	Class      string                  `json:"class,omitempty"`
 	IsRule     bool                    `json:"isRule,omitempty"`
 	HDP        string                  `json:"hdp"`
 	Provenance []byte                  `json:"provenance,omitempty"`
@@ -213,6 +214,7 @@ type unlockedLawBookFacts struct {
 	assertionsBySeq map[int64][]protocol.CanonicalAssertion
 	plainBySeq      map[int64][]byte
 	tierBySeq       map[int64]int
+	classBySeq      map[int64]string
 	refinesBySeq    map[int64][]core.RefinementEdge
 }
 
@@ -228,6 +230,7 @@ func unlockLawBookFactsWithSignerGate(
 		assertionsBySeq: make(map[int64][]protocol.CanonicalAssertion),
 		plainBySeq:      make(map[int64][]byte, len(records)),
 		tierBySeq:       make(map[int64]int, len(records)),
+		classBySeq:      make(map[int64]string, len(records)),
 		refinesBySeq:    make(map[int64][]core.RefinementEdge),
 	}
 	sess := lattice.NewKeyRingSession(kr, manifests)
@@ -248,6 +251,9 @@ func unlockLawBookFactsWithSignerGate(
 		out.seqs = append(out.seqs, rec.Seq)
 		out.plainBySeq[rec.Seq] = plain
 		out.tierBySeq[rec.Seq] = rec.Tier
+		if cls := strings.TrimSpace(rec.Class); cls != "" {
+			out.classBySeq[rec.Seq] = cls
+		}
 		if len(assertions) > 0 {
 			out.assertionsBySeq[rec.Seq] = assertions
 		}

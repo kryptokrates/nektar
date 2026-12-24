@@ -13,6 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/ipcutil"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
 )
@@ -362,8 +363,13 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks(in DoctorToolInput) ([]DoctorChe
 
 // doctorCustodyIsolationCheck honestly distinguishes Personal mode from Hardened §7 mode.
 func doctorCustodyIsolationCheck(in DoctorToolInput) DoctorCheck {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("NEKTAR_CUSTODY_MODE")), "keyless-broker") && strings.TrimSpace(os.Getenv("NEKTAR_SIGNER_ENDPOINT")) != "" && strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) != "" {
-		return DoctorCheck{Name: "custody_isolation", Status: "green", Detail: "Hardened §7 mode (keyless-broker + peer-auth nektar-signer + cold operator pubkey)"}
+	ep, op := strings.TrimSpace(os.Getenv("NEKTAR_SIGNER_ENDPOINT")), strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY"))
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("NEKTAR_CUSTODY_MODE")), "keyless-broker") && ep != "" && op != "" {
+		info, err := ipcutil.ProbeSigner(context.Background(), ep)
+		if err != nil {
+			return DoctorCheck{Name: "custody_isolation", Status: "amber", Detail: fmt.Sprintf("Hardened §7 signer unreachable (%s): %v", ep, err)}
+		}
+		return DoctorCheck{Name: "custody_isolation", Status: "green", Detail: fmt.Sprintf("Hardened §7 mode (signer live: backend=%s seal=%s peerVerified=%v)", info.CryptoBackend, info.SealKind, info.PeerVerified)}
 	}
 	st := "green"
 	if in.Strict || in.Mainnet || in.Hub {

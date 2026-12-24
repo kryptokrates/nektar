@@ -18,34 +18,8 @@ import (
 	"github.com/lightwebinc/bcommon/wirewallet"
 
 	"github.com/kryptokrates/nektar-core/ipc"
-	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/signer"
-	"github.com/kryptokrates/nektar-core/wallet"
 )
-
-type walletBackend struct {
-	eng *wallet.Engine
-}
-
-func (b *walletBackend) IdentityPubHex() string {
-	return b.eng.IdentityPubHex()
-}
-
-func (b *walletBackend) SigningPubKeyHex(context.Context) (string, error) {
-	return b.eng.IdentityPubHex(), nil
-}
-
-func (b *walletBackend) SignDigest(_ context.Context, _ []byte) (string, string, error) {
-	return "", b.IdentityPubHex(), fmt.Errorf("nektar-signer: digest signing requires explicit domain-bound wallet action wiring")
-}
-
-func (b *walletBackend) MintKeyRing(_ context.Context, _ lattice.KeyRingRequest) (*lattice.KeyRing, error) {
-	return nil, fmt.Errorf("nektar-signer: lattice state attachment pending full hardened provisioning")
-}
-
-func (b *walletBackend) UnlockLockedVaultItem(_ context.Context, _ string, _ int64) ([]byte, error) {
-	return nil, fmt.Errorf("nektar-signer: Locked Vault unlock requires interactive/cold-key hardware provisioning")
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -54,7 +28,7 @@ func main() {
 }
 
 func run() error {
-	network := flag.String("network", "main", "network profile (main | testnet)")
+	network := flag.String("network", "main", "network profile (main | testnet | memory)")
 	dataDir := flag.String("data-dir", "", "custody data directory owned exclusively by signer OS principal")
 	endpoint := flag.String("endpoint", "", "peer-authenticated IPC endpoint (default: OS-native nektar-<net>-signer)")
 	allowSID := flag.String("allow-sid", "", "comma-separated authorized client Windows SIDs")
@@ -72,14 +46,14 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("nektar-signer: init key seal provider: %w", err)
 	}
-	eng, err := wallet.Open(wallet.Config{
-		Dir:     filepath.Join(dir, "wallet"),
-		Mainnet: *network == "main",
-	})
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	backend, err := openCustodyBackend(ctx, *network, dir)
 	if err != nil {
-		return fmt.Errorf("nektar-signer: open wallet custody: %w", err)
+		return fmt.Errorf("nektar-signer: open custody backend: %w", err)
 	}
-	defer func() { _ = eng.Close() }()
+	defer func() { _ = backend.Close() }()
 
 	ep := strings.TrimSpace(*endpoint)
 	if ep == "" {
@@ -99,10 +73,10 @@ func run() error {
 	}
 
 	broker, err := signer.NewBroker(signer.Config{
-		Backend:        &walletBackend{eng: eng},
+		Backend:        backend,
 		Seal:           seal,
 		OperatorPubHex: strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")),
-		WalletHandler:  wirewallet.Serve(eng),
+		WalletHandler:  wirewallet.Serve(backend.port.WalletInterface()),
 	})
 	if err != nil {
 		return fmt.Errorf("nektar-signer: init broker: %w", err)
@@ -113,8 +87,6 @@ func run() error {
 	}
 	srv := ipc.NewHTTPServer(pol, broker.Handler())
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()

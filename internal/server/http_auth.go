@@ -10,6 +10,7 @@ import (
 
 	"github.com/bsv-blockchain/go-sdk/auth/brc104"
 	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/ipc"
 	"github.com/lightwebinc/bstore/auth104"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
@@ -113,8 +114,8 @@ func (a *App) withAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		if !a.authConfigured() {
-			// Unauthenticated bare-metal loopback (dev/testnet/memory): local owner context.
+		if _, peerOK := ipc.PeerFromContext(r.Context()); peerOK || !a.authConfigured() {
+			// Kernel-verified IPC peer (ipc.NewHTTPServer) or unauthenticated bare-metal loopback.
 			ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: true, IsOperator: true}), r)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -190,7 +191,7 @@ func (a *App) withOperatorAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		if !a.authConfigured() {
+		if _, peerOK := ipc.PeerFromContext(r.Context()); peerOK || !a.authConfigured() {
 			ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: true, IsOperator: true}), r)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return

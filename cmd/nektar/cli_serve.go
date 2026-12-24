@@ -22,6 +22,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar/internal/ipcutil"
 	"github.com/kryptokrates/nektar/internal/server"
 
 	"github.com/kryptokrates/nektar-core/protocol"
@@ -41,6 +42,7 @@ type serveOptions struct {
 	offline   bool
 	publicURL string
 	hosts     string
+	ipc       ipcutil.IPCFlags
 }
 
 func parseServeFlags(args []string) (serveOptions, error) {
@@ -56,6 +58,8 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	offlineFlag := fs.Bool("offline", false, "Strict offline mode: zero outbound network calls, zero auto-anchoring, zero P2P/Hub sync")
 	publicURLFlag := fs.String("public-url", os.Getenv("NEKTAR_PUBLIC_URL"), "Publicly reachable HTTP base URL")
 	hostsFlag := fs.String("hosts", os.Getenv("NEKTAR_MARKET_HOSTS"), "Comma-separated bare-origin overlay host URLs to join")
+	var ipcCfg ipcutil.IPCFlags
+	ipcutil.BindFlags(fs, &ipcCfg, os.Getenv("NEKTAR_RULES_IPC"))
 	if err := fs.Parse(args); err != nil {
 		return serveOptions{}, err
 	}
@@ -133,6 +137,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 		offline:   effOffline,
 		publicURL: *publicURLFlag,
 		hosts:     *hostsFlag,
+		ipc:       ipcCfg,
 	}, nil
 }
 
@@ -412,14 +417,24 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	defer attachLocalAnchorFlusher(ctx, st.rt)()
 	wireChainCallbacks(ctx, st.rt, st.hubNode)
 
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", st.opts.addr)
-	if err != nil {
+	var ln net.Listener
+	actualPort, actualURL := 0, ""
+	var serveErrCh chan error
+	var shutdownDone chan struct{}
+	var cancelDrain context.CancelFunc
+	if ep := strings.TrimSpace(st.opts.ipc.Endpoint); ep != "" {
+		if ln, _, err = ipcutil.ListenAndServe(ep, st.opts.ipc.AllowSID, st.opts.ipc.AllowUID, app.Handler()); err != nil {
+			return err
+		}
+		actualURL = "ipc://" + ep
+		serveErrCh, shutdownDone, cancelDrain = ipcutil.ServeHTTPWithDrain(ctx, ln, st.opts.ipc, app.Handler(), app.Close)
+	} else if ln, err = (&net.ListenConfig{}).Listen(ctx, "tcp", st.opts.addr); err != nil {
 		return err
+	} else {
+		actualPort = ln.Addr().(*net.TCPAddr).Port
+		actualURL = fmt.Sprintf("http://127.0.0.1:%d", actualPort)
+		serveErrCh, shutdownDone, cancelDrain = startServeHTTPServer(ctx, ln, app)
 	}
-	actualPort := ln.Addr().(*net.TCPAddr).Port
-	actualURL := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
-
-	serveErrCh, shutdownDone, cancelDrain := startServeHTTPServer(ctx, ln, app)
 	defer cancelDrain()
 
 	if overlayOrigin != "" {
@@ -488,7 +503,6 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(parentCtx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
 	releaseLock, lockErr := acquireServeLock(opts)
 	if lockErr != nil {
 		return lockErr
@@ -522,7 +536,6 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 	if !isOffline {
 		rt.mem.Chain().StartBackground(ctx)
 	}
-
 	var postBootWG sync.WaitGroup
 	bgCtx, cancelBG := context.WithCancel(ctx)
 	defer func() {

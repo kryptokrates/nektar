@@ -5,8 +5,28 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+var spendLimitSpecRe = regexp.MustCompile(`^([0-9]+)\s*([a-zA-Z]*)$`)
+
+// ParseSpendLimitSpec parses human spend cap strings like "50eur" or "5000sats".
+func ParseSpendLimitSpec(raw string) (amountStr, currency string, err error) {
+	m := spendLimitSpecRe.FindStringSubmatch(strings.TrimSpace(raw))
+	if len(m) != 3 {
+		return "", "", fmt.Errorf("invalid --spend-limit %q (examples: 50eur, 5000sats, 25usd, 100chf)", raw)
+	}
+	amountStr, currency = m[1], strings.ToLower(strings.TrimSpace(m[2]))
+	switch currency {
+	case "", "sats", "sat":
+		currency = "sats"
+	case "eur", "usd", "chf":
+	default:
+		return "", "", fmt.Errorf("unsupported currency %q in --spend-limit (supported: sats, eur, usd, chf)", currency)
+	}
+	return amountStr, currency, nil
+}
 
 // UpSummary holds structured data for rendering `nektar up` in quiet or verbose mode.
 type UpSummary struct {
@@ -99,6 +119,7 @@ type StatusSummary struct {
 	Space        string
 	AgentPulse   string
 	VaultSummary string
+	Defense24h   string
 	Blocked24h   int64
 	BlockedIs24h bool
 	RulesURL     string
@@ -149,6 +170,9 @@ func FormatStatusSummary(v StatusSummary, verbose bool) string {
 	}
 	if vault := strings.TrimSpace(v.VaultSummary); vault != "" {
 		fmt.Fprintf(&b, "  Vault   : %s\n", vault)
+	}
+	if def := strings.TrimSpace(v.Defense24h); def != "" {
+		fmt.Fprintf(&b, "  Defense : %s\n", def)
 	}
 	if len(v.ArmedClients) > 0 {
 		blocked := ""
@@ -409,4 +433,43 @@ func ParseRuleTestJSON(out []byte) (RuleTestSummary, bool) {
 		Receipt:   raw.Receipt,
 		ElapsedMs: raw.ElapsedMs,
 	}, true
+}
+
+// ColorizeStatusEspressoHoney applies the unified Espresso & Honey ANSI palette (#f7991b honey,
+// #4ade80 proven, #f87171 denied, #c4b5fd locked vault) when enableColor is true and NO_COLOR is unset.
+func ColorizeStatusEspressoHoney(plain string, enableColor bool) string {
+	if !enableColor || plain == "" {
+		return plain
+	}
+	const (
+		cReset = "\x1b[0m"
+		cHoney = "\x1b[38;2;247;153;27m"
+		cOk    = "\x1b[38;2;74;222;128m"
+		cBad   = "\x1b[38;2;248;113;113m"
+		cVault = "\x1b[38;2;196;181;253m"
+		cMut   = "\x1b[38;2;163;153;141m"
+	)
+	lines := strings.Split(plain, "\n")
+	for i, ln := range lines {
+		switch {
+		case strings.HasPrefix(ln, "● "):
+			lines[i] = cHoney + "●" + cReset + ln[len("●"):]
+		case strings.HasPrefix(ln, "○ "):
+			lines[i] = cMut + "○" + cReset + ln[len("○"):]
+		case strings.HasPrefix(ln, "  Space   :") || strings.HasPrefix(ln, "  Agents  :") || strings.HasPrefix(ln, "  Brain   :"):
+			k, rest, _ := strings.Cut(ln, ":")
+			lines[i] = cHoney + k + ":" + cReset + rest
+		case strings.HasPrefix(ln, "  Rules   :"):
+			k, rest, _ := strings.Cut(ln, ":")
+			rest = strings.Replace(rest, "ARMED", cOk+"ARMED"+cReset, 1)
+			if strings.Contains(rest, "blocked") {
+				rest = strings.Replace(rest, "blocked", cBad+"blocked"+cReset, 1)
+			}
+			lines[i] = cOk + k + ":" + cReset + rest
+		case strings.HasPrefix(ln, "  Vault   :") || strings.HasPrefix(ln, "  Defense :"):
+			k, rest, _ := strings.Cut(ln, ":")
+			lines[i] = cVault + k + ":" + cReset + rest
+		}
+	}
+	return strings.Join(lines, "\n")
 }

@@ -34,6 +34,7 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		InitialSheet:       cli.MapInitialSheetName(opts.Tab),
 		AutoStartEngines:   autoStart && !opts.TrayOnly,
 		StartMinimized:     opts.TrayOnly,
+		OpenBrowserApp:     opts.OpenUI,
 		ResolveEndpoints:   func() localapp.Endpoints { return resolveLocalAppEndpoints(opts.DataDir, effNet) },
 		DetectArmedClients: func() []string { return detectArmedGateClients("") },
 		LoadTriggers:       loadLocalAppTriggers,
@@ -153,6 +154,35 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 	}
 	cfg.VerifyToken = func(ctx context.Context, input string) (string, error) {
 		out, err := runSelfCLICaptured(ctx, "verify", strings.TrimSpace(input))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	cfg.VerifyPayload = func(ctx context.Context, filename string, rawBytes []byte, textInput string) (string, error) {
+		if len(rawBytes) == 0 {
+			return cfg.VerifyToken(ctx, textInput)
+		}
+		ext := ".zip"
+		low := strings.ToLower(strings.TrimSpace(filename))
+		switch {
+		case strings.HasSuffix(low, ".proof.html") || strings.HasSuffix(low, ".html"):
+			ext = ".proof.html"
+		case strings.HasSuffix(low, ".json"):
+			ext = ".receipt.json"
+		}
+		tmpF, err := os.CreateTemp("", "nektar-verify-*"+ext)
+		if err != nil {
+			return "", err
+		}
+		tmpPath := tmpF.Name()
+		defer func() { _ = os.Remove(tmpPath) }()
+		if _, wErr := tmpF.Write(rawBytes); wErr != nil {
+			_ = tmpF.Close()
+			return "", wErr
+		}
+		_ = tmpF.Close()
+		out, err := runSelfCLICaptured(ctx, "verify", "--offline", tmpPath)
 		if err != nil {
 			return "", err
 		}

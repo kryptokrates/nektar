@@ -24,6 +24,7 @@ var (
 	modKernel32                  = windows.NewLazySystemDLL("kernel32.dll")
 	modUser32                    = windows.NewLazySystemDLL("user32.dll")
 	modShcore                    = windows.NewLazySystemDLL("shcore.dll")
+	modDwmapi                    = windows.NewLazySystemDLL("dwmapi.dll")
 	procGetConsoleProcList       = modKernel32.NewProc("GetConsoleProcessList")
 	procGetConsoleWindow         = modKernel32.NewProc("GetConsoleWindow")
 	procShowWindow               = modUser32.NewProc("ShowWindow")
@@ -34,7 +35,25 @@ var (
 	procSetProcessDpiAwareCtx    = modUser32.NewProc("SetProcessDpiAwarenessContext")
 	procGetDpiForSystem          = modUser32.NewProc("GetDpiForSystem")
 	procSetProcessDpiAwareness   = modShcore.NewProc("SetProcessDpiAwareness")
+	procDwmSetWindowAttribute    = modDwmapi.NewProc("DwmSetWindowAttribute")
 )
+
+func applyImmersiveDarkTitlebar(hwnd uintptr) {
+	if hwnd == 0 || procDwmSetWindowAttribute.Find() != nil {
+		return
+	}
+	const (
+		dwmwaUseImmersiveDarkMode = 20
+		dwmwaCaptionColor         = 35
+		dwmwaTextColor            = 36
+	)
+	dark := uint32(1)
+	captionBGR := uint32(0x00121316) // #161312 Espresso
+	textBGR := uint32(0x00E7F1F6)    // #f6f1e7 Cream Ink
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaCaptionColor, uintptr(unsafe.Pointer(&captionBGR)), unsafe.Sizeof(captionBGR))
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaTextColor, uintptr(unsafe.Pointer(&textBGR)), unsafe.Sizeof(textBGR))
+}
 
 // enablePerMonitorDPIAwarenessV2 prevents Windows from bitmap-upscaling the WebView2 window
 // on 125%/150%/200% displays so text, borders, and icons render at native physical resolution.
@@ -106,8 +125,8 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	dpi := enablePerMonitorDPIAwarenessV2()
-	winW := uint(920) * dpi / 96
-	winH := uint(680) * dpi / 96
+	winW := uint(1040) * dpi / 96
+	winH := uint(720) * dpi / 96
 
 	hideExplorerConsoleIfSolo()
 
@@ -157,6 +176,7 @@ func Run(ctx context.Context, cfg Config) error {
 	defer w.Destroy()
 
 	hwnd := uintptr(w.Window())
+	applyImmersiveDarkTitlebar(hwnd)
 	tray := attachTrayAndCloseHide(hwnd, w, bridge)
 	defer tray.cleanup()
 

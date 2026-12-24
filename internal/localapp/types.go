@@ -75,6 +75,7 @@ type Config struct {
 	InitialSheet     string
 	AutoStartEngines bool
 	StartMinimized   bool
+	OpenBrowserApp   bool
 
 	ResolveEndpoints   func() Endpoints
 	LoadTriggers       func() []TriggerStat
@@ -94,4 +95,5 @@ type Config struct {
 	ConnectAgent     func(ctx context.Context, agentID string) (string, error)
 	TestRule         func(ctx context.Context, space, input string) (RuleTestResult, error)
 	VerifyToken      func(ctx context.Context, token string) (string, error)
+	VerifyPayload    func(ctx context.Context, filename string, rawBytes []byte, textInput string) (string, error)
 }

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed assets/*
+//go:embed assets
 var embeddedAssets embed.FS
 
 const (
@@ -93,9 +93,10 @@ func newBridgeServer(cfg Config) (*bridgeServer, error) {
 	mux.HandleFunc("/api/host/proof", b.withSession(b.handleProofAction))
 	mux.HandleFunc("/api/host/handoff", b.withSession(b.handleHandoffAction))
 	mux.HandleFunc("/api/host/export-md", b.withSession(b.handleExportMarkdown))
-	mux.HandleFunc("/api/host/verify", b.withSession(b.handleVerify))
+	mux.HandleFunc("/api/host/verify", b.withSession(b.handleVerifyUX))
 	mux.HandleFunc("/api/host/start-engines", b.withSession(b.handleStartEngines))
 	mux.HandleFunc("/api/host/stop-engines", b.withSession(b.handleStopEngines))
+	b.registerUXHostRoutes(mux)
 	mux.HandleFunc("/api/judge/", b.withSession(b.handleProxyJudge))
 	mux.HandleFunc("/api/memory/", b.withSession(b.handleProxyMemory))
 	mux.Handle("/", b.withHostGuard(fileSrv))

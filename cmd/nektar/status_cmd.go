@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -116,7 +118,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		return
 	}
 	netStr := fmt.Sprintf("%v", m["network"])
-	brainDetail, agentPulse, vaultSummary := "", "", ""
+	brainDetail, agentPulse, vaultSummary, defense24h := "", "", "", ""
 	if netStr != "" && netStr != "memory" {
 		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 		if hs, okH := fetchCompanionHygieneSummary(ctx, netStr); okH {
@@ -130,6 +132,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		if aRow, _, okA := fetchCompanionAgentCheck(ctx, netStr); okA {
 			agentPulse = fmt.Sprintf("%v", aRow["detail"])
 		}
+		defense24h = fetchCompanionDefenseSummary(ctx, netStr)
 		cancel()
 	}
 	disc := loadLocalDisciplineConfig("")
@@ -151,6 +154,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		Space:        cli.RepoSpaceSlug(cwd),
 		AgentPulse:   agentPulse,
 		VaultSummary: vaultSummary,
+		Defense24h:   defense24h,
 		Blocked24h:   blocked24h,
 		BlockedIs24h: is24h,
 		BrainDetail:  brainDetail,
@@ -170,5 +174,42 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 			sum.SpendGuard = fmt.Sprintf("%v/%v sats today (maxFee=%v, txCount=%v)", sg["spentToday"], sg["maxPerDay"], sg["maxFee"], sg["txCount"])
 		}
 	}
-	fmt.Print(formatConsoleText(cli.FormatStatusSummary(sum, verbose)))
+	plain := cli.FormatStatusSummary(sum, verbose)
+	useColor := isStdoutTTY() && strings.TrimSpace(os.Getenv("NO_COLOR")) == "" && strings.TrimSpace(os.Getenv("TERM")) != "dumb"
+	fmt.Print(formatConsoleText(cli.ColorizeStatusEspressoHoney(plain, useColor)))
+}
+
+func fetchCompanionDefenseSummary(ctx context.Context, effNet string) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+companionAddrForNetwork(effNet)+"/v1/hygiene/defense-digest", nil)
+	if err != nil {
+		return ""
+	}
+	if tok := readCompanionBearerToken(effNet); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := (&http.Client{Timeout: 450 * time.Millisecond}).Do(req)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var dig struct {
+		BlockedInjections     int `json:"blockedInjections"`
+		BlockedSizeAnomalies  int `json:"blockedSizeAnomalies"`
+		BlockedTamperAttempts int `json:"blockedTamperAttempts"`
+		SiphonedLockBlocks    int `json:"siphonedLockBlocks"`
+		HarvestedSecretDoors  int `json:"harvestedSecretDoors"`
+		AuthorityConflicts    int `json:"authorityConflicts"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&dig) != nil {
+		return ""
+	}
+	blocked := dig.BlockedInjections + dig.BlockedSizeAnomalies + dig.BlockedTamperAttempts
+	if blocked == 0 && dig.SiphonedLockBlocks == 0 && dig.HarvestedSecretDoors == 0 && dig.AuthorityConflicts == 0 {
+		return ""
+	}
+	return fmt.Sprintf("24h digest: %d attack(s) blocked · %d [!LOCK] siphoned · %d Secret Door(s) swapped · %d Authority conflict(s)",
+		blocked, dig.SiphonedLockBlocks, dig.HarvestedSecretDoors, dig.AuthorityConflicts)
 }

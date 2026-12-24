@@ -5,14 +5,21 @@
   <key>Label</key><string>run.nektar.signer</string>
   <key>UserName</key><string>_nektarsigner</string>
   <key>GroupName</key><string>_nektaripc</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>NEKTAR_OPERATOR_PUBKEY</key><string>__NEKTAR_OPERATOR_PUBKEY__</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/nektar-signer</string>
     <string>--network</string><string>main</string>
     <string>--data-dir</string><string>/var/db/nektar-signer/main</string>
-    <string>--endpoint</string><string>/var/run/nektar/main/signer.sock</string>
+    <string>--endpoint</string><string>/var/run/nektar/main/signer/signer.sock</string>
+    <string>--allow-uid</string><string>__NEKTAR_ALLOW_UIDS__</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/var/log/nektar-signer.log</string>
+  <key>StandardErrorPath</key><string>/var/log/nektar-signer.err.log</string>
 </dict>
 </plist>

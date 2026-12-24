@@ -8,17 +8,20 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>NEKTAR_CUSTODY_MODE</key><string>keyless-broker</string>
-    <key>NEKTAR_SIGNER_ENDPOINT</key><string>/var/run/nektar/main/signer.sock</string>
-    <key>NEKTAR_MEMORY_IPC</key><string>/var/run/nektar/main/memory.sock</string>
+    <key>NEKTAR_SIGNER_ENDPOINT</key><string>/var/run/nektar/main/signer/signer.sock</string>
+    <key>NEKTAR_MEMORY_IPC</key><string>/var/run/nektar/main/memory/memory.sock</string>
   </dict>
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/nektar-memory</string>
     <string>serve</string>
     <string>-data-dir</string><string>/var/db/nektar-memory/main</string>
-    <string>-ipc</string><string>/var/run/nektar/main/memory.sock</string>
+    <string>-ipc</string><string>/var/run/nektar/main/memory/memory.sock</string>
+    <string>-allow-uid</string><string>__NEKTAR_ALLOW_UIDS__</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/var/log/nektar-memory.log</string>
+  <key>StandardErrorPath</key><string>/var/log/nektar-memory.err.log</string>
 </dict>
 </plist>

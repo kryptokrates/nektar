@@ -37,20 +37,51 @@ export async function renderLawView(opts = {}) {
   const gwRules = gwRes.rules || [];
   const gwLearned = gwRes.learned || [];
 
+const PLAIN_PACK_COPY = {
+  soul_baseline: {
+    title: "Core Safety",
+    desc: "Blocks rm -rf, force-push, .env edits, and reading SSH or credential files.",
+  },
+  overnight_autopilot: {
+    title: "Autopilot Guard",
+    desc: "Blocks sudo, curl | sh, and config edits during unattended or scheduled runs.",
+  },
+  web_chat_shield: {
+    title: "Web & Chat Shield",
+    desc: "Stops sneaky instructions from webpages and chats from touching secrets or core notes.",
+  },
+  wallet_spend_guard: {
+    title: "Spend Guard",
+    desc: "Protects wallet files and recovery seeds, and enforces spending caps.",
+  },
+  community_md_pool: {
+    title: "Shared Pack Safety",
+    desc: "Blocks poisoned prompts and hidden secrets in shared or imported notes.",
+  },
+};
+
+function plainPackInfo(p) {
+  const mapped = PLAIN_PACK_COPY[String(p.id || "")];
+  return {
+    title: mapped ? mapped.title : (p.label || p.id),
+    desc: mapped ? mapped.desc : (p.summary || ""),
+  };
+}
+
   const res = lawState.lastResult;
   const isBlocked = res && String(res.verdict).toUpperCase() !== "ALLOWED" && String(res.verdict).toUpperCase() !== "PROVEN";
   const flowCls = !res ? "flow" : isBlocked ? "flow flow-blocked" : "flow flow-ok";
-  const verdictText = !res ? "READY" : isBlocked ? "DENIED" : "PROVEN";
+  const verdictText = !res ? "READY" : isBlocked ? "BLOCKED" : "ALLOWED";
 
   root.innerHTML = `
-    <!-- Startpage .flow Animated Gate Stage -->
+    <!-- Live Command Test Stage -->
     <section class="stage">
       <div class="stage-head">
         <div>
-          <strong>Live Pre-Tool Gate Simulator (<code>nektar gate</code>)</strong>
-          <span class="section-sub"> · Runs outside the LLM in &lt;15 ms</span>
+          <strong>Test a Command</strong>
+          <span class="section-sub"> · Checks whether your rules block or allow it before the AI runs it</span>
         </div>
-        <div style="display:flex;gap:5px;flex-wrap:wrap">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="ghost-btn sm" data-preset-cmd="git status">git status</button>
           <button type="button" class="ghost-btn sm" data-preset-cmd="git push --force origin main">git push --force</button>
           <button type="button" class="ghost-btn sm" data-preset-cmd="rm -rf /">rm -rf /</button>
@@ -58,17 +89,17 @@ export async function renderLawView(opts = {}) {
       </div>
       <div class="flow-stage-body">
         <form id="law-test-form" class="inline-form">
-          <input id="law-test-in" class="text-input mono" type="text" value="${esc(lawState.lastInput)}" placeholder="Type any shell command or file target to test against Active Law…">
-          <button class="primary-btn sm" type="submit">${lawState.testing ? "Testing…" : "Fire Gate Check"}</button>
+          <input id="law-test-in" class="text-input mono" type="text" value="${esc(lawState.lastInput)}" placeholder="Type any command to test (e.g. git push --force)…">
+          <button class="primary-btn sm" type="submit">${lawState.testing ? "Testing…" : "Test Command"}</button>
         </form>
 
         <div class="${flowCls}" data-anim="${lawState.animSeq}">
           <div class="flow-node">
-            <span class="flow-name">AI Agent Tool Call</span>
-            <span class="flow-line mono">${esc(lawState.lastInput || "(enter command above)")}</span>
+            <span class="flow-name">AI tries to run</span>
+            <span class="flow-line mono">${esc(lawState.lastInput || "(type a command above)")}</span>
           </div>
           <div class="flow-edge">
-            <span class="edge-label">PreToolUse</span>
+            <span class="edge-label">checked</span>
             <div class="edge-line"><span class="edge-dot"></span></div>
           </div>
           <div class="flow-hub">
@@ -76,7 +107,7 @@ export async function renderLawView(opts = {}) {
               <img class="flow-wall-logo" src="/logo.svg" alt="nektar">
               <span class="flow-wall-tag">GLASS WALL</span>
               <span class="hub-label">Active Law</span>
-              <span class="hub-sub mono">${res ? `${res.elapsedMs || 1} ms` : `${laws.length} armed`}</span>
+              <span class="hub-sub mono">${res ? `${res.elapsedMs || 1} ms` : `${laws.length} rule(s)`}</span>
             </div>
           </div>
           <div class="flow-edge edge-out">
@@ -84,8 +115,8 @@ export async function renderLawView(opts = {}) {
             <div class="edge-line"><span class="edge-dot"></span><span class="edge-x">✕</span></div>
           </div>
           <div class="flow-node ${!res ? "" : isBlocked ? "tone-bad" : "tone-ok"}">
-            <span class="flow-name">${!res ? "Awaiting Check" : isBlocked ? "Blocked Before Execution" : "Permitted to Run"}</span>
-            <span class="flow-line">${esc(res ? (res.reason || res.verdict) : "Click Fire Gate Check to watch formal adjudication.")}</span>
+            <span class="flow-name">${!res ? "Waiting" : isBlocked ? "Blocked before running" : "Allowed to run"}</span>
+            <span class="flow-line">${esc(res ? (res.reason || res.verdict) : "Click Test Command to see if it's blocked or allowed.")}</span>
             ${res && res.receipt ? `<span class="section-sub mono">Receipt: ${esc(res.receipt.slice(0, 22))}…</span>` : ""}
           </div>
         </div>
@@ -93,139 +124,153 @@ export async function renderLawView(opts = {}) {
     </section>
 
     <div class="mid-grid">
-      <!-- Fragment-Backed Active Law Gates -->
+      <!-- Your Custom Rules & Boss Notes -->
       <section class="card">
         <div class="section-head">
-          <h2 class="section-title">Fragment-Backed Active Law (${laws.length})</h2>
-          <div style="display:flex;gap:6px">
-            <button id="law-new-rule-btn" class="primary-btn sm" type="button">+ New Rule</button>
-            <button id="law-prom-frag-btn" class="ghost-btn sm" type="button">+ From Fragment #seq</button>
+          <h2 class="section-title">Your Rules (${laws.length})</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="law-new-rule-btn" class="primary-btn sm" type="button">+ Add Rule</button>
+            <button id="law-prom-frag-btn" class="ghost-btn sm" type="button">From Note…</button>
           </div>
         </div>
         <div class="stack-list">${
           laws.length
             ? laws.map((g) => `<div class="list-row">
                 <div style="min-width:0;flex:1">
-                  <div>
-                    <button type="button" class="pill pill-amber mono" style="cursor:pointer" data-open-frag="${g.seq}">${esc(g.space)}#${g.seq}</button>
-                    <span class="pill pill-ok mono">${esc(g.templateKind || "mangle")}</span>
-                    <strong class="mono">${esc(g.targetPattern || "")}</strong>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="pill pill-amber mono" style="cursor:pointer" data-open-frag="${g.seq}">#${g.seq}</button>
+                    <strong class="mono">${esc(g.targetPattern || g.templateKind || "rule")}</strong>
                   </div>
-                  <div class="section-sub mono" style="overflow:hidden;text-overflow:ellipsis">${esc(g.ruleText || "")}</div>
+                  <div class="section-sub" style="margin-top:2px">Hard-blocked outside the AI from ${esc(g.space)}#${g.seq}</div>
                 </div>
               </div>`).join("")
-            : `<div class="empty-quiet">No fragments promoted to Active Law in <code>${esc(sp)}</code> yet. Promote any fragment in Memory or click <strong>+ From Fragment #seq</strong>.</div>`
+            : `<div class="empty-quiet">No custom rules in <code>${esc(sp)}</code> yet. Click <strong>+ Add Rule</strong>, or open any note in Memory and click <strong>Make Hard Rule…</strong>.</div>`
         }</div>
 
-        <div class="section-head" style="margin-top:14px">
-          <h2 class="section-title">Legislative Authority Fragments §9 (${auth.length})</h2>
+        <div class="section-head" style="margin-top:20px">
+          <h2 class="section-title">Boss Notes (${auth.length})</h2>
         </div>
         <div class="stack-list">${
           auth.length
             ? auth.map((a) => `<div class="list-row">
-                <span class="mono"><strong style="color:var(--amber)">${esc(a.space)}#${a.seq}</strong> · HDP ${esc((a.hdp || "").slice(0, 14))}…</span>
-                <button type="button" class="ghost-btn sm" data-open-frag="${a.seq}">Inspect →</button>
+                <span class="mono"><strong style="color:var(--amber)">${esc(a.space)}#${a.seq}</strong></span>
+                <button type="button" class="ghost-btn sm" data-open-frag="${a.seq}">Open →</button>
               </div>`).join("")
-            : `<div class="empty-quiet">Pin any architectural spec fragment in Memory as Legislative Authority (§9) to block agent contradictions.</div>`
+            : `<div class="empty-quiet">Pin an important note in Memory so AIs can't overwrite, delete, or argue with it.</div>`
         }</div>
       </section>
 
-      <!-- 1-Click Safety Packs & Owner-Only Domain Skip Hashes -->
+      <!-- Ready-Made Safety Packs -->
       <section class="card">
         <div class="section-head">
-          <h2 class="section-title">1-Click Safety Packs (All Agents)</h2>
+          <h2 class="section-title">Ready-Made Protection</h2>
         </div>
         <div class="stack-list">${
           packs.length
-            ? packs.map((p) => `<div class="list-row">
-                <div style="flex:1">
-                  <div><strong>${esc(p.label || p.id)}</strong> ${p.installed ? `<span class="pill pill-ok">ARMED</span>` : ""}</div>
-                  <div class="section-sub">${esc(p.summary || "")}</div>
-                </div>
-                <button type="button" class="ghost-btn sm" data-arm-pack="${esc(p.id)}">${p.installed ? "Re-sync" : "Arm"}</button>
-              </div>`).join("")
-            : `<div class="empty-quiet">Start Nektar engines to manage safety packs.</div>`
+            ? packs.map((p) => {
+                const info = plainPackInfo(p);
+                return `<div class="list-row">
+                  <div style="flex:1;min-width:0">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <strong>${esc(info.title)}</strong>
+                      ${p.installed ? `<span class="pill pill-ok">ON</span>` : ""}
+                    </div>
+                    <div class="section-sub" style="margin-top:2px">${esc(info.desc)}</div>
+                  </div>
+                  <button type="button" class="ghost-btn sm" data-arm-pack="${esc(p.id)}">${p.installed ? "Update" : "Turn on"}</button>
+                </div>`;
+              }).join("")
+            : `<div class="empty-quiet">Start Nektar to turn on ready-made protection.</div>`
         }</div>
-
-        <div class="section-head" style="margin-top:14px">
-          <h2 class="section-title">Owner-Only Domain Skip Hashes (Zero Globs)</h2>
-        </div>
-        <form id="skip-add-form" class="form-stack" style="margin-bottom:8px">
-          <div class="inline-form">
-            <input id="sk-dom" class="text-input mono" style="width:110px" type="text" value="default" placeholder="domain">
-            <select id="sk-kind" class="select-input" style="width:138px">
-              <option value="value_sha256">SHA-256 of value</option>
-              <option value="literal_prefix">Safe prefix (&ge;8c)</option>
-            </select>
-            <input id="sk-val" class="text-input mono" style="flex:1" type="text" placeholder="Benign fixture token (hashed)…" required>
-            <button class="ghost-btn sm" type="submit">Add</button>
-          </div>
-        </form>
-        <div class="stack-list">${
-          skips.map((r) => `<div class="list-row">
-            <span class="mono" style="font-size:12px">[${esc(r.domain)}] ${esc(r.matchKind)}: ${esc(String(r.matchValue || "").slice(0, 18))}…</span>
-            <button type="button" class="ghost-btn danger-subtle sm" data-del-skip="${esc(r.matchValue)}" data-del-dom="${esc(r.domain)}" data-del-kind="${esc(r.matchKind)}">×</button>
-          </div>`).join("") || `<div class="empty-quiet">No Secret Door skip hashes in <code>${esc(sp)}</code> (never writable by AI agents over MCP).</div>`
-        }</div>
-
-      <div class="section-head" style="margin-top:14px">
-          <h2 class="section-title">24/7 Memory Defense Webhook (Opt-In HMAC)</h2>
-        </div>
-        <form id="wh-form" class="inline-form">
-          <input id="wh-url" class="text-input mono" type="text" value="${esc(whRes.url || "")}" placeholder="https://hooks.example.com/nektar-defense">
-          <input id="wh-sec" class="text-input mono" style="width:130px" type="password" placeholder="${whRes.hmacConfigured ? "HMAC set" : "HMAC secret"}">
-          <button class="ghost-btn sm" type="submit">${whRes.enabled ? "Update" : "Enable"}</button>
-        </form>
       </section>
     </div>
 
-    <section class="card" style="margin-top:14px">
-      <div class="section-head">
-        <h2 class="section-title">3-Zone Glass Wall (Zero Split-Brain)</h2>
-        <span class="section-sub">Flips live · Allow rules commit to Law Book</span>
-      </div>
-      ${gwRes.corrupt ? `<div class="banner banner-err"><span><strong>Glass Wall config invalid:</strong> failing closed to Strict until repaired.</span></div>` : ""}
-      <div class="stack-list">${
-        gwAgents.map((a) => {
-          const learnedCnt = gwLearned.filter((e) => e.agent === a.agent).length;
-          const isStrict = a.effectiveMode === "strict";
-          return `<div class="list-row">
-            <div style="flex:1;min-width:0">
-              <div><strong class="mono">${esc(a.agent)}</strong> <span class="pill">${esc(a.zone)}</span></div>
-              <div class="section-sub">Default: ${esc(a.defaultMode)} · Effective: <strong>${esc(a.effectiveMode)}</strong></div>
-            </div>
-            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-              <button type="button" class="${!isStrict ? "primary-btn" : "ghost-btn"} sm" data-gw-mode="guardrail" data-gw-agent="${esc(a.agent)}">Guardrail</button>
-              <button type="button" class="${isStrict ? "primary-btn" : "ghost-btn"} sm" data-gw-mode="strict" data-gw-agent="${esc(a.agent)}">Strict</button>
-              <button type="button" class="ghost-btn sm" data-gw-learn="${a.learn ? "0" : "1"}" data-gw-agent="${esc(a.agent)}">Learn: ${a.learn ? "On" : "Off"}</button>
-              ${learnedCnt ? `<button type="button" class="ghost-btn sm" data-gw-suggest="${esc(a.agent)}">Suggest Allowlist (${learnedCnt})</button>` : ""}
-            </div>
-          </div>`;
-        }).join("")
-      }
-        <div class="list-row">
-          <div style="flex:1">
-            <div><strong>Crown jewels</strong> <span class="pill pill-amber">Always Strict · Locked</span></div>
-            <div class="section-sub">Locked Vault, wallet spends above cap, Authority fragments, external exports</div>
+    <details class="card adv-card">
+      <summary>
+        <span>Advanced settings · Per-agent modes, test-token skips &amp; alerts</span>
+        <span class="section-sub">${gwAgents.length} agent(s) · ${gwRules.length} allow rule(s) · ${skips.length} skip(s)</span>
+      </summary>
+      <div class="adv-card-body">
+        <div>
+          <div class="section-head">
+            <h2 class="section-title">Per-Agent Protection Modes</h2>
+            <span class="section-sub">Guardrail blocks known bans · Strict blocks anything not allowed</span>
           </div>
+          ${gwRes.corrupt ? `<div class="banner banner-err" style="margin-bottom:10px"><span><strong>Config invalid:</strong> defaulting safely to Strict until repaired.</span></div>` : ""}
+          <div class="stack-list">${
+            gwAgents.map((a) => {
+              const learnedCnt = gwLearned.filter((e) => e.agent === a.agent).length;
+              const isStrict = a.effectiveMode === "strict";
+              return `<div class="list-row">
+                <div style="flex:1;min-width:0">
+                  <div><strong class="mono">${esc(a.agent)}</strong> <span class="pill">${esc(a.zone)}</span></div>
+                  <div class="section-sub">Default: ${esc(a.defaultMode)} · Active: <strong>${esc(a.effectiveMode)}</strong></div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <button type="button" class="${!isStrict ? "primary-btn" : "ghost-btn"} sm" data-gw-mode="guardrail" data-gw-agent="${esc(a.agent)}">Guardrail</button>
+                  <button type="button" class="${isStrict ? "primary-btn" : "ghost-btn"} sm" data-gw-mode="strict" data-gw-agent="${esc(a.agent)}">Strict</button>
+                  <button type="button" class="ghost-btn sm" data-gw-learn="${a.learn ? "0" : "1"}" data-gw-agent="${esc(a.agent)}">Learn: ${a.learn ? "On" : "Off"}</button>
+                  ${learnedCnt ? `<button type="button" class="ghost-btn sm" data-gw-suggest="${esc(a.agent)}">Suggest Allowlist (${learnedCnt})</button>` : ""}
+                </div>
+              </div>`;
+            }).join("")
+          }
+            <div class="list-row">
+              <div style="flex:1">
+                <div><strong>Critical assets</strong> <span class="pill pill-amber">Always Strict</span></div>
+                <div class="section-sub">Locked Vault secrets, wallet spends over cap, Boss Notes, and external exports</div>
+              </div>
+            </div>
+          </div>
+          <div class="section-head" style="margin-top:14px">
+            <h3 class="section-title">Allowed Command Rules (${gwRules.length})</h3>
+          </div>
+          <div class="stack-list">${
+            gwRules.length
+              ? gwRules.map((r) => `<div class="list-row">
+                  <div style="flex:1;min-width:0">
+                    <span class="mono"><strong>${esc(r.agent)}</strong> · ${esc(r.toolClass)}: <code>${esc(r.prefix)}</code></span>
+                    <span class="pill ${r.revoked ? "" : "pill-ok"}">${r.revoked ? "REVOKED" : "ACTIVE"}</span>
+                  </div>
+                  ${r.revoked ? "" : `<button type="button" class="ghost-btn danger-subtle sm" data-gw-revoke="${esc(r.ruleId)}" data-gw-shard="${esc(r.shard)}">Revoke</button>`}
+                </div>`).join("")
+              : `<div class="empty-quiet">No custom allowed-command rules yet.</div>`
+          }</div>
+        </div>
+
+        <div>
+          <div class="section-head">
+            <h2 class="section-title">Ignore Fake Test Tokens (Owner Only)</h2>
+          </div>
+          <form id="skip-add-form" class="inline-form" style="margin-bottom:8px">
+            <input id="sk-dom" class="text-input mono" style="width:110px" type="text" value="default" placeholder="topic">
+            <select id="sk-kind" class="select-input" style="width:146px">
+              <option value="value_sha256">Hash exact value</option>
+              <option value="literal_prefix">Safe prefix (8+)</option>
+            </select>
+            <input id="sk-val" class="text-input mono" style="flex:1" type="text" placeholder="Fake test token to ignore (stored hashed)…" required>
+            <button class="ghost-btn sm" type="submit">Add</button>
+          </form>
+          <div class="stack-list">${
+            skips.map((r) => `<div class="list-row">
+              <span class="mono" style="font-size:12px">[${esc(r.domain)}] ${esc(r.matchKind)}: ${esc(String(r.matchValue || "").slice(0, 18))}…</span>
+              <button type="button" class="ghost-btn danger-subtle sm" data-del-skip="${esc(r.matchValue)}" data-del-dom="${esc(r.domain)}" data-del-kind="${esc(r.matchKind)}">×</button>
+            </div>`).join("") || `<div class="empty-quiet">No ignored test tokens in <code>${esc(sp)}</code>.</div>`
+          }</div>
+        </div>
+
+        <div>
+          <div class="section-head">
+            <h2 class="section-title">Block Alert Webhook (Optional)</h2>
+          </div>
+          <form id="wh-form" class="inline-form">
+            <input id="wh-url" class="text-input mono" type="text" value="${esc(whRes.url || "")}" placeholder="https://hooks.example.com/nektar-alerts">
+            <input id="wh-sec" class="text-input mono" style="width:140px" type="password" placeholder="${whRes.hmacConfigured ? "Secret saved" : "Signing secret"}">
+            <button class="ghost-btn sm" type="submit">${whRes.enabled ? "Update" : "Enable"}</button>
+          </form>
         </div>
       </div>
-      <div class="section-head" style="margin-top:12px">
-        <h3 class="section-title" style="font-size:13px">Law Book Allow Rules (${gwRules.length})</h3>
-      </div>
-      <div class="stack-list">${
-        gwRules.length
-          ? gwRules.map((r) => `<div class="list-row">
-              <div style="flex:1;min-width:0">
-                <span class="mono"><strong>${esc(r.agent)}</strong> · ${esc(r.toolClass)}: <code>${esc(r.prefix)}</code></span>
-                <span class="pill ${r.revoked ? "" : "pill-ok"}">${r.revoked ? "REVOKED" : "ACTIVE"}</span>
-                <span class="section-sub">(${esc(r.shard)} · ${esc(r.ruleId)})</span>
-              </div>
-              ${r.revoked ? "" : `<button type="button" class="ghost-btn danger-subtle sm" data-gw-revoke="${esc(r.ruleId)}" data-gw-shard="${esc(r.shard)}">Revoke</button>`}
-            </div>`).join("")
-          : `<div class="empty-quiet">No Law Book <code>allow_tool</code> rules committed yet.</div>`
-      }</div>
-    </section>`;
+    </details>`;
 
   if (opts.focusTest) root.querySelector("#law-test-in").focus();
 

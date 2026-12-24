@@ -359,10 +359,20 @@ code, pre, .mono {
 .app-main {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 14px 18px 28px;
+  padding: 18px 20px 36px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+}
+
+#view-live,
+#view-memory,
+#view-law,
+#view-proofs,
+#view-overflow {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .stage {
@@ -379,7 +389,7 @@ code, pre, .mono {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 13px 18px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -388,13 +398,14 @@ code, pre, .mono {
   background: var(--surf);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 14px 16px;
+  padding: 18px 20px;
 }
 
 .mid-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
+  align-items: start;
 }
 @media (max-width: 760px) { .mid-grid { grid-template-columns: 1fr; } }
 
@@ -403,7 +414,8 @@ code, pre, .mono {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 .section-title {
   margin: 0;
@@ -543,12 +555,29 @@ code, pre, .mono {
 .tech-details { margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 6px; }
 .tech-details summary { cursor: pointer; font-size: 12px; color: var(--mut); user-select: none; }
 .tech-details summary:hover { color: var(--ink2); }
-.banner-bad { background: var(--bad-soft); border: 1px solid var(--bad-line); color: var(--bad); }
+.banner-bad, .banner-err { background: var(--bad-soft); border: 1px solid var(--bad-line); color: var(--bad); }
+.adv-card { padding: 14px 18px; }
+.adv-card summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  user-select: none;
+}
+.adv-card summary::-webkit-details-marker { display: none; }
+.adv-card summary:hover { color: var(--ink); }
+.adv-card[open] summary { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.adv-card-body { display: flex; flex-direction: column; gap: 18px; }
 
 .memory-grid {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
-  gap: 12px;
+  gap: 16px;
   align-items: start;
 }
 @media (max-width: 820px) { .memory-grid { grid-template-columns: 1fr; } }
@@ -625,21 +654,21 @@ code, pre, .mono {
 }
 
 .spine-bar {
-  padding: 11px 16px;
+  padding: 13px 18px;
   background: var(--bg-deep);
   border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 /* Startpage .flow Animated Gate Stage (Active Law Tab) */
-.flow-stage-body { padding: 20px 22px 22px; }
+.flow-stage-body { padding: 20px 22px 24px; }
 .flow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(56px, 120px) auto minmax(56px, 120px) minmax(0, 1fr);
   align-items: center;
-  margin-top: 14px;
+  margin-top: 18px;
 }
 .flow-node {
   display: flex;
@@ -766,23 +795,23 @@ code, pre, .mono {
 .inline-form { display: flex; align-items: center; gap: 8px; }
 .form-stack { display: flex; flex-direction: column; gap: 11px; }
 
-.stack-list { display: flex; flex-direction: column; gap: 6px; }
+.stack-list { display: flex; flex-direction: column; gap: 8px; }
 .list-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: 12px;
+  padding: 11px 14px;
   background: var(--surf2);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
 }
 .alert-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 13px;
+  gap: 12px;
+  padding: 12px 16px;
   background: var(--amber-soft);
   border: 1px solid var(--amber-line);
   border-radius: 10px;
@@ -791,15 +820,47 @@ code, pre, .mono {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 13px;
+  gap: 12px;
+  padding: 12px 16px;
   border-radius: 10px;
   border: 1px solid var(--line2);
   background: var(--surf2);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .banner-warn { background: var(--amber-soft); border-color: var(--amber-line); }
+.banner-ok { background: var(--ok-soft); border-color: var(--ok-line); }
 .banner-info { background: var(--surf2); border-color: var(--line2); }
+
+.proof-card-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+.proof-pane {
+  padding: 15px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line2);
+  background: var(--surf2);
+  min-height: 120px;
+}
+.proof-pane-shared { border-color: var(--ok-line); background: rgba(74, 222, 128, 0.045); }
+.proof-pane-private { border-color: var(--vault-line); background: rgba(196, 181, 253, 0.05); }
+.proof-private-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.proof-receipt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  background: var(--bg-deep);
+  border: 1px solid var(--amber-line);
+  border-radius: 11px;
+  flex-wrap: wrap;
+}
 
 .todo-item { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .todo-item:last-child { border-bottom: 0; }
@@ -819,7 +880,7 @@ code, pre, .mono {
   border: 1.5px dashed var(--amber-line);
   background: var(--bg-deep);
   border-radius: 12px;
-  padding: 18px;
+  padding: 22px 20px;
   text-align: center;
   transition: background 140ms var(--ease), border-color 140ms var(--ease);
 }

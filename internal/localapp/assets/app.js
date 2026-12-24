@@ -595,7 +595,7 @@ function openCommandPalette() {
     { label: "Go to Live Hub", hint: "Alt+1", run: () => switchTab("live") },
     { label: "Browse Memory Fragments (Memory)", hint: "Alt+2", run: () => switchTab("memory") },
     { label: "Test Command Against Active Law", hint: "Alt+3", run: () => switchTab("law", { focusTest: true }) },
-    { label: "Verify Offline Proof / Receipt", hint: "Alt+4", run: () => switchTab("proofs") },
+    { label: "Open Proof Card & Check Receipt", hint: "Alt+4", run: () => switchTab("proofs") },
     { label: "+ Commit New Memory Fragment", hint: "New", run: () => openNewFragmentModal() },
     { label: "Simulate 'View as Untrusted Webpage/DM'", hint: "Memory", run: () => switchTab("memory", { viewer: "untrusted" }) },
     { label: "Manage Connected Agents & Health", hint: "Agents", run: () => openOverflowView("agents") },

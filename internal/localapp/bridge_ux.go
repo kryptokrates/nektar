@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -75,7 +76,7 @@ func (b *bridgeServer) handleHostSkipPatterns(w http.ResponseWriter, r *http.Req
 		space = "personal"
 	}
 	ep := b.resolveEndpoints()
-	b.proxyLoopback(w, r, ep.MemoryURL, ep.MemoryToken, "/v1/doors/"+space+"/skip-rules", false)
+	b.proxyLoopback(w, r, ep.MemoryURL, ep.MemoryToken, "/v1/doors/"+url.PathEscape(space)+"/skip-rules", false)
 }
 
 func (b *bridgeServer) handleHostDefenseWebhook(w http.ResponseWriter, r *http.Request) {
@@ -89,5 +90,5 @@ func (b *bridgeServer) handleHostPromotePublic(w http.ResponseWriter, r *http.Re
 		space = "personal"
 	}
 	ep := b.resolveEndpoints()
-	b.proxyLoopback(w, r, ep.MemoryURL, ep.MemoryToken, "/v1/spaces/"+space+"/promote-public", false)
+	b.proxyLoopback(w, r, ep.MemoryURL, ep.MemoryToken, "/v1/spaces/"+url.PathEscape(space)+"/promote-public", false)
 }

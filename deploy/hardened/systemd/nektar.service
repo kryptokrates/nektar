@@ -8,12 +8,14 @@ Type=simple
 User=nektar
 Group=nektar-ipc
 Environment=NEKTAR_CUSTODY_MODE=keyless-broker
-Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer.sock
-Environment=NEKTAR_RULES_IPC=/run/nektar/main/rules.sock
+Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer/signer.sock
+Environment=NEKTAR_RULES_IPC=/run/nektar/main/rules/rules.sock
 Environment=NEKTAR_NO_MEMORY=1
 Environment=NEKTAR_ALLOW_UIDS=
 EnvironmentFile=-/etc/nektar/rules.env
-ExecStart=/usr/local/bin/nektar serve --network main --data-dir /var/lib/nektar/main --ipc /run/nektar/main/rules.sock --allow-uid=${NEKTAR_ALLOW_UIDS}
+ExecStart=/usr/local/bin/nektar serve --network main --data-dir /var/lib/nektar/main --ipc /run/nektar/main/rules/rules.sock --allow-uid=${NEKTAR_ALLOW_UIDS}
+RuntimeDirectory=nektar/main/rules
+RuntimeDirectoryMode=0750
 StateDirectory=nektar/main
 StateDirectoryMode=0700
 ProtectSystem=strict
@@ -24,6 +26,7 @@ MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=multi-user.target

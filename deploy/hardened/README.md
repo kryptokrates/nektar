@@ -6,7 +6,8 @@ Nektar distinguishes **two honest security modes**:
 
 ## Profiles in This Directory
 - **`install-hardened.ps1`** — Elevated Windows 11/Server installer (`-Mode Install|Verify|Uninstall -OperatorPubKey <02/03 66-hex>`). Locks `%ProgramData%\nektar-signer\<net>`, `%ProgramData%\nektar-memory\<net>`, and `%ProgramData%\nektar\<net>` to `SYSTEM`+`Administrators` (denying `$AgentUser`), installs `SYSTEM` `ONSTART` tasks with `--allow-sid` + `--ipc`/`-ipc` + `NEKTAR_CUSTODY_MODE=keyless-broker` + `NEKTAR_NO_MEMORY=1`, and writes operator-only launcher scripts inside `%ProgramData%\nektar\bin`.
-- **`docker-compose.bot-sandbox.yml`** — WSL2 / Docker bot sandbox mounting **only** `/run/nektar/main/rules.sock` (`NEKTAR_RULES_IPC`). `~/.nektar*` is never mounted.
+- **`install-hardened.sh`** — Root Linux / WSL2 installer (`--mode install|verify|uninstall --bin-dir <dir> --operator-pubkey <02/03 66-hex>`). Creates dedicated system users (`nektarsigner`, `nektarmem`, `nektar`) + shared group `nektar-ipc`, isolates per-service `0750` `RuntimeDirectory` sockets (`/run/nektar/main/{signer,memory,rules}/*.sock`) with strict `SO_PEERCRED` UID allowlists (`nektarsigner` allows `nektarmem` only!), locks `0700` state dirs, enables all 3 `systemd` units on boot, and runs the live cross-user red-team drill.
+- **`docker-compose.bot-sandbox.yml`** — WSL2 / Docker bot sandbox mounting **only** `/run/nektar/main/rules/rules.sock` (`NEKTAR_RULES_IPC`). `~/.nektar*` is never mounted.
 - **`systemd/`** — Hardened Linux system units (`nektar-signer.service`, `nektar-memory.service`, `nektar.service`) with `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `NoNewPrivileges=yes`, `MemoryDenyWriteExecute=yes`, `CapabilityBoundingSet=`, `--ipc`/`-ipc`, and `--allow-uid`/`-allow-uid`.
 - **`launchd/`** — macOS dedicated `_nektarsigner` / `_nektarmem` / `_nektar` LaunchDaemons (`run.nektar.signer.plist`, `run.nektar.memory.plist`, `run.nektar.daemon.plist`).
 

@@ -8,11 +8,13 @@ Type=simple
 User=nektarmem
 Group=nektar-ipc
 Environment=NEKTAR_CUSTODY_MODE=keyless-broker
-Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer.sock
-Environment=NEKTAR_MEMORY_IPC=/run/nektar/main/memory.sock
+Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer/signer.sock
+Environment=NEKTAR_MEMORY_IPC=/run/nektar/main/memory/memory.sock
 Environment=NEKTAR_ALLOW_UIDS=
 EnvironmentFile=-/etc/nektar/memory.env
-ExecStart=/usr/local/bin/nektar-memory serve -data-dir /var/lib/nektar-memory/main -ipc /run/nektar/main/memory.sock -allow-uid=${NEKTAR_ALLOW_UIDS}
+ExecStart=/usr/local/bin/nektar-memory serve -data-dir /var/lib/nektar-memory/main -ipc /run/nektar/main/memory/memory.sock -allow-uid=${NEKTAR_ALLOW_UIDS}
+RuntimeDirectory=nektar/main/memory
+RuntimeDirectoryMode=0750
 StateDirectory=nektar-memory/main
 StateDirectoryMode=0700
 ProtectSystem=strict
@@ -23,6 +25,7 @@ MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=multi-user.target

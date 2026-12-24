@@ -15,8 +15,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar-frontend/localapp"
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
@@ -223,39 +223,23 @@ func loadLocalAppTriggers() []localapp.TriggerStat {
 }
 
 func loadLocalAppGateDecisions() []localapp.GateDecision {
-	var resp struct {
-		OK     bool `json:"ok"`
-		Events []struct {
-			AtUnix    int64  `json:"atUnix"`
-			Agent     string `json:"agent"`
-			Allow     bool   `json:"allow"`
-			Reason    string `json:"reason"`
-			Receipt   string `json:"receipt"`
-			Space     string `json:"space"`
-			ToolClass string `json:"toolClass"`
-		} `json:"events"`
-	}
-	if daemonJudgeJSON("GET", "/v1/gate/events", nil, &resp) && resp.OK {
-		out := make([]localapp.GateDecision, 0, len(resp.Events))
-		for _, e := range resp.Events {
-			dec := "BLOCKED"
-			if e.Allow {
-				dec = "ALLOWED"
+	if info, ok := detectDaemon("", ""); ok && info != nil {
+		if evs, fetched := cli.FetchDaemonGateEvents(info.URL, resolveLiveOperatorToken(info)); fetched {
+			out := make([]localapp.GateDecision, 0, len(evs))
+			for _, e := range evs {
+				dec := "BLOCKED"
+				if e.Allow {
+					dec = "ALLOWED"
+				}
+				out = append(out, localapp.GateDecision{AtUnix: e.AtUnix, Agent: e.Agent, Decision: dec, RuleSpace: e.Space, ToolClass: e.ToolClass, Why: e.Reason, Receipt: e.Receipt})
 			}
-			out = append(out, localapp.GateDecision{
-				AtUnix: e.AtUnix, Agent: e.Agent, Decision: dec,
-				RuleSpace: e.Space, ToolClass: e.ToolClass, Why: e.Reason, Receipt: e.Receipt,
-			})
+			return out
 		}
-		return out
 	}
 	raw := loadGateTriggerFile().Recent
 	out := make([]localapp.GateDecision, 0, len(raw))
 	for _, d := range raw {
-		out = append(out, localapp.GateDecision{
-			AtUnix: d.AtUnix, Agent: d.Agent, Decision: d.Decision, Category: d.Category,
-			RuleSpace: d.RuleSpace, ToolClass: d.ToolClass, Why: d.Why, Receipt: d.Receipt,
-		})
+		out = append(out, localapp.GateDecision{AtUnix: d.AtUnix, Agent: d.Agent, Decision: d.Decision, Category: d.Category, RuleSpace: d.RuleSpace, ToolClass: d.ToolClass, Why: d.Why, Receipt: d.Receipt})
 	}
 	return out
 }

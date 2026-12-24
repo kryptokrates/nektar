@@ -52,6 +52,29 @@ func DaemonJudgeJSON(baseURL, token, method, path string, in, out any) bool {
 	return true
 }
 
+// DaemonGateDecisionView matches GET /v1/gate/events event payload fields.
+type DaemonGateDecisionView struct {
+	AtUnix    int64  `json:"atUnix"`
+	Agent     string `json:"agent"`
+	Allow     bool   `json:"allow"`
+	Reason    string `json:"reason"`
+	Receipt   string `json:"receipt"`
+	Space     string `json:"space"`
+	ToolClass string `json:"toolClass"`
+}
+
+// FetchDaemonGateEvents queries GET /v1/gate/events on the local Rules daemon.
+func FetchDaemonGateEvents(baseURL, token string) ([]DaemonGateDecisionView, bool) {
+	var resp struct {
+		OK     bool                     `json:"ok"`
+		Events []DaemonGateDecisionView `json:"events"`
+	}
+	if !DaemonJudgeJSON(baseURL, token, http.MethodGet, "/v1/gate/events", nil, &resp) || !resp.OK {
+		return nil, false
+	}
+	return resp.Events, true
+}
+
 // LoadGateTriggerFile reads a local gate-trigger spool JSON safely.
 func LoadGateTriggerFile(p string) GateTriggerFile {
 	data := GateTriggerFile{Counters: make(map[string]GateTriggerCounter)}

@@ -23,8 +23,11 @@ type AuditFragmentEvidence struct {
 	Seq                 int64                          `json:"seq"`
 	RecordClass         string                         `json:"recordClass,omitempty"` // "note" (default) | "trace" (0x02)
 	Level               int                            `json:"level,omitempty"`
+	Public              bool                           `json:"public,omitempty"`
+	Tainted             bool                           `json:"tainted,omitempty"`
 	Class               string                         `json:"class,omitempty"`
 	Distilled           bool                           `json:"distilled,omitempty"`
+	DeltaPatchHash      string                         `json:"deltaPatchHash,omitempty"`
 	HDP                 string                         `json:"hdp"`
 	Leaf                string                         `json:"leaf"`
 	MPERoot             string                         `json:"mpeRoot"`
@@ -363,15 +366,27 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 	if strings.TrimSpace(ev.CiphertextSHA256) != "" && !ev.RedactedPlaintext && len(ev.Provenance) == 0 && len(contentB) != 32 {
 		return "", fmt.Errorf("fragment %s#%d encrypted citation missing signed provenance/contentSha256", ev.Shard, ev.Seq)
 	}
-	return core.ToHex(core.SHA256(core.Concat(
-		core.TagLeaf,
-		pad32Zero(hdpBytes),
-		ehBytes,
-		pad32Zero(mpeBytes),
-		pad32Zero(contentB),
-		pad32Zero(commitB),
-		pad32Zero(transB),
-	))), nil
+	var deltaB []byte
+	if s := strings.TrimSpace(ev.DeltaPatchHash); s != "" {
+		db, dErr := hex.DecodeString(s)
+		if dErr != nil || len(db) != 32 {
+			return "", fmt.Errorf("fragment %s#%d invalid 32-byte DeltaPatchHash", ev.Shard, ev.Seq)
+		}
+		deltaB = db
+	}
+	return core.ToHex(core.ComputeLeafWithEH(core.Fragment{
+		HDP:            hdpBytes,
+		MPERoot:        mpeBytes,
+		ContentSHA256:  contentB,
+		CommitHash:     commitB,
+		TransitionHash: transB,
+		RecordClass:    ev.RecordClass,
+		Level:          ev.Level,
+		Public:         ev.Public,
+		Tainted:        ev.Tainted,
+		Distilled:      ev.Distilled,
+		DeltaPatchHash: deltaB,
+	}, ehBytes)), nil
 }
 
 func recomputeAuditTraceLeaf(ev AuditFragmentEvidence, hdpBytes, ehBytes []byte) (string, error) {

@@ -3,8 +3,10 @@ package judge
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"testing"
 
+	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -41,10 +43,24 @@ func TestPhase3AutomatonTransitionsDecisionChainAnd80BHeaders(t *testing.T) {
 		Symbol:       string(core.AutomatonSymRemember),
 		ToPhase:      string(core.AutomatonPhaseIngested),
 	}
-	trEarly.Hash, _ = core.ComputeTransitionHash(trEarly)
+	priv, _ := ec.NewPrivateKey()
+	pubHex := hex.EncodeToString(priv.PubKey().Compressed())
+	signTr := func(tr *core.TransitionRecord) {
+		if sErr := core.SignTransitionRecord(tr, pubHex, func(dig []byte) ([]byte, error) {
+			sig, err := priv.Sign(dig)
+			if err != nil {
+				return nil, err
+			}
+			return sig.Serialize(), nil
+		}); sErr != nil {
+			t.Fatalf("SignTransitionRecord: %v", sErr)
+		}
+		tr.Hash, _ = core.ComputeTransitionHash(*tr)
+	}
+	signTr(&trEarly)
 	trLate := trEarly
 	trLate.Timestamp = 1899999999
-	trLate.Hash, _ = core.ComputeTransitionHash(trLate)
+	signTr(&trLate)
 	outEarly, err1 := core.VerifyTransitionChain(core.Zero32Bytes(), []core.TransitionRecord{trEarly})
 	outLate, err2 := core.VerifyTransitionChain(core.Zero32Bytes(), []core.TransitionRecord{trLate})
 	if err1 != nil || err2 != nil || !bytes.Equal(outEarly, outLate) {

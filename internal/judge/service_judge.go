@@ -211,7 +211,6 @@ func (s *Service) buildEngineHooks() memengine.Hooks {
 type openPlaintextOpts struct {
 	principal       policy.Principal
 	callerPub       string
-	clearance       *lattice.Clearance
 	keyRing         *lattice.KeyRing
 	disallowBorg    bool
 	disallowPrivate bool
@@ -256,7 +255,6 @@ func (s *Service) openFragmentPlaintext(ctx context.Context, r store.FragmentRec
 	return s.OpenFragmentPlaintext(ctx, r, memengine.OpenPlaintextOpts{
 		Principal:       opts.principal,
 		CallerPub:       opts.callerPub,
-		Clearance:       opts.clearance,
 		KeyRing:         opts.keyRing,
 		DisallowBorg:    opts.disallowBorg,
 		DisallowPrivate: opts.disallowPrivate,

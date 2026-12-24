@@ -271,20 +271,19 @@ func TestMixedCustodyShardSkipsForeignRecordsAndFailsClosedOnTamper(t *testing.T
 		t.Fatalf("expected mixed-custody evaluation to succeed and prove desktop_fact: res=%+v err=%v", res, err)
 	}
 
-	// 2. Legacy pre-CounterpartyPub KeyRing (CounterpartyPub cleared) ALSO cleanly skips foreign-signer old record!
-	legacyKR := *ownerKR
-	legacyKR.Grants = append([]lattice.ClearanceGrant(nil), ownerKR.Grants...)
-	legacyKR.Grants[0].CounterpartyPub = ""
-	resLegacy, err := EvaluateLawBookWithKeyRing(KeylessEvalInput{
+	// 2. Stripping CounterpartyPub from an already-signed KeyRing without re-signing MUST fail closed!
+	tamperedKR := *ownerKR
+	tamperedKR.Grants = append([]lattice.ClearanceGrant(nil), ownerKR.Grants...)
+	tamperedKR.Grants[0].CounterpartyPub = ""
+	if _, err := EvaluateLawBookWithKeyRing(KeylessEvalInput{
 		Shard:                "default",
-		KeyRing:              &legacyKR,
-		ExpectedIssuerPubHex: legacyKR.IssuerPubHex,
+		KeyRing:              &tamperedKR,
+		ExpectedIssuerPubHex: tamperedKR.IssuerPubHex,
 		Manifests:            manifests,
 		FactRecords:          mixedFacts,
 		QueryAtom:            `desktop_fact("active")`,
-	})
-	if err != nil || !resLegacy.Entailed {
-		t.Fatalf("expected legacy KeyRing mixed-custody evaluation to succeed: res=%+v err=%v", resLegacy, err)
+	}); err == nil {
+		t.Fatal("SECURITY FAILURE: stripping grant CounterpartyPub without re-signing did not fail closed!")
 	}
 
 	// 3. Tampering 1 byte of the active-custody record MUST STILL FAIL CLOSED!

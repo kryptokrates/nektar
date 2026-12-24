@@ -217,8 +217,8 @@ func (tb *Toolbox) ExecBorgGroupCtx(ctx context.Context, in BorgGroupInput) (any
 	}
 }
 
-// ExecProvisionClearance derives a downward-only CLKA clearance bundle (+ manifest) for a shard,
-// optionally setting the shard's ontological domain hierarchy and/or sealing the bundle via ECDH.
+// ExecProvisionClearance issues a scoped, expiring GGM KeyRing (and public GGM Manifest) for a shard,
+// optionally setting the shard's ontological domain hierarchy and/or sealing the KeyRing via BRC-169/BRC-78.
 func (tb *Toolbox) ExecProvisionClearance(ctx context.Context, in ProvisionClearanceInput) (map[string]any, error) {
 	cc := CallerContextFor(ctx, policy.Principal{})
 	if cc.FromHTTP && !cc.IsOperator {
@@ -236,32 +236,71 @@ func (tb *Toolbox) ExecProvisionClearance(ctx context.Context, in ProvisionClear
 			return nil, err
 		}
 	}
-	clr, man, err := tb.mem.Lattice().ProvisionClearance(ctx, shard, in.MaxLevel, in.Domains)
+	if tb.mem == nil || tb.mem.Chain() == nil {
+		return nil, errors.New("chain port required to sign KeyRing")
+	}
+	curEpoch := tb.mem.Lattice().CurrentEpoch(shard)
+	if curEpoch == 0 {
+		curEpoch = 1
+	}
+	tiers := make([]int, 0, in.MaxLevel+1)
+	for lvl := 0; lvl <= in.MaxLevel && lvl < 80; lvl++ {
+		tiers = append(tiers, lvl)
+	}
+	nowUnix := time.Now().Unix()
+	signer := func(digest32 []byte) (string, string, error) {
+		sig, sErr := tb.mem.Chain().SignDigest(ctx, digest32)
+		if sErr != nil {
+			return "", "", sErr
+		}
+		pubHex, pErr := tb.mem.Chain().SigningPubKeyHex(ctx)
+		if pErr != nil {
+			return "", "", pErr
+		}
+		return hex.EncodeToString(sig), pubHex, nil
+	}
+	kr, err := tb.mem.Lattice().IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex: strings.TrimSpace(in.RecipientPubHex),
+		IssuedAt:        nowUnix,
+		ExpiresAt:       nowUnix + 24*3600,
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          shard,
+			MinEpoch:       curEpoch,
+			MaxEpoch:       curEpoch,
+			AllowedTiers:   tiers,
+			AllowedDomains: in.Domains,
+		}},
+	}, signer)
+	if err != nil {
+		return nil, err
+	}
+	man, err := tb.mem.Lattice().BuildManifestGGM(ctx, shard, curEpoch)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{
-		"shard":    shard,
-		"epoch":    clr.Epoch,
-		"manifest": man,
+		"shard":         shard,
+		"epoch":         curEpoch,
+		"clearanceRoot": kr.ClearanceRoot,
+		"manifest":      man,
 	}
 	if recPub := strings.TrimSpace(in.RecipientPubHex); recPub != "" {
-		if tb.mem == nil || tb.mem.Chain() == nil || tb.mem.Chain().WalletInterface() == nil {
-			return nil, errors.New("BRC-100 wallet required to seal clearance envelope")
+		if tb.mem.Chain().WalletInterface() == nil {
+			return nil, errors.New("BRC-100 wallet required to seal KeyRing envelope")
 		}
-		sealed, sErr := lattice.SealClearanceForRecipient(
+		sealed, sErr := lattice.SealKeyRingForRecipient(
 			ctx,
 			tb.mem.Chain().WalletInterface(),
 			tb.mem.Chain().IdentityPubHex(),
 			recPub,
-			clr,
+			kr,
 		)
 		if sErr != nil {
 			return nil, sErr
 		}
-		out["sealedClearance"] = sealed
+		out["sealedKeyRing"] = sealed
 	} else {
-		out["clearance"] = clr
+		out["keyRing"] = kr
 	}
 	return out, nil
 }

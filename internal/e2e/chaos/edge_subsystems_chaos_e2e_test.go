@@ -3,7 +3,9 @@ package chaos_test
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"testing"
+	"time"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
@@ -32,28 +34,53 @@ func TestEdgeSubsystemsLatticeAndBsecretChaosE2E(t *testing.T) {
 		}
 		var cid [32]byte
 		copy(cid[:], core.SHA256([]byte("ops-runbook")))
-		envOps, k1, err := mgr.SealFragment(ctx, "sec", 2, "ops", cid, []byte("ops-level-2-payload"))
+		envOps, k1, err := mgr.SealFragmentGGM(ctx, lattice.GGMSealInput{
+			Shard: "sec", Level: 2, Domain: "ops", ContentID: cid, Plaintext: []byte("ops-level-2-payload"),
+		})
 		core.Zero32Array(&k1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		envExec, k2, err := mgr.SealFragment(ctx, "sec", 5, "exec", cid, []byte("exec-level-5-payload"))
+		envExec, k2, err := mgr.SealFragmentGGM(ctx, lattice.GGMSealInput{
+			Shard: "sec", Level: 5, Domain: "exec", ContentID: cid, Plaintext: []byte("exec-level-5-payload"),
+		})
 		core.Zero32Array(&k2)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		// Delegate (Level 2, "ops") to peer agent: peer opens L2/ops, fails closed on L5/exec!
-		clr, man, err := mgr.ProvisionClearance(ctx, "sec", 2, []string{"ops"})
+		// Delegate (Level 0..2, "ops") via GGM KeyRing: opens L2/ops, fails closed on L5/exec!
+		signerPriv, _ := ec.NewPrivateKey()
+		signerPub := hex.EncodeToString(signerPriv.PubKey().Compressed())
+		kr, err := mgr.IssueKeyRing(ctx, lattice.KeyRingRequest{
+			PrincipalPubHex: signerPub,
+			IssuedAt:        time.Now().Unix(),
+			ExpiresAt:       time.Now().Add(time.Hour).Unix(),
+			Grants: []lattice.KeyRingGrantRequest{{
+				Shard: "sec", MinEpoch: 1, MaxEpoch: 1,
+				AllowedTiers: []int{0, 1, 2}, AllowedDomains: []string{"ops"},
+			}},
+		}, func(d []byte) (string, string, error) {
+			sig, sErr := signerPriv.Sign(d)
+			if sErr != nil {
+				return "", "", sErr
+			}
+			return hex.EncodeToString(sig.Serialize()), signerPub, nil
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		pt, err := lattice.OpenWithClearance(envOps, clr, man)
-		if err != nil || string(pt) != "ops-level-2-payload" {
-			t.Fatalf("OpenWithClearance valid: pt=%q err=%v", string(pt), err)
+		man, err := mgr.BuildManifestGGM(ctx, "sec", 1)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := lattice.OpenWithClearance(envExec, clr, man); err == nil {
-			t.Fatal("SECURITY FAILURE: ops L2 clearance decrypted exec L5 envelope!")
+		mans := map[string]*lattice.Manifest{lattice.ManifestEpochKey("sec", 1): man}
+		pt, ok, err := lattice.OpenWithKeyRing(envOps, kr, mans)
+		if err != nil || !ok || string(pt) != "ops-level-2-payload" {
+			t.Fatalf("OpenWithKeyRing valid: ok=%v pt=%q err=%v", ok, string(pt), err)
+		}
+		if _, ok, err := lattice.OpenWithKeyRing(envExec, kr, mans); err != nil || ok {
+			t.Fatal("SECURITY FAILURE: ops L2 KeyRing decrypted exec L5 envelope!")
 		}
 	})
 

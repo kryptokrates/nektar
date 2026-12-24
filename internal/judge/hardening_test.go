@@ -62,6 +62,7 @@ func TestHardeningEncryptedLeafAndSignedReceipt(t *testing.T) {
 	contentBytes, _ := hex.DecodeString(rec.ContentSHA256)
 	commitBytes, _ := hex.DecodeString(rec.CommitHash)
 	transBytes, _ := hex.DecodeString(rec.TransitionHash)
+	deltaBytes, _ := hex.DecodeString(rec.DeltaPatchHash)
 	wantLeaf := core.ToHex(core.ComputeLeaf(core.Fragment{
 		HDP:            hdpBytes,
 		Ciphertext:     rec.Ciphertext,
@@ -69,6 +70,12 @@ func TestHardeningEncryptedLeafAndSignedReceipt(t *testing.T) {
 		ContentSHA256:  contentBytes,
 		CommitHash:     commitBytes,
 		TransitionHash: transBytes,
+		RecordClass:    rec.RecordClass,
+		Level:          rec.Level,
+		Public:         rec.Public,
+		Tainted:        rec.Tainted,
+		Distilled:      rec.Distilled,
+		DeltaPatchHash: deltaBytes,
 	}))
 	emptyCTLeaf := core.ToHex(core.ComputeLeaf(core.Fragment{
 		HDP:            hdpBytes,
@@ -77,6 +84,12 @@ func TestHardeningEncryptedLeafAndSignedReceipt(t *testing.T) {
 		ContentSHA256:  contentBytes,
 		CommitHash:     commitBytes,
 		TransitionHash: transBytes,
+		RecordClass:    rec.RecordClass,
+		Level:          rec.Level,
+		Public:         rec.Public,
+		Tainted:        rec.Tainted,
+		Distilled:      rec.Distilled,
+		DeltaPatchHash: deltaBytes,
 	}))
 	if rec.Leaf != wantLeaf || rec.Leaf == emptyCTLeaf {
 		t.Fatalf("F-11: TagLeaf did not commit to ciphertext: got=%s want=%s emptyCT=%s", rec.Leaf, wantLeaf, emptyCTLeaf)

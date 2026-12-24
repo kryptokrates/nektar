@@ -137,16 +137,7 @@ func (s *Service) ListAdjudicationTransitions(shard string) ([]core.Adjudication
 		copy(cp, out)
 		return cp, nil
 	}
-	var chain []core.AdjudicationTransition
-	if ok, err := s.db.GetJSON("adjudication_chain:"+sh, &chain); err != nil {
-		return nil, err
-	} else if !ok {
-		return nil, nil
-	}
-	s.cacheAdjudicationChain(sh, chain)
-	cp := make([]core.AdjudicationTransition, len(chain))
-	copy(cp, chain)
-	return cp, nil
+	return nil, nil
 }
 
 func (s *Service) cacheAdjudicationChain(shard string, chain []core.AdjudicationTransition) {

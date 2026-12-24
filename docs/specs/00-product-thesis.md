@@ -82,7 +82,7 @@ Drop *"How much money did I make selling my fragments?"* everywhere: 98% of user
 
 ### 2.5 Local Control Panel & Headless CLI Contract (Tailscale Model)
 
-Running `nektar` on desktop (or double-clicking `nektar.exe`) opens a single calm native desktop Control Panel window (`internal/localapp`, zero browser tab, zero external TUI binary) while keeping all daily work headless:
+Running `nektar` on desktop (or double-clicking `nektar.exe`) opens a single calm native desktop Control Panel window (`github.com/kryptokrates/nektar-frontend/localapp`, zero browser tab, zero external TUI binary) while keeping all daily work headless:
 
 - **Instant warm start, background tray & `cwd` Space pinning:** Auto-starts local daemons quietly, hides to the system tray on `[×]` so connected AI agents stay protected in the background, and auto-pins to the current directory's `Space` (**Q3**). Header badges show `[OFFLINE]` or `[TESTNET]` only when non-default — never a permanent `MAIN` chain badge. On headless hosts without a desktop display, `nektar` prints the plain-text `nektar status` summary.
 - **One calm main screen + focused slide-over sheets:**
@@ -125,7 +125,7 @@ Supporting features, not the headline:
 | [`01`](01-living-memory-and-drift.md) | Pillar 1 | Memory writes, `[!LOCK]` siphon, drift check |
 | [`02`](02-immune-system-and-zip-proof.md) | Pillar 2 | Law Book rules, offline proof replay |
 | [`03`](03-scoped-handoff-keyrings.md) | Pillar 3 | Scoped Handoff Keys (`KeyRing`) |
-| [`04`](04-bsv-memory-pack-exchange.md) | Pillar 4 (expansion) | Live Oracles, Community Pools |
+| [`04`](04-bsv-brain-pack-exchange.md) | Pillar 4 (expansion) | Live Oracles, Community Pools |
 | [`05`](05-hooks-secret-doors-and-shellcanon.md) | Enforcement hooks | Pre-tool gating, Secret Doors, shell canonicalization |
 | [`06`](06-companion-bridge-and-daemon-lifecycle.md) | Runtime seam | `:18420` ↔ `:18422` daemon pairing |
 | [`07`](07-sqlite-wal-anchoring-and-spendguard.md) | Storage seam | SQLite WAL, timestamping, `SpendGuard` |

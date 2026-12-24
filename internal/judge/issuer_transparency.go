@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/kryptokrates/nektar-core/core"
@@ -23,6 +24,19 @@ func (s *Service) ensureIssuerHeadLoadedLocked() {
 	}
 	var h IssuerTransparencyHead
 	_, _ = s.db.GetJSON(kvIssuerTransparencyHead, &h)
+	// Recover deterministically from adjudication_transitions if cached KV head was wiped or lags.
+	if shards, err := s.db.ListShards(); err == nil {
+		for _, sh := range shards {
+			rows, rErr := s.db.ListAdjudicationTransitionRows(sh)
+			if rErr != nil || len(rows) == 0 {
+				continue
+			}
+			var tr core.AdjudicationTransition
+			if json.Unmarshal(rows[len(rows)-1].BodyJSON, &tr) == nil && tr.IssuerSeq > h.Seq {
+				h = IssuerTransparencyHead{Seq: tr.IssuerSeq, LogRoot: tr.IssuerLogRoot, UpdatedMS: tr.TimestampMS}
+			}
+		}
+	}
 	s.issuerHead = h
 	s.issuerHeadLoaded = true
 }

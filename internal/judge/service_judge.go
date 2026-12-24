@@ -86,6 +86,22 @@ func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) 
 	if strings.TrimSpace(cfgPolicy) != "" {
 		return policy.CompilePolicyDAGText(cfgPolicy)
 	}
+	// Primary source of truth: replay latest valid PolicyDAG fragment from __policies__.
+	if polFrags, err := db.ListFragments(PoliciesShard); err == nil {
+		for _, f := range slices.Backward(polFrags) {
+			if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
+				continue
+			}
+			var rec struct {
+				Kind  string   `json:"kind"`
+				Rules []string `json:"rules"`
+			}
+			if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "mangle-policy-dag" {
+				return policy.CompilePolicyDAG(rec.Rules)
+			}
+		}
+	}
+	// Compatibility fallback: only when __policies__ has no committed PolicyDAG fragment yet.
 	var saved []string
 	if ok, _ := db.GetJSON("mangle_policy_dag_v1", &saved); ok && len(saved) > 0 {
 		return policy.CompilePolicyDAG(saved)
@@ -110,9 +126,12 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 	}
 	rules := append([]string(nil), cfg.DatalogRules...)
 	if len(rules) == 0 {
-		var savedRules []string
-		if ok, _ := db.GetJSON("mangle_rules_v1", &savedRules); ok && len(savedRules) > 0 {
-			rules = savedRules
+		// Only consult legacy mangle_rules_v1 KV cache when __ontology__ fragment chain is empty.
+		if ontFrags, oErr := db.ListFragments(OntologyShard); oErr != nil || len(ontFrags) == 0 {
+			var savedRules []string
+			if ok, _ := db.GetJSON("mangle_rules_v1", &savedRules); ok && len(savedRules) > 0 {
+				rules = savedRules
+			}
 		}
 	}
 	baseCfg := cfg

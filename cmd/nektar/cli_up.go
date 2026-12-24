@@ -15,7 +15,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/cli"
-	"github.com/kryptokrates/nektar/internal/localapp"
+	"github.com/kryptokrates/nektar-frontend/localapp"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 

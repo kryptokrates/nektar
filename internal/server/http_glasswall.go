@@ -51,7 +51,10 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 				return
 			}
 			if escID := strings.TrimSpace(req.EscalationID); escID != "" {
-				_, _ = a.mem.DecideBRC181Escalation(r.Context(), escID, true, "promoted to Law Book rule "+compiled.RuleID)
+				if _, dErr := a.mem.DecideBRC181Escalation(r.Context(), escID, true, "promoted to Law Book rule "+compiled.RuleID); dErr != nil {
+					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rule": compiled, "escalationError": dErr.Error()})
+					return
+				}
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rule": compiled})
 		case "revoke":

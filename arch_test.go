@@ -39,10 +39,9 @@ var packageLayer = map[string]int{
 	// Layer 4: Formal Law Book & Live Oracle / Community Pool Store (BRC-105).
 	"verdictstore": 4,
 
-	// Layer 5: HTTP / MCP server transport, native local control panel & Cobra CLI scaffolding.
-	"server":   5,
-	"cli":      5,
-	"localapp": 5,
+	// Layer 5: HTTP / MCP server transport & Cobra CLI scaffolding.
+	"server": 5,
+	"cli":    5,
 
 	// Layer 6: end-to-end integration tests.
 	"e2e": 6,
@@ -468,7 +467,6 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"verdictstore": {"ilangpack": true, "judge": true},
 		"server":       {"glasswall": true, "ilangpack": true, "judge": true, "policy": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
 		"cli":          {"glasswall": true, "reasoning": true},
-		"localapp":     {"glasswall": true},
 		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
 	}
 

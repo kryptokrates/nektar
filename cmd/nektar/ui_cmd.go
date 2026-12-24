@@ -16,7 +16,8 @@ import (
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/cli"
-	"github.com/kryptokrates/nektar/internal/localapp"
+	"github.com/kryptokrates/nektar-frontend/localapp"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
 func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
@@ -41,6 +42,13 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		LoadGateDecisions:  loadLocalAppGateDecisions,
 		LoadDiscipline:     loadLocalAppDiscipline,
 		IsOffline:          func() bool { return isOfflineMode(resolvedDir) },
+		GlassWall: &localapp.GlassWallHost{
+			Status:         glasswall.BuildHostStatus,
+			SetMode:        glasswall.SaveHostMode,
+			SetLearn:       glasswall.SaveHostLearn,
+			NormalizeAgent: glasswall.NormalizeAgentID,
+			ApplySuggested: glasswall.ApplyHostSuggested,
+		},
 		SetMode: func(_ context.Context, mode localapp.RuleMode, arg string) (string, error) {
 			return applyLocalRuleMode(resolvedDir, mode, arg)
 		},

@@ -18,7 +18,6 @@ import (
 
 const (
 	kvKeyLifecycle  = "security_key_lifecycle_v1"
-	kvAccessAudit   = "security_access_audit_v1"
 	maxAuditEntries = 60
 )
 
@@ -184,19 +183,40 @@ func (a *App) listAccessAudit(limit int) []AccessAuditEntry {
 	if a == nil || a.mem == nil || a.mem.DB() == nil {
 		return []AccessAuditEntry{}
 	}
-	a.secMu.Lock()
-	defer a.secMu.Unlock()
-	var list []AccessAuditEntry
-	if raw, ok, err := a.mem.DB().GetKV(kvAccessAudit); err == nil && ok && strings.TrimSpace(raw) != "" {
-		_ = json.Unmarshal([]byte(raw), &list)
-	}
-	if list == nil {
+	frags, err := a.mem.DB().ListFragments(judge.AccessLogShard)
+	if err != nil || len(frags) == 0 {
 		return []AccessAuditEntry{}
 	}
-	if limit > 0 && len(list) > limit {
-		return list[:limit]
+	out := make([]AccessAuditEntry, 0, len(frags))
+	for i := len(frags) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
+		var p struct {
+			Action         string `json:"action"`
+			Shard          string `json:"shard"`
+			Seq            int64  `json:"seq"`
+			PrincipalID    string `json:"principalId"`
+			PrincipalLevel int    `json:"principalLevel"`
+			Allowed        bool   `json:"allowed"`
+			TimestampNs    int64  `json:"timestampNs"`
+		}
+		if json.Unmarshal(frags[i].Data, &p) != nil {
+			continue
+		}
+		outcome := "denied"
+		if p.Allowed {
+			outcome = "allowed"
+		}
+		out = append(out, AccessAuditEntry{
+			ID:                fmt.Sprintf("%s#%d", judge.AccessLogShard, frags[i].Seq),
+			At:                frags[i].CreatedAt,
+			Actor:             p.PrincipalID,
+			Action:            p.Action,
+			Shard:             p.Shard,
+			Seq:               p.Seq,
+			CallerClearance:   p.PrincipalLevel,
+			Outcome:           outcome,
+		})
 	}
-	return list
+	return out
 }
 
 func (a *App) handleSecurityAudit(w http.ResponseWriter, _ *http.Request) {

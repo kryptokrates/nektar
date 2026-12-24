@@ -48,7 +48,7 @@ func (s *Service) appendAdjudicationTransition(
 
 	var finalized core.AdjudicationTransition
 	var pendingHead IssuerTransparencyHead
-	_, err := s.db.AppendAdjudicationTransition(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
+	_, err := s.db.AppendAdjudicationTransitionWithKV(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
 		cand := tr
 		cand.Seq = nextSeq
 		if nextSeq == 1 || strings.TrimSpace(prevPostStateRoot) == "" {
@@ -81,13 +81,14 @@ func (s *Service) appendAdjudicationTransition(
 			BodyJSON:          rawJSON,
 			CreatedAt:         fin.TimestampMS / 1000,
 		}, nil
+	}, func() (string, string) {
+		raw, _ := json.Marshal(pendingHead)
+		return kvIssuerTransparencyHead, string(raw)
 	})
 	if err != nil {
 		return core.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
 	}
-	if err := s.commitIssuerTransparencyHeadLocked(pendingHead); err != nil {
-		return core.AdjudicationTransition{}, err
-	}
+	s.issuerHead = pendingHead
 	s.adjChainMu.Lock()
 	if existing, ok := s.adjChainCache[shard]; ok && uint64(len(existing))+1 == finalized.Seq {
 		s.adjChainCache[shard] = append(existing, finalized)

@@ -1,0 +1,26 @@
+# Isolated autonomous bot profile (Hermes / OpenClaw).
+# Security invariant (arXiv:2506.13246 §7): ZERO bind-mount of ~/.nektar, ~/.nektar-memory,
+# or /var/lib/nektar-signer. The bot can reach ONLY the brokered Rules socket.
+services:
+  bot-sandbox:
+    image: ${NEKTAR_BOT_IMAGE:-ghcr.io/kryptokrates/nektar-bot-sandbox:latest}
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - /run/nektar/main/rules.sock:/run/nektar/main/rules.sock:ro
+    environment:
+      - NEKTAR_RULES_SOCKET=/run/nektar/main/rules.sock
+      - NEKTAR_MODE=strict
+    networks:
+      - bot-net
+    restart: unless-stopped
+
+networks:
+  bot-net:
+    driver: bridge

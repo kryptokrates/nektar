@@ -1,0 +1,26 @@
+[Unit]
+Description=Nektar Rules Reference Monitor (arXiv:2506.13246 §9)
+Requires=nektar-memory.service
+After=nektar-memory.service
+
+[Service]
+Type=simple
+User=nektar
+Group=nektar-ipc
+Environment=NEKTAR_CUSTODY_MODE=keyless-broker
+Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer.sock
+ExecStart=/usr/local/bin/nektar serve --network main --data-dir /var/lib/nektar/main
+StateDirectory=nektar/main
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+EnvironmentFile=-/etc/nektar/rules.env
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

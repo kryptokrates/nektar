@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>run.nektar.signer</string>
+  <key>UserName</key><string>_nektarsigner</string>
+  <key>GroupName</key><string>_nektaripc</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/nektar-signer</string>
+    <string>--network</string><string>main</string>
+    <string>--data-dir</string><string>/var/db/nektar-signer/main</string>
+    <string>--endpoint</string><string>/var/run/nektar/main/signer.sock</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>

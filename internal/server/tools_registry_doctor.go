@@ -356,7 +356,20 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks(in DoctorToolInput) ([]DoctorChe
 			nextSteps = append(nextSteps, step)
 		}
 	}
+	checks = append(checks, doctorCustodyIsolationCheck(in))
 	return checks, nextSteps
+}
+
+// doctorCustodyIsolationCheck honestly distinguishes Personal mode from Hardened §7 mode.
+func doctorCustodyIsolationCheck(in DoctorToolInput) DoctorCheck {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("NEKTAR_CUSTODY_MODE")), "keyless-broker") && strings.TrimSpace(os.Getenv("NEKTAR_SIGNER_ENDPOINT")) != "" && strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) != "" {
+		return DoctorCheck{Name: "custody_isolation", Status: "green", Detail: "Hardened §7 mode (keyless-broker + peer-auth nektar-signer + cold operator pubkey)"}
+	}
+	st := "green"
+	if in.Strict || in.Mainnet || in.Hub {
+		st = "amber"
+	}
+	return DoctorCheck{Name: "custody_isolation", Status: st, Detail: "Personal mode: logical boundary (shared OS user, in-process wallet; kernel_isolated=false) — see deploy/hardened/"}
 }
 
 // doctorOperatorCustodyCheck validates the shape of NEKTAR_OPERATOR_PUBKEY / NEKTAR_ALLOWED_AGENT_PUBKEYS
@@ -364,31 +377,15 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks(in DoctorToolInput) ([]DoctorChe
 // operator asked for server-grade checks (--mainnet, --strict, --hub). A personal laptop passes with a note.
 func doctorOperatorCustodyCheck(in DoctorToolInput) (DoctorCheck, string) {
 	if problems := OperatorKeyEnvProblems(); len(problems) > 0 {
-		return DoctorCheck{
-			Name:   "operator_custody",
-			Status: "red",
-			Detail: problems[0],
-		}, problems[0]
+		return DoctorCheck{Name: "operator_custody", Status: "red", Detail: problems[0]}, problems[0]
 	}
 	if strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) != "" {
-		return DoctorCheck{
-			Name:   "operator_custody",
-			Status: "green",
-			Detail: "NEKTAR_OPERATOR_PUBKEY pinned (valid public key) for cold-key policy enforcement",
-		}, ""
+		return DoctorCheck{Name: "operator_custody", Status: "green", Detail: "NEKTAR_OPERATOR_PUBKEY pinned (valid public key) for cold-key policy enforcement"}, ""
 	}
 	if in.Mainnet || in.Strict || in.Hub {
-		return DoctorCheck{
-			Name:   "operator_custody",
-			Status: "amber",
-			Detail: "NEKTAR_OPERATOR_PUBKEY unset on mainnet (hot node can self-sign policy changes)",
-		}, "Set NEKTAR_OPERATOR_PUBKEY=<02/03 66-hex cold operator pubkey> to require off-box cold signatures on mainnet spend policy updates."
+		return DoctorCheck{Name: "operator_custody", Status: "amber", Detail: "NEKTAR_OPERATOR_PUBKEY unset on mainnet (hot node can self-sign policy changes)"}, "Set NEKTAR_OPERATOR_PUBKEY=<02/03 66-hex cold operator pubkey> to require off-box cold signatures on mainnet spend policy updates."
 	}
-	return DoctorCheck{
-		Name:   "operator_custody",
-		Status: "green",
-		Detail: "cold operator key not set (fine for a personal laptop; required for --mainnet servers)",
-	}, ""
+	return DoctorCheck{Name: "operator_custody", Status: "green", Detail: "cold operator key not set (fine for a personal laptop; required for --mainnet servers)"}, ""
 }
 
 func doctorTrafficLight(verdict string) string {

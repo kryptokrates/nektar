@@ -1,0 +1,25 @@
+[Unit]
+Description=Nektar Isolated Custody Signer (arXiv:2506.13246 §7)
+After=network.target
+
+[Service]
+Type=simple
+User=nektarsigner
+Group=nektar-ipc
+ExecStart=/usr/local/bin/nektar-signer --network main --data-dir /var/lib/nektar-signer/main --endpoint /run/nektar/main/signer.sock
+RuntimeDirectory=nektar/main
+RuntimeDirectoryMode=0750
+StateDirectory=nektar-signer/main
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+EnvironmentFile=-/etc/nektar/signer.env
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

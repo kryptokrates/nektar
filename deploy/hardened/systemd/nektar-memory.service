@@ -1,0 +1,25 @@
+[Unit]
+Description=Nektar Keyless Memory Engine (arXiv:2506.13246 §7)
+Requires=nektar-signer.service
+After=nektar-signer.service
+
+[Service]
+Type=simple
+User=nektarmem
+Group=nektar-ipc
+Environment=NEKTAR_CUSTODY_MODE=keyless-broker
+Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer.sock
+ExecStart=/usr/local/bin/nektar-memory serve --network main --data-dir /var/lib/nektar-memory/main
+StateDirectory=nektar-memory/main
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

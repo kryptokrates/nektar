@@ -171,6 +171,12 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 		CLIFallback: w.mode,
 		CLIExplicit: w.modeExplicit,
 	})
+	for _, sub := range act.SubActions {
+		if glasswall.IsCrownJewelAction(sub.ToolClass, sub.Target) {
+			liveMode = glasswall.ModeStrict
+			break
+		}
+	}
 	if w.cacheTTL > 0 && w.cache != nil {
 		cKey = gateStreamCacheKey(w.credModSec, w.targetSrv, w.targetSh, liveMode, act)
 		if hit, ok := w.cache.Get(cKey); ok && time.Now().Before(hit.expiresAt) {
@@ -180,19 +186,19 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 		}
 	}
 
-	verdict, rcptTok, errMsg, approvedOnce := evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
-	if !approvedOnce && errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") {
+	res := evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
+	if !res.approvedOnce && res.errMsg != "" && strings.HasPrefix(res.errMsg, "Judge unreachable") {
 		_ = tryAutoStartLocalGateDaemon(ctx, w.targetSrv)
 		if rErr := w.ensureSession(ctx, true); rErr == nil {
-			verdict, rcptTok, errMsg, approvedOnce = evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
+			res = evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
 		}
 	}
-	if !approvedOnce && errMsg != "" {
-		return gateStreamDecision{Action: "block", Message: errMsg}
+	if !res.approvedOnce && res.errMsg != "" {
+		return gateStreamDecision{Action: "block", Message: res.errMsg}
 	}
 
-	dec := w.mapVerdict(ctx, act, verdict, rcptTok, errMsg, approvedOnce)
-	if !approvedOnce && w.cacheTTL > 0 && w.cache != nil && cKey != "" {
+	dec := w.mapVerdict(ctx, res.effAct, res.verdict, res.receiptToken, res.errMsg, res.approvedOnce)
+	if !res.approvedOnce && w.cacheTTL > 0 && w.cache != nil && cKey != "" {
 		w.cache.Add(cKey, cachedGateDecision{dec: dec, expiresAt: time.Now().Add(w.cacheTTL)})
 	}
 	return dec

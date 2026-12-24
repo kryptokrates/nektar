@@ -180,7 +180,7 @@ func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) 
 	}
 
 	// 1. Outer PROVEN + sub-action UNPROVABLE -> UNPROVABLE, approvedOnce=false.
-	v, _, errMsg, once := evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
+	res := evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
 		Harness:   "claude",
 		ToolClass: "shell",
 		Target:    "echo ok",
@@ -188,12 +188,12 @@ func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) 
 			{Harness: "claude", ToolClass: "shell", Target: "custom-sub --flag"},
 		},
 	})
-	if v != "UNPROVABLE" || once || errMsg != "" {
-		t.Fatalf("case 1 (PROVEN + UNPROVABLE): got v=%q once=%v err=%q, want UNPROVABLE/false/\"\"", v, once, errMsg)
+	if res.verdict != "UNPROVABLE" || res.approvedOnce || res.errMsg != "" {
+		t.Fatalf("case 1 (PROVEN + UNPROVABLE): got %+v, want UNPROVABLE/false/\"\"", res)
 	}
 
 	// 2. Outer PROVEN + sub-action DENIED -> DENIED, approvedOnce=false.
-	v, _, errMsg, once = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
+	res = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
 		Harness:   "claude",
 		ToolClass: "shell",
 		Target:    "echo ok",
@@ -201,13 +201,13 @@ func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) 
 			{Harness: "claude", ToolClass: "shell", Target: "rm -rf /"},
 		},
 	})
-	if v != "DENIED" || once || errMsg != "" {
-		t.Fatalf("case 2 (PROVEN + DENIED): got v=%q once=%v err=%q, want DENIED/false/\"\"", v, once, errMsg)
+	if res.verdict != "DENIED" || res.approvedOnce || res.errMsg != "" {
+		t.Fatalf("case 2 (PROVEN + DENIED): got %+v, want DENIED/false/\"\"", res)
 	}
 
 	// 3. Outer UNPROVABLE (Allow Once=true) + sub-action UNPROVABLE (Allow Once=false) -> UNPROVABLE, approvedOnce=false.
 	_ = approveOnce("outer-approved-once")
-	v, _, errMsg, once = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
+	res = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
 		Harness:   "claude",
 		ToolClass: "shell",
 		Target:    "outer-approved-once",
@@ -215,13 +215,13 @@ func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) 
 			{Harness: "claude", ToolClass: "shell", Target: "inner-unapproved"},
 		},
 	})
-	if v != "UNPROVABLE" || once || errMsg != "" {
-		t.Fatalf("case 3 (AllowOnce + unapproved sub): got v=%q once=%v err=%q, want UNPROVABLE/false/\"\"", v, once, errMsg)
+	if res.verdict != "UNPROVABLE" || res.approvedOnce || res.errMsg != "" {
+		t.Fatalf("case 3 (AllowOnce + unapproved sub): got %+v, want UNPROVABLE/false/\"\"", res)
 	}
 
 	// 4. Outer PROVEN + sub-action UNPROVABLE (Allow Once=true) -> UNPROVABLE, escID preserved, approvedOnce=true.
 	subEscID := approveOnce("sub-approved-once")
-	v, _, errMsg, once = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
+	res = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
 		Harness:   "claude",
 		ToolClass: "shell",
 		Target:    "echo ok",
@@ -229,8 +229,8 @@ func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) 
 			{Harness: "claude", ToolClass: "shell", Target: "sub-approved-once"},
 		},
 	})
-	if v != "UNPROVABLE" || !once || errMsg != subEscID {
-		t.Fatalf("case 4 (PROVEN + sub AllowOnce): got v=%q once=%v err=%q, want UNPROVABLE/true/%q", v, once, errMsg, subEscID)
+	if res.verdict != "UNPROVABLE" || !res.approvedOnce || res.errMsg != subEscID {
+		t.Fatalf("case 4 (PROVEN + sub AllowOnce): got %+v, want UNPROVABLE/true/%q", res, subEscID)
 	}
 
 	// 5. Stream worker MUST NOT cache Allow Once decisions across calls.
@@ -256,5 +256,30 @@ func TestEvaluateGateJudgeWithASTPropagatesUnprovableAndAllowOnce(t *testing.T) 
 	second := w.evaluateRaw(rawPayload)
 	if second.Action != "block" || second.Cached {
 		t.Fatalf("stream second call: Allow Once MUST NOT be cached and MUST block, got %+v", second)
+	}
+
+	// 6. Sub-action crown-jewel (bsecret://) MUST force strict even when primary is non-crown-jewel UNPROVABLE in guardrail mode.
+	res = evaluateGateJudgeWithAST(ctx, loaded, af, ts.URL, "safety", normalizedGateAction{
+		Harness:   "claude",
+		ToolClass: "shell",
+		Target:    "echo ok",
+		SubActions: []normalizedGateAction{
+			{Harness: "claude", ToolClass: "shell", Target: "harmless-sub"},
+			{Harness: "claude", ToolClass: "file_read", Target: "bsecret://PROD_KEY"},
+		},
+	})
+	if res.verdict != "UNPROVABLE" || res.effAct.Target != "bsecret://PROD_KEY" {
+		t.Fatalf("case 6 (crown-jewel sub preference): got %+v, want effAct.Target=bsecret://PROD_KEY", res)
+	}
+	allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{
+		Agent:       res.effAct.Harness,
+		Space:       "safety",
+		ToolClass:   res.effAct.ToolClass,
+		Target:      res.effAct.Target,
+		CLIMode:     "guardrail",
+		CLIExplicit: true,
+	})
+	if allow || !strings.Contains(strings.ToLower(msg), "crown-jewel") {
+		t.Fatalf("case 6 (guardrail override on crown-jewel sub): got allow=%v msg=%q", allow, msg)
 	}
 }

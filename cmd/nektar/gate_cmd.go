@@ -681,26 +681,26 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 
 	hc := &http.Client{Timeout: 15 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
-	verdict, rcptTok, errMsg, approvedOnce := evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
-	if !approvedOnce && errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") && tryAutoStartLocalGateDaemon(ctx, targetServer) {
+	res := evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
+	if !res.approvedOnce && res.errMsg != "" && strings.HasPrefix(res.errMsg, "Judge unreachable") && tryAutoStartLocalGateDaemon(ctx, targetServer) {
 		af = authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
-		verdict, rcptTok, errMsg, approvedOnce = evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
+		res = evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
 	}
-	if !approvedOnce && errMsg != "" {
-		return emitGateDecision(act.Harness, false, errMsg, rcptTok, stdout, stderr)
+	if !res.approvedOnce && res.errMsg != "" {
+		return emitGateDecision(act.Harness, false, res.errMsg, res.receiptToken, stdout, stderr)
 	}
-	switch verdict {
+	switch res.verdict {
 	case "PROVEN":
-		return emitGateDecision(act.Harness, true, fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, targetShard), rcptTok, stdout, stderr)
+		return emitGateDecision(act.Harness, true, fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, targetShard), res.receiptToken, stdout, stderr)
 	case "DENIED":
-		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Law Book %q for %s(%q)", targetShard, act.ToolClass, act.Target), rcptTok, stdout, stderr)
+		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Law Book %q for %s(%q)", targetShard, res.effAct.ToolClass, res.effAct.Target), res.receiptToken, stdout, stderr)
 	case "UNPROVABLE":
-		if approvedOnce {
-			return emitGateDecision(act.Harness, true, fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Law Book", errMsg), rcptTok, stdout, stderr)
+		if res.approvedOnce {
+			return emitGateDecision(act.Harness, true, fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Law Book", res.errMsg), res.receiptToken, stdout, stderr)
 		}
-		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: bundle.PrincipalPubHex, Space: targetShard, ToolClass: act.ToolClass, Target: act.Target, TargetServer: targetServer, CLIMode: mode, CLIExplicit: modeExplicit, AuthFetch: af})
-		return emitGateDecision(act.Harness, allow, msg, rcptTok, stdout, stderr)
+		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: bundle.PrincipalPubHex, Space: targetShard, ToolClass: res.effAct.ToolClass, Target: res.effAct.Target, TargetServer: targetServer, CLIMode: mode, CLIExplicit: modeExplicit, AuthFetch: af})
+		return emitGateDecision(act.Harness, allow, msg, res.receiptToken, stdout, stderr)
 	default:
-		return emitGateDecision(act.Harness, false, fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", verdict), rcptTok, stdout, stderr)
+		return emitGateDecision(act.Harness, false, fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", res.verdict), res.receiptToken, stdout, stderr)
 	}
 }

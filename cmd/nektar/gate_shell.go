@@ -11,6 +11,7 @@ import (
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
 	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
@@ -84,19 +85,29 @@ func enrichShellGateActionWithAST(act *normalizedGateAction) {
 	act.SubActions = subs
 }
 
+type gateJudgeOutcome struct {
+	verdict      string
+	receiptToken string
+	errMsg       string
+	approvedOnce bool
+	effAct       normalizedGateAction
+}
+
 // evaluateGateJudgeWithAST evaluates the primary action and every AST-extracted sub-action
 // (compound commands, pipeline stages, redirects, file reads, inline script payloads).
-// Strictest outcome governs: error > DENIED > unapproved UNPROVABLE > Allow Once UNPROVABLE > PROVEN.
+// Strictest outcome governs: error > DENIED > unapproved UNPROVABLE (crown-jewel preferred) > Allow Once UNPROVABLE > PROVEN.
 func evaluateGateJudgeWithAST(
 	ctx context.Context,
 	bundle *AgentCredentialBundle,
 	af *authhttp.AuthFetch,
 	targetServer, targetShard string,
 	act normalizedGateAction,
-) (verdict, receiptToken, errMsg string, approvedOnce bool) {
-	verdict, receiptToken, errMsg, approvedOnce = queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
-	if (!approvedOnce && errMsg != "") || verdict == "DENIED" {
-		return verdict, receiptToken, errMsg, false
+) gateJudgeOutcome {
+	out := gateJudgeOutcome{effAct: act}
+	out.verdict, out.receiptToken, out.errMsg, out.approvedOnce = queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
+	if (!out.approvedOnce && out.errMsg != "") || out.verdict == "DENIED" {
+		out.approvedOnce = false
+		return out
 	}
 	for _, sub := range act.SubActions {
 		if sub.ToolClass == act.ToolClass && sub.Target == act.Target {
@@ -104,18 +115,21 @@ func evaluateGateJudgeWithAST(
 		}
 		subVerdict, subRcpt, subErr, subOnce := queryGateJudge(ctx, bundle, af, targetServer, targetShard, sub)
 		if !subOnce && subErr != "" {
-			return subVerdict, subRcpt, subErr, false
+			return gateJudgeOutcome{verdict: subVerdict, receiptToken: subRcpt, errMsg: subErr, effAct: sub}
 		}
 		if subVerdict == "DENIED" {
-			return "DENIED", subRcpt, subErr, false
+			return gateJudgeOutcome{verdict: "DENIED", receiptToken: subRcpt, errMsg: subErr, effAct: sub}
 		}
 		if subVerdict == "UNPROVABLE" && !subOnce {
-			verdict, receiptToken, errMsg, approvedOnce = "UNPROVABLE", subRcpt, "", false
-		} else if verdict == "PROVEN" && subVerdict == "UNPROVABLE" && subOnce {
-			verdict, receiptToken, errMsg, approvedOnce = "UNPROVABLE", subRcpt, subErr, true
+			if out.verdict != "UNPROVABLE" || out.approvedOnce || glasswall.IsCrownJewelAction(sub.ToolClass, sub.Target) {
+				out.effAct = sub
+			}
+			out.verdict, out.receiptToken, out.errMsg, out.approvedOnce = "UNPROVABLE", subRcpt, "", false
+		} else if out.verdict == "PROVEN" && subVerdict == "UNPROVABLE" && subOnce {
+			out.verdict, out.receiptToken, out.errMsg, out.approvedOnce, out.effAct = "UNPROVABLE", subRcpt, subErr, true, sub
 		}
 	}
-	return verdict, receiptToken, errMsg, approvedOnce
+	return out
 }
 
 // canonicalLocalGateDaemonNetwork returns ("main"|"testnet", true) ONLY for the default local loopback

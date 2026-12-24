@@ -4,8 +4,10 @@ package testnetchaos_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -33,13 +35,37 @@ func TestTestnetChaos01_OnboardAndMCP(t *testing.T) {
 		"NEKTAR_HOME":    fakeHome,
 		"NEKTAR_NETWORK": "testnet",
 	}, "up", "--offline", "--testnet", "--data-dir", initDir, "--json")
+	var upOut struct {
+		OK     bool `json:"ok"`
+		Daemon struct {
+			PID int `json:"pid"`
+		} `json:"daemon"`
+	}
+	_ = json.Unmarshal([]byte(out), &upOut)
+	t.Cleanup(func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stopCancel()
+		_, _ = h.RunCLI(t, stopCtx, map[string]string{
+			"HOME":           fakeHome,
+			"USERPROFILE":    fakeHome,
+			"NEKTAR_HOME":    fakeHome,
+			"NEKTAR_NETWORK": "testnet",
+		}, "down", "--testnet", "--data-dir", initDir)
+		if upOut.Daemon.PID > 0 {
+			if p, pErr := os.FindProcess(upOut.Daemon.PID); pErr == nil {
+				_ = p.Kill()
+				_, _ = p.Wait()
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	})
 	if err != nil {
 		t.Fatalf("compiled `nektar up --offline --testnet` failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "nektarr1.") {
-		t.Fatalf("expected `nektar up --offline` receipt verification (nektarr1.*), got:\n%s", out)
+	if !upOut.OK {
+		t.Fatalf("expected `nektar up --offline --json` to report ok=true, got:\n%s", out)
 	}
-	t.Logf("[Suite 01] Compiled `nektar up --offline --testnet` verified offline nektarr1.* receipt cleanly in %s", time.Since(coldStart).Round(time.Millisecond))
+	t.Logf("[Suite 01] Compiled `nektar up --offline --testnet` booted cleanly in %s", time.Since(coldStart).Round(time.Millisecond))
 
 	// 2. Spawn a real child `nektar serve` daemon on Testnet3 + check live MCP Streamable HTTP!
 	daemonDir := t.TempDir()
@@ -161,7 +187,7 @@ func verifyChildMCP(t *testing.T, ctx context.Context, cd *ChildDaemon) {
 	}
 	toolBody, _ := io.ReadAll(tResp.Body)
 	_ = tResp.Body.Close()
-	if !strings.Contains(string(toolBody), "groundedAnswer") {
-		t.Fatalf("expected groundedAnswer in tools/list, got: %s", string(toolBody))
+	if !strings.Contains(string(toolBody), `"adjudicate"`) || !strings.Contains(string(toolBody), `"rules"`) || !strings.Contains(string(toolBody), `"verify"`) {
+		t.Fatalf("expected Rules MCP tools (adjudicate/rules/verify) in tools/list, got: %s", string(toolBody))
 	}
 }

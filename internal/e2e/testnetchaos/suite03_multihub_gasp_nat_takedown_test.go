@@ -129,8 +129,21 @@ func TestTestnetChaos03_MultiHubGASPReplayNATFailoverAndTakedown(t *testing.T) {
 	}
 	failoverRaw, _ := io.ReadAll(failoverResp.Body)
 	_ = failoverResp.Body.Close()
-	if !json.Valid(failoverRaw) || !strings.Contains(string(failoverRaw), off.OfferID) {
-		t.Fatalf("expected HubB failover lookup to contain %s, got: %s", off.OfferID, string(failoverRaw))
+	var lookupOut struct {
+		Result []bstack.MarketEvent `json:"result"`
+	}
+	if err := json.Unmarshal(failoverRaw, &lookupOut); err != nil {
+		t.Fatalf("decode HubB failover /lookup JSON: %v (%s)", err, string(failoverRaw))
+	}
+	foundOffer := false
+	for _, ev := range lookupOut.Result {
+		if so, dErr := bstack.DecodeOfferPayload(ev.Payload.Body); dErr == nil && so.Offer.OfferID == off.OfferID {
+			foundOffer = true
+			break
+		}
+	}
+	if !foundOffer {
+		t.Fatalf("expected HubB failover lookup to contain offer %s, got %d events: %s", off.OfferID, len(lookupOut.Result), string(failoverRaw))
 	}
 	_ = observer
 	t.Logf("[Suite 03] Multi-Hub failover query succeeded despite HubA blackout (offer=%s faultsInjected=%d)",

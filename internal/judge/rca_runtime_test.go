@@ -141,7 +141,7 @@ func TestRCA1_BorgBlobZeroPlaintextLeakAndEncryptedTreePreservation(t *testing.T
 			t.Fatal("forgotten plaintext leaked in RepoTree blobs")
 		}
 	}
-	_, capObj, _, err := svc.ExportCapsule(ctx, "vault", "main", "")
+	_, capObj, _, err := svc.ExportMemoryPacket(ctx, ForwardMemoryPacketOpts{Repo: "vault", Branch: "main", OwnerSync: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestRCA2_CedarAuthorizationEnforcedAcrossRepoAPIs(t *testing.T) {
 			}
 		}
 	}
-	_, capObj, _, err := svc.ExportCapsuleAuthorized(ctx, "acl", "main", "", lowPrincipal, true)
+	_, capObj, _, err := svc.ExportMemoryPacket(ctx, ForwardMemoryPacketOpts{Repo: "acl", Branch: "main", Principal: &lowPrincipal, DisallowBorg: true})
 	if err != nil {
 		t.Fatal(err)
 	}

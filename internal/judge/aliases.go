@@ -62,8 +62,8 @@ type (
 	RememberResult            = memengine.RememberResult
 	RepoAnchorSummary         = memengine.RepoAnchorSummary
 	RepoSummary               = memengine.RepoSummary
+	ForwardMemoryPacketOpts   = memengine.ForwardMemoryPacketOpts
 	ShardChainReport          = memengine.ShardChainReport
-	ShardPackResult           = memengine.ShardPackResult
 	SponsoredBatchEnvelope    = memengine.SponsoredBatchEnvelope
 	SupersessionEvent         = memengine.SupersessionEvent
 	TraceView                 = memengine.TraceView

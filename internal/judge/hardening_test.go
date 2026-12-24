@@ -137,9 +137,9 @@ func TestShardPackRejectsEmptyProvenanceForgery(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Remember+AutoAnchor: %v", err)
 	}
-	res, err := src.ExportPublicShardPack(ctx, "legit")
+	res, _, _, err := src.ExportPublicMemoryPacket(ctx, "legit")
 	if err != nil {
-		t.Fatalf("ExportPublicShardPack: %v", err)
+		t.Fatalf("ExportPublicMemoryPacket: %v", err)
 	}
 	raw, err := bstack.ResolveChirp(src.Objects(), res.ChirpURL)
 	if err != nil {
@@ -160,7 +160,7 @@ func TestShardPackRejectsEmptyProvenanceForgery(t *testing.T) {
 	}
 
 	dst, _ := newTestMemoryService(t)
-	if _, _, err := dst.ImportShardPackBytesCtx(ctx, tamperedRaw, "imported-legit"); err == nil {
+	if _, err := dst.ImportMemoryPacket(ctx, tamperedRaw, "imported-legit", memrepo.DefaultBranch, true, nil); err == nil {
 		t.Fatal("F-09 REGRESSION: expected tampered empty-provenance capsule import to fail closed")
 	}
 	frags, err := dst.DB().ListFragments("imported-legit")

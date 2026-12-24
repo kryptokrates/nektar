@@ -60,9 +60,9 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	}); err != nil {
 		t.Fatalf("seller Remember 52KiB: %v", err)
 	}
-	_, _, capRaw, err := seller.Mem.ExportCapsule(ctx, "s07-big52k", "main", "")
+	_, _, capRaw, err := seller.Mem.ExportMemoryPacket(ctx, judge.ForwardMemoryPacketOpts{Repo: "s07-big52k", Branch: "main"})
 	if err != nil {
-		t.Fatalf("ExportCapsule 52KiB: %v", err)
+		t.Fatalf("ExportMemoryPacket 52KiB: %v", err)
 	}
 	stageStore := bstack.NewMemoryObjectStore()
 	chirpURL, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
@@ -86,8 +86,8 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	if err != nil || !bytes.Equal(rebuilt, capRaw) {
 		t.Fatalf("rebuilt 52KiB capsule mismatch: len=%d want=%d err=%v", len(rebuilt), len(capRaw), err)
 	}
-	if _, err := buyer.Mem.ImportCapsule(ctx, rebuilt, "", "s07-big52k-imported", "main", true); err != nil {
-		t.Fatalf("buyer ImportCapsule 52KiB: %v", err)
+	if _, err := buyer.Mem.ImportMemoryPacket(ctx, rebuilt, "s07-big52k-imported", "main", true, nil); err != nil {
+		t.Fatalf("buyer ImportMemoryPacket 52KiB: %v", err)
 	}
 	t.Logf("[Suite 07] Staged & fetched >50 KiB capsule over Hub bstore CHIRP on Testnet3 (root=%x objects=%d)", rootHash[:6], len(hashes))
 

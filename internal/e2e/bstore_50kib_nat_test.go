@@ -90,9 +90,9 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, capRaw, err := mem.ExportCapsule(ctx, "caps/big50k", "main", "")
+	_, _, capRaw, err := mem.ExportMemoryPacket(ctx, judge.ForwardMemoryPacketOpts{Repo: "caps/big50k", Branch: "main"})
 	if err != nil {
-		t.Fatalf("ExportCapsule: %v", err)
+		t.Fatalf("ExportMemoryPacket: %v", err)
 	}
 	stageStore := bstack.NewMemoryObjectStore()
 	chirpURL, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)

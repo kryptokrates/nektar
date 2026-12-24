@@ -67,9 +67,10 @@ func TestShardValidationAndPackVerificationHardening(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	exp, err := mem.ExportShardPack(ctx, "clean")
+	op := ownerPrincipal()
+	exp, _, _, err := mem.ExportMemoryPacket(ctx, ForwardMemoryPacketOpts{Repo: "clean", Principal: &op, StoreInChirp: true})
 	if err != nil {
-		t.Fatalf("ExportShardPack: %v", err)
+		t.Fatalf("ExportMemoryPacket: %v", err)
 	}
 	packRaw, err := bstack.ResolveChirp(objStore, exp.ChirpURL)
 	if err != nil {
@@ -91,21 +92,21 @@ func TestShardValidationAndPackVerificationHardening(t *testing.T) {
 	port2, _ := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
 	mem2, _ := New(db2, port2, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), Config{})
 
-	if _, _, err := mem2.ImportShardPackBytesCtx(ctx, tamperedRaw, "imported-tampered"); err == nil {
-		t.Fatal("expected tampered capsule import to fail closed")
+	if _, err := mem2.ImportMemoryPacket(ctx, tamperedRaw, "imported-tampered", memrepo.DefaultBranch, true, nil); err == nil {
+		t.Fatal("expected tampered packet import to fail closed")
 	}
 	if tamperedFrags, _ := db2.ListFragments("imported-tampered"); len(tamperedFrags) != 0 {
-		t.Fatalf("expected 0 persisted fragments after rejected tampered capsule, got %d", len(tamperedFrags))
+		t.Fatalf("expected 0 persisted fragments after rejected tampered packet, got %d", len(tamperedFrags))
 	}
 
 	// Legacy flat JSON ShardPack v1 MUST be rejected!
-	if _, _, err := mem2.ImportShardPackBytesCtx(ctx, []byte(`{"version":1,"shard":"clean","fragments":[]}`), "legacy-shard"); err == nil {
+	if _, err := mem2.ImportMemoryPacket(ctx, []byte(`{"version":1,"shard":"clean","fragments":[]}`), "legacy-shard", memrepo.DefaultBranch, true, nil); err == nil {
 		t.Fatal("expected legacy flat JSON ShardPack v1 to be rejected")
 	}
 
 	// Import into reserved __receipts__ must fail!
-	if _, _, err := mem2.ImportShardPackBytesCtx(ctx, packRaw, ReceiptsShard); err == nil {
-		t.Fatal("expected ImportShardPackBytesCtx into __receipts__ to fail")
+	if _, err := mem2.ImportMemoryPacket(ctx, packRaw, ReceiptsShard, memrepo.DefaultBranch, true, nil); err == nil {
+		t.Fatal("expected ImportMemoryPacket into __receipts__ to fail")
 	}
 
 	// Forged Settled=true with stripped BEEF MUST fail closed (anchors without AtomicBEEF cannot be verified)!
@@ -116,8 +117,8 @@ func TestShardValidationAndPackVerificationHardening(t *testing.T) {
 		unsettled.Anchors[0].Beef = nil
 	}
 	unsettledRaw, _ := memrepo.EncodeCapsule(&unsettled)
-	if _, _, err := mem2.ImportShardPackBytesCtx(ctx, unsettledRaw, "imported-unsettled"); err == nil {
-		t.Fatal("expected capsule with stripped anchor BEEF to fail closed")
+	if _, err := mem2.ImportMemoryPacket(ctx, unsettledRaw, "imported-unsettled", memrepo.DefaultBranch, true, nil); err == nil {
+		t.Fatal("expected packet with stripped anchor BEEF to fail closed")
 	}
 
 	// 4. Encrypted Borg group epoch key round-trip survives DB reload and is NOT plaintext JSON in SQLite!

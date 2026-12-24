@@ -218,7 +218,8 @@ func TestImportShardPackRefusesLocalAnchorConflict(t *testing.T) {
 	if _, err := src.Remember(ctx, RememberInput{Shard: "shared", Text: "remote alpha", AutoAnchor: true}); err != nil {
 		t.Fatal(err)
 	}
-	pack, err := src.ExportShardPack(ctx, "shared")
+	op := ownerPrincipal()
+	pack, _, _, err := src.ExportMemoryPacket(ctx, ForwardMemoryPacketOpts{Repo: "shared", Principal: &op, StoreInChirp: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +241,8 @@ func TestImportShardPackRefusesLocalAnchorConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := dst.ImportShardPackBytes(packBytes, "shared"); err == nil || !strings.Contains(err.Error(), "conflict") {
-		t.Fatalf("expected ImportShardPackBytes to reject conflicting local anchor, got err=%v", err)
+	if _, err := dst.ImportMemoryPacket(ctx, packBytes, "shared", "main", true, nil); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("expected ImportMemoryPacket to reject conflicting local anchor, got err=%v", err)
 	}
 }
 

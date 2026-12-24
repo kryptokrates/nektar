@@ -409,9 +409,9 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Remember buyer seed: %v", err)
 	}
-	impRes, err := buyer.ImportCapsule(ctx, []byte(capBuf.String()), "", "buyer-sla", "main", true)
+	impRes, err := buyer.ImportMemoryPacket(ctx, []byte(capBuf.String()), "buyer-sla", "main", true, nil)
 	if err != nil || impRes.ImportedFrags < 2 {
-		t.Fatalf("ImportCapsule: err=%v res=%+v", err, impRes)
+		t.Fatalf("ImportMemoryPacket: err=%v res=%+v", err, impRes)
 	}
 
 	// Imported fragments MUST have fragment_claims indexed AND intra-capsule claim-1 supersession rebound to shifted seq!
@@ -508,9 +508,9 @@ func TestForeignCapsuleImportShiftedSupersedesDoesNotSelfSupersede(t *testing.T)
 	}
 
 	buyer := newTestMemoryForChain(t)
-	impRes, err := buyer.ImportCapsule(ctx, []byte(buf.String()), "", "bought-chaos-ha", "main", true)
+	impRes, err := buyer.ImportMemoryPacket(ctx, []byte(buf.String()), "bought-chaos-ha", "main", true, nil)
 	if err != nil {
-		t.Fatalf("ImportCapsule: %v", err)
+		t.Fatalf("ImportMemoryPacket: %v", err)
 	}
 	if _, err := buyer.AnchorShard(ctx, "bought-chaos-ha"); err != nil {
 		t.Fatalf("AnchorShard buyer: %v", err)

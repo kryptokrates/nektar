@@ -105,9 +105,9 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	}
 
 	nktPath := filepath.Join(t.TempDir(), "runbooks.nkt")
-	_, _, capRaw, err := sellerMem.ExportCapsule(ctx, "runbooks", "main", "")
+	_, _, capRaw, err := sellerMem.ExportMemoryPacket(ctx, judge.ForwardMemoryPacketOpts{Repo: "runbooks", Branch: "main"})
 	if err != nil {
-		t.Fatalf("ExportCapsule: %v", err)
+		t.Fatalf("ExportMemoryPacket: %v", err)
 	}
 	if err := os.WriteFile(nktPath, capRaw, 0o600); err != nil {
 		t.Fatalf("WriteFile(%s): %v", nktPath, err)
@@ -123,9 +123,9 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("buyer Remember conflict: %v", err)
 	}
-	impRes, err := buyerMem.ImportCapsule(ctx, capRaw, "", "runbooks", "main", true)
+	impRes, err := buyerMem.ImportMemoryPacket(ctx, capRaw, "runbooks", "main", true, nil)
 	if err != nil {
-		t.Fatalf("ImportCapsule conflict should quarantine cleanly, got err=%v", err)
+		t.Fatalf("ImportMemoryPacket conflict should quarantine cleanly, got err=%v", err)
 	}
 	if impRes == nil || len(impRes.MergeConflicts) == 0 || !strings.HasPrefix(impRes.QuarantineBranch, "fork/") {
 		t.Fatalf("expected quarantine fork/* branch with MergeConflicts, got %+v", impRes)

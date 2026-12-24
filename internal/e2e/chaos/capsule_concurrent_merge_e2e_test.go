@@ -88,9 +88,9 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		if _, err := sellerMem.AnchorShard(ctx, "kb"); err != nil {
 			t.Fatalf("seller AnchorShard: %v", err)
 		}
-		_, _, capRaw, err := sellerMem.ExportCapsule(ctx, "kb", "main", "")
+		_, _, capRaw, err := sellerMem.ExportMemoryPacket(ctx, judge.ForwardMemoryPacketOpts{Repo: "kb", Branch: "main"})
 		if err != nil {
-			t.Fatalf("seller ExportCapsule: %v", err)
+			t.Fatalf("seller ExportMemoryPacket: %v", err)
 		}
 
 		// Serve clean, truncated, and byte-tampered .nkt streams over HTTP.
@@ -136,8 +136,8 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 			}
 			badBytes, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if _, impErr := buyerMem.ImportCapsule(ctx, badBytes, "", "kb", "main", true); impErr == nil {
-				t.Fatalf("SECURITY FAILURE: %s was accepted by ImportCapsule!", badPath)
+			if _, impErr := buyerMem.ImportMemoryPacket(ctx, badBytes, "kb", "main", true, nil); impErr == nil {
+				t.Fatalf("SECURITY FAILURE: %s was accepted by ImportMemoryPacket!", badPath)
 			}
 		}
 
@@ -150,9 +150,9 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 			go func(worker int) {
 				defer wg.Done()
 				if worker%2 == 0 {
-					imp, iErr := buyerMem.ImportCapsule(ctx, capRaw, "", "kb", "main", true)
+					imp, iErr := buyerMem.ImportMemoryPacket(ctx, capRaw, "kb", "main", true, nil)
 					if iErr != nil {
-						errCh <- fmt.Errorf("worker %d ImportCapsule: %w", worker, iErr)
+						errCh <- fmt.Errorf("worker %d ImportMemoryPacket: %w", worker, iErr)
 						return
 					}
 					if strings.HasPrefix(imp.QuarantineBranch, "fork/") {

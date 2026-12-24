@@ -45,7 +45,7 @@ func buildSeedSpaceBundleJSON(t *testing.T) []byte {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, raw, err := eng.ExportCapsuleAuthorized(ctx, "atk1", "main", "", memengine.ShareableCapsulePrincipal(), true)
+	_, _, raw, err := eng.ExportMemoryPacket(ctx, memengine.ForwardMemoryPacketOpts{Repo: "atk1", Branch: "main", DisallowBorg: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 		if _, err := eng.AnchorShard(ctx, "atk7"); err != nil {
 			t.Fatalf("anchor shard: %v", err)
 		}
-		_, _, rawBundle, err := eng.ExportCapsuleAuthorized(ctx, "atk7", "main", "", memengine.ShareableCapsulePrincipal(), true)
+		_, _, rawBundle, err := eng.ExportMemoryPacket(ctx, memengine.ForwardMemoryPacketOpts{Repo: "atk7", Branch: "main", DisallowBorg: true})
 		if err != nil {
 			t.Fatal(err)
 		}

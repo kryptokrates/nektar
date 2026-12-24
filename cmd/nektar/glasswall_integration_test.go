@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -332,6 +333,23 @@ func TestGlassWallSelfProtectionAndCannotBypassDeny(t *testing.T) {
 	}
 }
 
+type lockedTestBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedTestBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedTestBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 func TestGlassWallLiveFlipOneShotAndStream(t *testing.T) {
 	h := newGWTestHarness(t)
 	// Missing glass-wall.json -> claude defaults to guardrail (UNPROVABLE allowed).
@@ -343,7 +361,7 @@ func TestGlassWallLiveFlipOneShotAndStream(t *testing.T) {
 
 	// Persistent -stream session: 1st call allowed (cached in guardrail), then flip glass-wall.json -> strict, 2nd call MUST block immediately!
 	pr, pw := io.Pipe()
-	var streamOut bytes.Buffer
+	var streamOut lockedTestBuffer
 	done := make(chan error, 1)
 	go func() {
 		done <- runGateStream(gateStreamConfig{

@@ -251,7 +251,7 @@ jobs:
           fi
           SHORT_SHA="${COMMIT_SHA::12}"
           BUILD_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          LC_ALL=C sha256sum nektar-*.tar.gz nektar-*.zip nektar-*.mcpb | sort -k2 > SHA256SUMS
+          LC_ALL=C sha256sum nektar-*.tar.gz | sort -k2 > SHA256SUMS
           cp SHA256SUMS checksums.txt
           cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
           EXTRA_FILES=(SHA256SUMS checksums.txt SHA256SUMS.sigstore.json)
@@ -273,13 +273,13 @@ jobs:
             if ! gh release view "$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" "${REL_FLAGS[@]}" --title "nektar $TAG" --generate-notes
             fi
-            gh release upload "$TAG" nektar-*.tar.gz nektar-*.zip nektar-*.mcpb "${EXTRA_FILES[@]}" --clobber
+            gh release upload "$TAG" nektar-*.tar.gz "${EXTRA_FILES[@]}" --clobber
             gh release edit "$TAG" "${REL_FLAGS[@]}"
           else
             if ! gh release view "$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" --prerelease --latest=false --title "nektar nightly" --notes "Rolling build from master."
             fi
-            gh release upload "$TAG" nektar-*.tar.gz nektar-*.zip nektar-*.mcpb "${EXTRA_FILES[@]}" --clobber
+            gh release upload "$TAG" nektar-*.tar.gz "${EXTRA_FILES[@]}" --clobber
             gh release edit "$TAG" --prerelease --latest=false --title "nektar nightly" \
               --notes "Rolling prerelease from \`master\` commit \`${SHORT_SHA}\` (${BUILD_UTC}). Not for production — install a tagged release."
           fi
@@ -288,6 +288,4 @@ jobs:
         with:
           subject-path: |
             nektar-*.tar.gz
-            nektar-*.zip
-            nektar-*.mcpb
             SHA256SUMS

@@ -4,14 +4,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/server"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // cmdInit executes <3s zero-daemon cold-start initialization:
@@ -30,7 +30,7 @@ func cmdInit(args []string) error {
 
 	effNet, _, _ := resolveNetworkWithWallet(context.Background(), getNet(), *dataDirFlag, os.Getenv("NEKTAR_WALLET_WIRE_URL"))
 
-	spec := core.SpecForNetwork(effNet)
+	spec := protocol.SpecForNetwork(effNet)
 	portStr := fmt.Sprintf("%d", spec.DefaultHTTPPort)
 
 	// If a daemon is already live on this profile, reuse it instead of contending on instance.lock.
@@ -104,7 +104,7 @@ func cmdInit(args []string) error {
 		}
 	}
 
-	liveURL := core.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
+	liveURL := protocol.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
 	_, _, _, _ = server.ResolveOrGenerateTokens(rt.dataDir, server.EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
 
 	fundAddr, _ := rt.mem.Chain().FundAddress()
@@ -155,19 +155,19 @@ func cmdSwitchNetwork(args []string) error {
 	}
 	if rawTarget == "" {
 		// Toggle between main and testnet if no argument given!
-		cur := core.ResolveEffectiveNetwork("", "")
+		cur := protocol.ResolveEffectiveNetwork("", "")
 		if cur == "main" {
 			rawTarget = "testnet"
 		} else {
 			rawTarget = "main"
 		}
 	}
-	targetNet := core.NormalizeNetwork(rawTarget)
+	targetNet := protocol.NormalizeNetwork(rawTarget)
 	if targetNet != "main" && targetNet != "testnet" && targetNet != "regtest" {
 		return fmt.Errorf("invalid target network %q (expected main, testnet, or regtest)", rawTarget)
 	}
 
-	prevNet := core.ResolveEffectiveNetwork("", "")
+	prevNet := protocol.ResolveEffectiveNetwork("", "")
 	otherDaemonLive := prevNet != targetNet && func() bool {
 		_, ok := server.DetectLiveDaemon(defaultDataDirForNetwork(prevNet))
 		return ok
@@ -175,15 +175,15 @@ func cmdSwitchNetwork(args []string) error {
 	shouldStart := *startDaemon || (!*noStart && otherDaemonLive)
 
 	targetDir := defaultDataDirForNetwork(targetNet)
-	if err := core.VerifyOrInitDataDirSentinel(targetDir, targetNet); err != nil {
+	if err := protocol.VerifyOrInitDataDirSentinel(targetDir, targetNet); err != nil {
 		return err
 	}
 	if err := persistActiveNetworkProfile(targetNet, ""); err != nil {
 		return err
 	}
 
-	spec := core.SpecForNetwork(targetNet)
-	targetURL := core.DefaultDaemonURLForNetwork(targetNet)
+	spec := protocol.SpecForNetwork(targetNet)
+	targetURL := protocol.DefaultDaemonURLForNetwork(targetNet)
 	_, _, _, _ = server.ResolveOrGenerateTokens(targetDir, server.EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
 
 	var daemonInfo *server.DaemonInfo
@@ -215,7 +215,7 @@ func cmdSwitchNetwork(args []string) error {
 			"dataDir":     targetDir,
 			"daemonLive":  daemonInfo != nil,
 			"daemon":      daemonInfo,
-			"profilePath": core.NektarBaseDir() + "/" + core.ActiveProfileFileName,
+			"profilePath": protocol.NektarBaseDir() + "/" + protocol.ActiveProfileFileName,
 		})
 	}
 	badge := "TESTNET (Amber)"

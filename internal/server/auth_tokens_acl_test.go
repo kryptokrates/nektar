@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func TestHandleGetZKProofMissingReturns404WithoutPanic(t *testing.T) {
@@ -32,7 +32,7 @@ func TestReadOrCreateTokenFileHardensSecretACL(t *testing.T) {
 	if !created || len(tok1) < 32 {
 		t.Fatalf("expected newly created >=32-char token, got created=%v len=%d", created, len(tok1))
 	}
-	if err := core.VerifySecretFileACL(tokPath); err != nil {
+	if err := sysutil.VerifySecretFileACL(tokPath); err != nil {
 		t.Fatalf("newly created token file failed strict ACL check: %v", err)
 	}
 
@@ -43,7 +43,7 @@ func TestReadOrCreateTokenFileHardensSecretACL(t *testing.T) {
 	if created2 || tok2 != tok1 {
 		t.Fatalf("expected identical reloaded token, created=%v match=%v", created2, tok2 == tok1)
 	}
-	if err := core.VerifySecretFileACL(tokPath); err != nil {
+	if err := sysutil.VerifySecretFileACL(tokPath); err != nil {
 		t.Fatalf("reloaded token file failed strict ACL check: %v", err)
 	}
 }
@@ -59,7 +59,7 @@ func TestHardenDataDirSecretACLsCoversWorkflowsKeyAndDockToken(t *testing.T) {
 	}
 	HardenDataDirSecretACLs(dir)
 	for _, p := range []string{wfKey, dockTok} {
-		if err := core.VerifySecretFileACL(p); err != nil {
+		if err := sysutil.VerifySecretFileACL(p); err != nil {
 			t.Fatalf("expected %s to pass VerifySecretFileACL after HardenDataDirSecretACLs: %v", p, err)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"io"
 	"net/http"
 	"os"
@@ -14,8 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // SwitchNetworkInput configures an atomic 1-toggle profile switch (`POST /v1/network/switch`).
@@ -37,7 +37,7 @@ func (a *App) registerNetworkRoutes(mux *http.ServeMux) {
 }
 
 func networkBadgeColor(net string) string {
-	switch core.NormalizeNetwork(net) {
+	switch protocol.NormalizeNetwork(net) {
 	case "main":
 		return "emerald"
 	case "testnet":
@@ -48,7 +48,7 @@ func networkBadgeColor(net string) string {
 }
 
 func networkDisplayLabel(net string) string {
-	switch core.NormalizeNetwork(net) {
+	switch protocol.NormalizeNetwork(net) {
 	case "main":
 		return "MAINNET"
 	case "testnet":
@@ -61,7 +61,7 @@ func networkDisplayLabel(net string) string {
 }
 
 func siblingNetworkName(net string) string {
-	if core.NormalizeNetwork(net) == "main" {
+	if protocol.NormalizeNetwork(net) == "main" {
 		return "testnet"
 	}
 	return "main"
@@ -91,21 +91,21 @@ func probeLocalSiblingHealth(port int, wantNet string) bool {
 	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) != nil || !body.OK {
 		return false
 	}
-	return core.NormalizeNetwork(body.Network) == core.NormalizeNetwork(wantNet)
+	return protocol.NormalizeNetwork(body.Network) == protocol.NormalizeNetwork(wantNet)
 }
 
 func (tb *Toolbox) BuildNetworkProfile(ctx context.Context) map[string]any {
 	curNet := "testnet"
 	if tb.mem != nil && tb.mem.Chain() != nil && tb.mem.Chain().Network() != "" {
-		curNet = core.NormalizeNetwork(tb.mem.Chain().Network())
+		curNet = protocol.NormalizeNetwork(tb.mem.Chain().Network())
 	}
-	spec := core.SpecForNetwork(curNet)
+	spec := protocol.SpecForNetwork(curNet)
 	sibNet := siblingNetworkName(curNet)
-	sibSpec := core.SpecForNetwork(sibNet)
+	sibSpec := protocol.SpecForNetwork(sibNet)
 	sibURL := fmt.Sprintf("http://127.0.0.1:%d", sibSpec.DefaultHTTPPort)
 	curURL := fmt.Sprintf("http://127.0.0.1:%d", spec.DefaultHTTPPort)
 
-	activeProf, _ := core.ReadActiveProfile("")
+	activeProf, _ := protocol.ReadActiveProfile("")
 	var sgMap map[string]any
 	if tb.mem != nil && tb.mem.Chain() != nil && tb.mem.Chain().SpendGuard() != nil {
 		sg := tb.mem.Chain().SpendGuard()
@@ -146,7 +146,7 @@ func (tb *Toolbox) BuildNetworkProfile(ctx context.Context) map[string]any {
 			"badgeColor": networkBadgeColor(sibNet),
 			"port":       sibSpec.DefaultHTTPPort,
 			"url":        sibURL,
-			"dataDir":    core.ProfileDataDir("", sibNet),
+			"dataDir":    protocol.ProfileDataDir("", sibNet),
 			"live":       probeLocalSiblingHealth(sibSpec.DefaultHTTPPort, sibNet),
 		},
 	}
@@ -167,18 +167,18 @@ func (tb *Toolbox) ExecSwitchNetwork(ctx context.Context, in SwitchNetworkInput)
 	default:
 		return nil, fmt.Errorf("network must be main|test|regtest, got %q", in.Network)
 	}
-	spec := core.SpecForNetwork(raw)
+	spec := protocol.SpecForNetwork(raw)
 	targetURL := fmt.Sprintf("http://127.0.0.1:%d", spec.DefaultHTTPPort)
-	targetDir := core.ProfileDataDir("", raw)
-	profRec := core.ActiveProfile{Network: raw}
+	targetDir := protocol.ProfileDataDir("", raw)
+	profRec := protocol.ActiveProfile{Network: raw}
 	isolated := os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" || strings.HasPrefix(tb.dataDir, os.TempDir())
 	if !isolated {
-		if err := core.WriteActiveProfile("", profRec); err != nil {
+		if err := protocol.WriteActiveProfile("", profRec); err != nil {
 			return nil, err
 		}
 	} else if tb.dataDir != "" {
 		// Isolated test harness: persist active-profile.json inside parent of dataDir so tests never touch ~/.nektar.
-		_ = core.WriteActiveProfile(filepath.Dir(tb.dataDir), profRec)
+		_ = protocol.WriteActiveProfile(filepath.Dir(tb.dataDir), profRec)
 	}
 	daemonLive := probeLocalSiblingHealth(spec.DefaultHTTPPort, raw)
 	wantStart := !isolated && (in.Start == nil || *in.Start)

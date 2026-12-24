@@ -23,9 +23,9 @@ const (
 )
 
 var (
-	reDraftByTag     = regexp.MustCompile(`(?i)\bby\s*:\s*[a-z0-9_-]+`)
-	reDraftConfTag   = regexp.MustCompile(`(?i)\bconf\s*:\s*[a-z0-9_-]+`)
-	reDraftOwnerSig  = regexp.MustCompile(`(?i)\|?\s*owner_sig\s*:\s*[^|}\s]+`)
+	reDraftByTag    = regexp.MustCompile(`(?i)\bby\s*:\s*[a-z0-9_-]+`)
+	reDraftConfTag  = regexp.MustCompile(`(?i)\bconf\s*:\s*[a-z0-9_-]+`)
+	reDraftOwnerSig = regexp.MustCompile(`(?i)\|?\s*owner_sig\s*:\s*[^|}\s]+`)
 )
 
 // RuleDraft is a quarantined iLang rule drafted by an AI agent (or pasted by a human)

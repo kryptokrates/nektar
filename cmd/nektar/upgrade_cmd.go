@@ -23,7 +23,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -46,9 +46,9 @@ type githubReleaseAsset struct {
 
 func releaseHTTPClient() *http.Client {
 	if os.Getenv("NEKTAR_ALLOW_TEST_RELEASE_KEY") == "1" {
-		return core.SafeHTTPClientForNetwork("testnet", 60*time.Second)
+		return sysutil.SafeHTTPClientForNetwork("testnet", 60*time.Second)
 	}
-	return core.SafeHTTPClientForNetwork("main", 60*time.Second)
+	return sysutil.SafeHTTPClientForNetwork("main", 60*time.Second)
 }
 
 func effectiveReleaseAPIURL() string {

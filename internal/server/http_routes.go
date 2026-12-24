@@ -14,7 +14,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func (a *App) buildMux() http.Handler {
@@ -174,7 +175,7 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	if dataDir != "" {
-		if err := core.CheckDiskCircuitBreaker(dataDir, 512<<20, 0); err != nil {
+		if err := sysutil.CheckDiskCircuitBreaker(dataDir, 512<<20, 0); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 				"ok":      false,
 				"status":  "degraded",
@@ -224,14 +225,14 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"ok":                          true,
-		"status":                      "ready",
-		"version":                     buildinfo.CleanVersion(),
-		"network":                     netName,
-		"tipHeight":                   tipHeight,
-		"spvHeaderAgeSec":             tipAgeSec,
-		"arcHealthy":                  arcHealthy,
-		"arcOpenBreakers":             arcOpen,
+		"ok":               true,
+		"status":           "ready",
+		"version":          buildinfo.CleanVersion(),
+		"network":          netName,
+		"tipHeight":        tipHeight,
+		"spvHeaderAgeSec":  tipAgeSec,
+		"arcHealthy":       arcHealthy,
+		"arcOpenBreakers":  arcOpen,
 		"sponsor":          a.SponsorStatusSnapshot(),
 		"pendingApprovals": a.mem.PendingBRC181EscalationCount(),
 	}

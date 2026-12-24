@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
@@ -188,7 +188,7 @@ func (a *App) recallPublicSpaceFromCompanion(ctx context.Context, space, query s
 			baseURL = "http://127.0.0.1:18432"
 		}
 	}
-	if !core.IsLoopbackEndpointURL(baseURL) {
+	if !sysutil.IsLoopbackEndpointURL(baseURL) {
 		return nil
 	}
 	endpoint := strings.TrimRight(baseURL, "/") + "/v1/spaces/" + url.PathEscape(sp) + "/public-recall"

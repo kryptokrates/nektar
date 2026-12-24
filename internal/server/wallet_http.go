@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
-
-	"github.com/kryptokrates/nektar-core/core"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func (a *App) registerWalletRoutes(mux *http.ServeMux) {
@@ -286,7 +286,7 @@ func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "raw") {
 		payload = addr
 	}
-	svg, err := core.RenderQRSVG(payload)
+	svg, err := sysutil.RenderQRSVG(payload)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

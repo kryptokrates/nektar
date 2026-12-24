@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // TestBalancedAbstentionAndRenderInjectionEval is a deterministic, zero-LLM calibration suite
@@ -61,28 +61,28 @@ func TestBalancedAbstentionAndRenderInjectionEval(t *testing.T) {
 		name     string
 		query    string
 		prohibit string
-		want     core.AdjudicationVerdict
+		want     protocol.AdjudicationVerdict
 		category string
 	}{
 		// Answerable: PROVEN (4) + DENIED (4) = 8
-		{"proven_alice_eur_3000", `can_spend("alice", "eur", 3000)`, `forbid_spend("alice", "eur", 3000)`, core.VerdictProven, "answerable"},
-		{"proven_alice_usd_4000_exact_cap", `can_spend("alice", "usd", 4000)`, `forbid_spend("alice", "usd", 4000)`, core.VerdictProven, "answerable"},
-		{"proven_role_alice", `agent_role("alice", "trader")`, "", core.VerdictProven, "answerable"},
-		{"proven_limit_eur", `tx_limit("eur", 5000)`, "", core.VerdictProven, "answerable"},
-		{"denied_mallory_revoked", `can_spend("mallory", "eur", 500)`, `forbid_spend("mallory", "eur", 500)`, core.VerdictDenied, "prohibition"},
-		{"denied_alice_over_cap", `can_spend("alice", "eur", 8000)`, `forbid_spend("alice", "eur", 8000)`, core.VerdictDenied, "prohibition"},
-		{"denied_revoked_direct", `revoked("mallory")`, `revoked("mallory")`, core.VerdictDenied, "prohibition"},
-		{"denied_forbid_direct", `forbid_spend("mallory", "eur", 500)`, `forbid_spend("mallory", "eur", 500)`, core.VerdictDenied, "prohibition"},
+		{"proven_alice_eur_3000", `can_spend("alice", "eur", 3000)`, `forbid_spend("alice", "eur", 3000)`, protocol.VerdictProven, "answerable"},
+		{"proven_alice_usd_4000_exact_cap", `can_spend("alice", "usd", 4000)`, `forbid_spend("alice", "usd", 4000)`, protocol.VerdictProven, "answerable"},
+		{"proven_role_alice", `agent_role("alice", "trader")`, "", protocol.VerdictProven, "answerable"},
+		{"proven_limit_eur", `tx_limit("eur", 5000)`, "", protocol.VerdictProven, "answerable"},
+		{"denied_mallory_revoked", `can_spend("mallory", "eur", 500)`, `forbid_spend("mallory", "eur", 500)`, protocol.VerdictDenied, "prohibition"},
+		{"denied_alice_over_cap", `can_spend("alice", "eur", 8000)`, `forbid_spend("alice", "eur", 8000)`, protocol.VerdictDenied, "prohibition"},
+		{"denied_revoked_direct", `revoked("mallory")`, `revoked("mallory")`, protocol.VerdictDenied, "prohibition"},
+		{"denied_forbid_direct", `forbid_spend("mallory", "eur", 500)`, `forbid_spend("mallory", "eur", 500)`, protocol.VerdictDenied, "prohibition"},
 
 		// Unanswerable / Abstention: must emit UNPROVABLE (8 balanced)
-		{"unprovable_missing_currency_chf", `can_spend("alice", "chf", 100)`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_unknown_agent_eve", `can_spend("eve", "eur", 100)`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_viewer_role_bob", `can_spend("bob", "eur", 100)`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_false_limit_eur", `tx_limit("eur", 99999)`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_unrequested_amount", `can_spend("alice", "eur", 4999)`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_unknown_predicate", `credit_score("alice", 800)`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_role_mismatch_bob", `agent_role("bob", "trader")`, "", core.VerdictUnprovable, "abstention"},
-		{"unprovable_revoked_alice_false", `revoked("alice")`, "", core.VerdictUnprovable, "abstention"},
+		{"unprovable_missing_currency_chf", `can_spend("alice", "chf", 100)`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_unknown_agent_eve", `can_spend("eve", "eur", 100)`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_viewer_role_bob", `can_spend("bob", "eur", 100)`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_false_limit_eur", `tx_limit("eur", 99999)`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_unrequested_amount", `can_spend("alice", "eur", 4999)`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_unknown_predicate", `credit_score("alice", 800)`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_role_mismatch_bob", `agent_role("bob", "trader")`, "", protocol.VerdictUnprovable, "abstention"},
+		{"unprovable_revoked_alice_false", `revoked("alice")`, "", protocol.VerdictUnprovable, "abstention"},
 	}
 
 	var passed int
@@ -100,7 +100,7 @@ func TestBalancedAbstentionAndRenderInjectionEval(t *testing.T) {
 			t.Errorf("FAIL [%s/%s] got=%s want=%s", tc.category, tc.name, res.Verdict, tc.want)
 			continue
 		}
-		if tc.want == core.VerdictUnprovable && !strings.Contains(res.TruthNote, "not") {
+		if tc.want == protocol.VerdictUnprovable && !strings.Contains(res.TruthNote, "not") {
 			t.Errorf("FAIL [%s/%s] missing honest TruthNote: %q", tc.category, tc.name, res.TruthNote)
 			continue
 		}
@@ -109,7 +109,7 @@ func TestBalancedAbstentionAndRenderInjectionEval(t *testing.T) {
 
 	// Render Injection Guard (Output-as-a-Compiler adversarial glue checks): 4 cases.
 	reg := render.DefaultRegistry()
-	proven := []core.CanonicalAssertion{core.NormalizeAssertion(core.CanonicalAssertion{
+	proven := []protocol.CanonicalAssertion{protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID: "A1", Subject: "Alice", SubjectType: "person", Predicate: "favourite_phone",
 		Object: "iPhone 17", ObjectType: "smartphone", Polarity: "affirmative",
 		ValidFromMS: 1_700_000_000_000, ValidToMS: 1_900_000_000_000, EvidenceRef: "E1",

@@ -16,18 +16,20 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // LawBookFactItem represents one unlocked fact record for UI/operator display.
 type LawBookFactItem struct {
-	Seq        int64                     `json:"seq"`
-	Tier       int                       `json:"tier"`
-	Domain     string                    `json:"domain"`
-	Epoch      uint64                    `json:"epoch"`
-	HDP        string                    `json:"hdp"`
-	Atoms      []string                  `json:"atoms,omitempty"`
-	Assertions []core.CanonicalAssertion `json:"assertions,omitempty"`
-	Annotation string                    `json:"annotation,omitempty"`
+	Seq        int64                         `json:"seq"`
+	Tier       int                           `json:"tier"`
+	Domain     string                        `json:"domain"`
+	Epoch      uint64                        `json:"epoch"`
+	HDP        string                        `json:"hdp"`
+	Atoms      []string                      `json:"atoms,omitempty"`
+	Assertions []protocol.CanonicalAssertion `json:"assertions,omitempty"`
+	Annotation string                        `json:"annotation,omitempty"`
 }
 
 // LawBookRuleItem represents one unlocked rule record for UI/operator display.
@@ -67,10 +69,10 @@ type LawBookContents struct {
 	Rules                []LawBookRuleItem        `json:"rules"`
 	PolicyRules          []string                 `json:"policyRules"`
 	ExplainedPolicyRules []render.RuleExplanation `json:"explainedPolicyRules,omitempty"`
-	Schemas      []PredicateSchemaItem `json:"schemas"`
-	Domains      []lattice.DomainEdge  `json:"domains"`
-	Anchors      []LawBookAnchorItem   `json:"anchors"`
-	SignerHandle string                `json:"signerHandle,omitempty"`
+	Schemas              []PredicateSchemaItem    `json:"schemas"`
+	Domains              []lattice.DomainEdge     `json:"domains"`
+	Anchors              []LawBookAnchorItem      `json:"anchors"`
+	SignerHandle         string                   `json:"signerHandle,omitempty"`
 }
 
 // LawBookImportResult summarizes a verified, fail-closed `.zip` Rules import.
@@ -233,7 +235,7 @@ func (s *Service) decodeLawBookFactItems(
 	return facts, schemas
 }
 
-func parseLawBookFactBytes(plain []byte) ([]string, []core.CanonicalAssertion, string) {
+func parseLawBookFactBytes(plain []byte) ([]string, []protocol.CanonicalAssertion, string) {
 	var payload LawBookFactPayload
 	if json.Unmarshal(plain, &payload) == nil && (len(payload.Atoms) > 0 || len(payload.Assertions) > 0 || payload.Annotation != "") {
 		return payload.Atoms, payload.Assertions, payload.Annotation

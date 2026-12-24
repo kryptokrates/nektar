@@ -16,7 +16,8 @@ import (
 	"sync"
 
 	"github.com/kryptokrates/nektar-core/contracts"
-	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const (
@@ -425,7 +426,7 @@ func VerifyBundleForStrictGate(
 		}
 		return ver, fmt.Errorf("verifycore: %s", reason)
 	}
-	if bundle.Adjudication == nil || bundle.Adjudication.Verdict != core.VerdictProven {
+	if bundle.Adjudication == nil || bundle.Adjudication.Verdict != protocol.VerdictProven {
 		got := "NONE"
 		if bundle.Adjudication != nil {
 			got = string(bundle.Adjudication.Verdict)

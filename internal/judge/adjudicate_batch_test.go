@@ -9,11 +9,12 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func newBatchTestService(t *testing.T) *Service {
@@ -102,11 +103,11 @@ func TestAdjudicateMaxTierCryptographicallyExcludesTier80(t *testing.T) {
 	if batchRes.Count != 4 || len(batchRes.Results) != 4 {
 		t.Fatalf("expected 4 results, got %d", batchRes.Count)
 	}
-	wantVerdicts := []core.AdjudicationVerdict{
-		core.VerdictProven,
-		core.VerdictDenied,
-		core.VerdictUnprovable,
-		core.VerdictUnprovable,
+	wantVerdicts := []protocol.AdjudicationVerdict{
+		protocol.VerdictProven,
+		protocol.VerdictDenied,
+		protocol.VerdictUnprovable,
+		protocol.VerdictUnprovable,
 	}
 	seenTokens := map[string]bool{}
 	for i, want := range wantVerdicts {
@@ -134,7 +135,7 @@ func TestAdjudicateMaxTierCryptographicallyExcludesTier80(t *testing.T) {
 		Shard:     shard,
 		QueryAtom: `allow_boss_derby(140)`,
 	})
-	if err != nil || ownerRes.Verdict != core.VerdictProven {
+	if err != nil || ownerRes.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected full owner adjudication to prove L80 allow_boss_derby(140), got res=%+v err=%v", ownerRes, err)
 	}
 
@@ -228,7 +229,7 @@ func TestIssueKeyRingNormalizesDefaultDomainAndZeroBounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate: %v", err)
 	}
-	if res.Verdict != core.VerdictProven {
+	if res.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected PROVEN with normalized KeyRing, got %s (hint=%q)", res.Verdict, res.DiagnosticHint)
 	}
 }
@@ -269,7 +270,7 @@ func TestAdjudicateAutoMatchesL0ProhibitionWithoutExplicitProhibitionQuery(t *te
 	if err != nil {
 		t.Fatalf("Adjudicate(140): %v", err)
 	}
-	if resDeny.Verdict != core.VerdictDenied {
+	if resDeny.Verdict != protocol.VerdictDenied {
 		t.Fatalf("expected automatic L0 DENIED for 140 without explicit prohibitionQueryAtom, got %s", resDeny.Verdict)
 	}
 	if resDeny.Proof == nil || !strings.Contains(resDeny.Proof.DerivedAtom, "forbid_home_ticket_usd(140)") {
@@ -287,7 +288,7 @@ func TestAdjudicateAutoMatchesL0ProhibitionWithoutExplicitProhibitionQuery(t *te
 	if err != nil {
 		t.Fatalf("Adjudicate(60): %v", err)
 	}
-	if resAllow.Verdict != core.VerdictProven {
+	if resAllow.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected PROVEN for 60, got %s", resAllow.Verdict)
 	}
 }
@@ -345,7 +346,7 @@ func TestAdjudicateDeepRecursiveSupplyChainProof(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate deep recursive DENIED failed: %v", err)
 	}
-	if resDeny.Verdict != core.VerdictDenied || resDeny.ReceiptToken == "" {
+	if resDeny.Verdict != protocol.VerdictDenied || resDeny.ReceiptToken == "" {
 		t.Fatalf("expected DENIED with signed receipt for 6-hop tainted phone_x, got verdict=%s tok=%q", resDeny.Verdict, resDeny.ReceiptToken)
 	}
 	if vRes, vErr := svc.VerifyReceipt(ctx, resDeny.ReceiptToken); vErr != nil || !vRes.OK {
@@ -356,7 +357,7 @@ func TestAdjudicateDeepRecursiveSupplyChainProof(t *testing.T) {
 		Shard:     shard,
 		QueryAtom: `allow_import("bread_x")`,
 	})
-	if err != nil || resAllow.Verdict != core.VerdictProven {
+	if err != nil || resAllow.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected PROVEN for clean bread_x, got res=%+v err=%v", resAllow, err)
 	}
 }
@@ -390,7 +391,7 @@ func TestAutoProhibitionAuditBundleOfflineVerifyDeterministic(t *testing.T) {
 		Shard:     shard,
 		QueryAtom: `allow_home_ticket_usd(140)`,
 	})
-	if err != nil || res.Verdict != core.VerdictDenied || res.Bundle == nil {
+	if err != nil || res.Verdict != protocol.VerdictDenied || res.Bundle == nil {
 		t.Fatalf("expected auto-prohibited DENIED with AuditBundle, got res=%+v err=%v", res, err)
 	}
 	if len(res.Bundle.Receipt.Derivations) == 0 || res.Bundle.Receipt.Derivations[0].DerivedAtom != `forbid_home_ticket_usd(140)` {
@@ -402,7 +403,7 @@ func TestAutoProhibitionAuditBundleOfflineVerifyDeterministic(t *testing.T) {
 		OfflineStructural: true,
 		AllowUnanchored:   true,
 	})
-	if vErr != nil || vRes == nil || !vRes.OK || vRes.AdjudicationVerdict != string(core.VerdictDenied) {
+	if vErr != nil || vRes == nil || !vRes.OK || vRes.AdjudicationVerdict != string(protocol.VerdictDenied) {
 		t.Fatalf("offline VerifyAuditBundle failed on auto-prohibited DENIED bundle: res=%+v err=%v", vRes, vErr)
 	}
 
@@ -483,7 +484,7 @@ func TestOwnerKRCacheConcurrentImmutabilityAndInvalidation(t *testing.T) {
 					errCh <- bErr
 					return
 				}
-				if len(res.Results) != 1 || res.Results[0].Verdict != core.VerdictProven {
+				if len(res.Results) != 1 || res.Results[0].Verdict != protocol.VerdictProven {
 					errCh <- errors.New("unexpected concurrent verdict")
 					return
 				}

@@ -13,13 +13,13 @@ func detachCmd(cmd *exec.Cmd) {
 	}
 }
 
-func startDetachedExec(newCmd func() *exec.Cmd) (*exec.Cmd, error) {
+func startDetachedExec(newCmd func() *exec.Cmd) (*exec.Cmd, bool, error) {
 	cmd := newCmd()
 	detachCmd(cmd)
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return cmd, nil
+	return cmd, true, nil
 }
 
 func formatConsoleText(s string) string {

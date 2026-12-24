@@ -20,6 +20,9 @@ import (
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func mutateZipFileEntry(t *testing.T, rawZip []byte, matchSuffix string, fn func([]byte) []byte) []byte {
@@ -125,12 +128,12 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 	t.Run("2_TruncateTrajectorySegment", func(t *testing.T) {
 		priv, _ := ec.NewPrivateKey()
 		pubHex := hex.EncodeToString(priv.PubKey().Compressed())
-		makeStep := func(seq uint64, kind core.TraceEventKind, prevHash string) (core.CanonicalTransition, string) {
-			id, err := core.NewTraceUUIDv7()
+		makeStep := func(seq uint64, kind protocol.TraceEventKind, prevHash string) (protocol.CanonicalTransition, string) {
+			id, err := protocol.NewTraceUUIDv7()
 			if err != nil {
 				t.Fatal(err)
 			}
-			ct := core.CanonicalTransition{
+			ct := protocol.CanonicalTransition{
 				Version:       1,
 				Class:         core.RecordClassTrace,
 				ID:            id,
@@ -146,7 +149,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 				TimestampMS:   1766400000000 + int64(seq),
 				SignerPub:     pubHex,
 			}
-			dig, err := core.UnsignedCanonicalTransitionDigest(ct)
+			dig, err := protocol.UnsignedCanonicalTransitionDigest(ct)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,21 +158,21 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			ct.SignatureHex = hex.EncodeToString(sig.Serialize())
-			_, hBytes, err := core.ComputeCanonicalTransitionHash(ct)
+			_, hBytes, err := protocol.ComputeCanonicalTransitionHash(ct)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return ct, core.ToHex(hBytes)
 		}
-		s1, h1 := makeStep(1, core.TraceEventSessionStart, strings.Repeat("0", 64))
-		s2, h2 := makeStep(2, core.TraceEventPostTool, h1)
-		s3, _ := makeStep(3, core.TraceEventSessionEnd, h2)
+		s1, h1 := makeStep(1, protocol.TraceEventSessionStart, strings.Repeat("0", 64))
+		s2, h2 := makeStep(2, protocol.TraceEventPostTool, h1)
+		s3, _ := makeStep(3, protocol.TraceEventSessionEnd, h2)
 
-		if _, err := core.VerifyCanonicalTransitionChain([]core.CanonicalTransition{s1, s2, s3}, false); err != nil {
+		if _, err := protocol.VerifyCanonicalTransitionChain([]protocol.CanonicalTransition{s1, s2, s3}, false); err != nil {
 			t.Fatalf("valid 3-step chain failed: %v", err)
 		}
 		// Dropping middle segment s2 must fail closed.
-		if _, err := core.VerifyCanonicalTransitionChain([]core.CanonicalTransition{s1, s3}, false); err == nil {
+		if _, err := protocol.VerifyCanonicalTransitionChain([]protocol.CanonicalTransition{s1, s3}, false); err == nil {
 			t.Fatalf("Attack 2 (dropped middle trajectory segment) must fail closed")
 		}
 		if code := verifycore.ClassifyRefusalCode("trajectory faithfulness failed: truncated trajectory missing session_end"); code != verifycore.RefusalTruncatedTrajectory {
@@ -181,17 +184,17 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 	t.Run("3_ReplayAndImpossibleTimeBound", func(t *testing.T) {
 		priv, _ := ec.NewPrivateKey()
 		pubHex := hex.EncodeToString(priv.PubKey().Compressed())
-		id, _ := core.NewTraceUUIDv7()
-		s1 := core.CanonicalTransition{
+		id, _ := protocol.NewTraceUUIDv7()
+		s1 := protocol.CanonicalTransition{
 			Version: 1, Class: core.RecordClassTrace, ID: id, Space: "atk3", SessionID: "s3",
-			SessionSeq: 1, Client: "dock:codex", EventKind: core.TraceEventPostTool,
+			SessionSeq: 1, Client: "dock:codex", EventKind: protocol.TraceEventPostTool,
 			PrevTraceHash: strings.Repeat("0", 64), InputDigest: strings.Repeat("a", 64),
 			OutputDigest: strings.Repeat("b", 64), TimestampMS: 1766400001000, SignerPub: pubHex,
 		}
-		dig, _ := core.UnsignedCanonicalTransitionDigest(s1)
+		dig, _ := protocol.UnsignedCanonicalTransitionDigest(s1)
 		sig, _ := priv.Sign(dig)
 		s1.SignatureHex = hex.EncodeToString(sig.Serialize())
-		if _, err := core.VerifyCanonicalTransitionChain([]core.CanonicalTransition{s1, s1}, false); err == nil {
+		if _, err := protocol.VerifyCanonicalTransitionChain([]protocol.CanonicalTransition{s1, s1}, false); err == nil {
 			t.Fatalf("Attack 3 (replayed duplicate SessionSeq) must fail closed")
 		}
 		// Impossible NotBeforeHeight > AnchoredBlockHeight in AuditBundle.
@@ -211,7 +214,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 	t.Run("4_RevokedCredential", func(t *testing.T) {
 		priv, _ := ec.NewPrivateKey()
 		pubHex := hex.EncodeToString(priv.PubKey().Compressed())
-		smt := core.NewSparseMerkleTree()
+		smt := merkle.NewSparseMerkleTree()
 		keyDigest := verifycore.RevocationKeyDigest(pubHex)
 		valSum := sha256.Sum256([]byte("revoked-compromised-key"))
 		smt.Update(keyDigest, valSum)
@@ -363,7 +366,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 			PriorArchiveSHA256: hex.EncodeToString(priorSum[:]),
 			PriorFormat:        verifycore.ArchiveFormatV2,
 			RenewedAtUnix:      1766500000,
-			Reason:             core.ReanchorEvidenceRenewal,
+			Reason:             protocol.ReanchorEvidenceRenewal,
 			SignerPub:          hex.EncodeToString(renewKey.PubKey().Compressed()),
 		}
 		dig, _ := verifycore.ArchiveRenewalDigest(rec)

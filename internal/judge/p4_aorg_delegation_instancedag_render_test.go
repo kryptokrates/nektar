@@ -12,6 +12,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestP4_AORGDeltasDLLiteAxiomsDelegationAndInstanceDAGOfflineVerify(t *testing.T) {
@@ -118,7 +120,7 @@ func TestP4_AORGDeltasDLLiteAxiomsDelegationAndInstanceDAGOfflineVerify(t *testi
 			}},
 		},
 	})
-	if err != nil || res.Verdict != core.VerdictProven {
+	if err != nil || res.Verdict != protocol.VerdictProven {
 		t.Fatalf("Adjudicate with Delegation failed: res=%+v err=%v", res, err)
 	}
 	if len(res.CausalityTrail) < 3 || !strings.HasPrefix(res.CausalityTrail[0], "delegation:") {
@@ -147,7 +149,7 @@ func TestP4_ClosedDiscourseGrammarPolarityDeonticAndOutputDAGInvariants(t *testi
 
 	// 2. Polarity & Deontic inversion MUST be rejected by Registry.Execute (never rendering negative/prohibition as affirmative)!
 	reg := render.DefaultRegistry()
-	negAssert := core.NormalizeAssertion(core.CanonicalAssertion{
+	negAssert := protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          "NEG1",
 		Subject:     "Alice",
 		SubjectType: "person",
@@ -155,12 +157,12 @@ func TestP4_ClosedDiscourseGrammarPolarityDeonticAndOutputDAGInvariants(t *testi
 		Object:      "iPhone 17",
 		ObjectType:  "smartphone",
 		Polarity:    "negative",
-		Qualifiers:  []core.AssertionQualifier{{Key: "jurisdiction", Value: "ch"}},
+		Qualifiers:  []protocol.AssertionQualifier{{Key: "jurisdiction", Value: "ch"}},
 	})
 	if _, _, err := reg.Execute("en.possessive_pref.v1", negAssert); err == nil {
 		t.Fatal("SECURITY FAILURE: affirmative template accepted negative-polarity assertion!")
 	}
-	outNeg := render.RenderDeterministic([]core.CanonicalAssertion{negAssert}, reg, 0, "")
+	outNeg := render.RenderDeterministic([]protocol.CanonicalAssertion{negAssert}, reg, 0, "")
 	if !strings.Contains(outNeg.RenderedText, "[NOT]") || !strings.Contains(outNeg.RenderedText, "jurisdiction=ch") {
 		t.Fatalf("expected [NOT] prefix and qualifier preservation, got %q", outNeg.RenderedText)
 	}

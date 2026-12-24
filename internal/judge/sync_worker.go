@@ -15,6 +15,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -35,29 +38,29 @@ type SyncConflict struct {
 
 // SyncStatus summarizes the live state of multi-device sync for CLI, Console, and Hermes `/nektar sync`.
 type SyncStatus struct {
-	Paired         bool                `json:"paired"`
-	Running        bool                `json:"running"`
-	SSEConnected   bool                `json:"sseConnected"`
-	ActiveHub      string              `json:"activeHub,omitempty"`
-	GroupID        string              `json:"groupId,omitempty"`
-	GroupTag       string              `json:"groupTag,omitempty"`
-	LocalDeviceID  string              `json:"localDeviceId,omitempty"`
-	LocalLabel     string              `json:"localLabel,omitempty"`
-	LocalPubHex    string              `json:"localPubHex,omitempty"`
-	Epoch          uint64              `json:"epoch,omitempty"`
-	Transport      string              `json:"transport,omitempty"`
-	HubURLs        []string            `json:"hubUrls,omitempty"`
+	Paired             bool                `json:"paired"`
+	Running            bool                `json:"running"`
+	SSEConnected       bool                `json:"sseConnected"`
+	ActiveHub          string              `json:"activeHub,omitempty"`
+	GroupID            string              `json:"groupId,omitempty"`
+	GroupTag           string              `json:"groupTag,omitempty"`
+	LocalDeviceID      string              `json:"localDeviceId,omitempty"`
+	LocalLabel         string              `json:"localLabel,omitempty"`
+	LocalPubHex        string              `json:"localPubHex,omitempty"`
+	Epoch              uint64              `json:"epoch,omitempty"`
+	Transport          string              `json:"transport,omitempty"`
+	HubURLs            []string            `json:"hubUrls,omitempty"`
 	Devices            []bstack.SyncDevice `json:"devices,omitempty"`
 	IncludeLockedVault bool                `json:"includeLockedVault"`
 	ExcludedShards     []string            `json:"excludedShards,omitempty"`
 	SyncedShards       int                 `json:"syncedShards"`
 	SyncedMemorySpaces int                 `json:"syncedMemorySpaces"`
-	LastPushAt     int64               `json:"lastPushAt,omitempty"`
-	LastPullAt     int64               `json:"lastPullAt,omitempty"`
-	LastError      string              `json:"lastError,omitempty"`
-	Conflicts      []SyncConflict      `json:"conflicts,omitempty"`
-	HubBytesSent   uint64              `json:"hubBytesSent"`
-	P2P            *p2pgasp.MeshStatus `json:"p2p,omitempty"`
+	LastPushAt         int64               `json:"lastPushAt,omitempty"`
+	LastPullAt         int64               `json:"lastPullAt,omitempty"`
+	LastError          string              `json:"lastError,omitempty"`
+	Conflicts          []SyncConflict      `json:"conflicts,omitempty"`
+	HubBytesSent       uint64              `json:"hubBytesSent"`
+	P2P                *p2pgasp.MeshStatus `json:"p2p,omitempty"`
 }
 
 // SyncNowResult reports one explicit push + pull catch-up cycle.
@@ -119,13 +122,13 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 	// without closing net/http's original *cancelTimerBody. Setting Timeout: 0 on httpCli
 	// while enforcing ResponseHeaderTimeout on its cloned Transport avoids leaking one
 	// net/http.setRequestCancel timer goroutine per BRC-104 HTTP request.
-	httpCli := core.SafeHTTPClientForNetwork(netName, 0)
+	httpCli := sysutil.SafeHTTPClientForNetwork(netName, 0)
 	if tr, ok := httpCli.Transport.(*http.Transport); ok && tr != nil {
 		cp := tr.Clone()
 		cp.ResponseHeaderTimeout = 20 * time.Second
 		httpCli = &http.Client{Transport: cp, Timeout: 0}
 	}
-	sseCli := core.SafeHTTPClientForNetwork(netName, 0)
+	sseCli := sysutil.SafeHTTPClientForNetwork(netName, 0)
 	if tr, ok := sseCli.Transport.(*http.Transport); ok && tr != nil {
 		cp := tr.Clone()
 		cp.ResponseHeaderTimeout = 15 * time.Second
@@ -257,7 +260,7 @@ func (w *SyncWorker) resolveHubs(explicit []string) []string {
 		add(w.defaultHub())
 	}
 	if len(out) == 0 && w.svc != nil && w.svc.Chain() != nil {
-		switch core.NormalizeNetwork(w.svc.Chain().Network()) {
+		switch protocol.NormalizeNetwork(w.svc.Chain().Network()) {
 		case "main":
 			add([]string{"https://overlay.nektar.run", "https://overlay2.nektar.run"})
 		case "testnet":

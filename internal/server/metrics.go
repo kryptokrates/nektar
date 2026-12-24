@@ -4,15 +4,15 @@ import (
 	"context"
 	"crypto/subtle"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/telemetry"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"html"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/telemetry"
-	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -42,7 +42,7 @@ func (a *App) registerMetricsRoutes(mux *http.ServeMux) {
 // handlePublicGuardedMetrics serves GET /metrics strictly to direct loopback callers
 // or requests authenticated with Bearer APIToken/OperatorToken (returning 403 to unauthenticated proxied/public traffic).
 func (a *App) handlePublicGuardedMetrics(w http.ResponseWriter, r *http.Request) {
-	if !core.IsStrictDirectLoopback(r) {
+	if !sysutil.IsStrictDirectLoopback(r) {
 		if (a.cfg.APIToken == "" && a.cfg.OperatorToken == "") || !a.isBearerAuthorized(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": "metrics requires direct loopback or bearer authentication",
@@ -205,7 +205,7 @@ func (a *App) writeOperationalReadinessMetrics(b *strings.Builder) {
 		dataDir = "."
 	}
 	var diskFreeBytes, diskFreeRatio float64
-	if ds, err := core.DiskUsage(dataDir); err == nil {
+	if ds, err := sysutil.DiskUsage(dataDir); err == nil {
 		diskFreeBytes = float64(ds.FreeBytes)
 		diskFreeRatio = ds.AvailRatio
 	}

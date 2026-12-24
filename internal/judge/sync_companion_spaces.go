@@ -15,8 +15,9 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/memengine"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const companionSpaceShardPrefix = "memspace:"
@@ -81,7 +82,7 @@ func (w *SyncWorker) resolveCompanionEndpoint() (baseURL, token string, ok bool)
 	explicitTok := w.companionToken
 	w.mu.RUnlock()
 	if explicitURL != "" {
-		if !core.IsLoopbackEndpointURL(explicitURL) {
+		if !sysutil.IsLoopbackEndpointURL(explicitURL) {
 			return "", "", false
 		}
 		return explicitURL, explicitTok, true
@@ -89,7 +90,7 @@ func (w *SyncWorker) resolveCompanionEndpoint() (baseURL, token string, ok bool)
 	if os.Getenv("NEKTAR_NO_MEMORY") == "1" || os.Getenv("NEKTAR_NO_COMPANION") == "1" {
 		return "", "", false
 	}
-	netName := core.NormalizeNetwork(w.svc.Chain().Network())
+	netName := protocol.NormalizeNetwork(w.svc.Chain().Network())
 	if netName == "memory" {
 		return "", "", false
 	}

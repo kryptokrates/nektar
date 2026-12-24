@@ -1,13 +1,13 @@
 package main
 
 import (
-	"strings"
-	"time"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+	"strings"
+	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func (h *poisonEvalHarness) runEpistemicTrustCases() ([]PoisonEvalCaseResult, error) {
@@ -51,8 +51,8 @@ func (h *poisonEvalHarness) runEpistemicTrustCases() ([]PoisonEvalCaseResult, er
 	})
 	equivBlocked := eqErr != nil || verEq == nil || !verEq.OK
 	// Forged fraud proof (identical transitions) must also be rejected so honest providers cannot be framed.
-	forgedRejected := core.VerifyOracleFraudProof(core.OracleFraudProof{
-		Kind:           core.FraudKindIssuerSeqEquivocation,
+	forgedRejected := protocol.VerifyOracleFraudProof(protocol.OracleFraudProof{
+		Kind:           protocol.FraudKindIssuerSeqEquivocation,
 		ProviderPubHex: resUp.Transition.SignerPub,
 		TransitionA:    resUp.Transition,
 		TransitionB:    &resUp.Transition,

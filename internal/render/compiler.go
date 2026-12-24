@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const (
@@ -65,7 +67,7 @@ type CompiledOutput struct {
 // mismatched predicate template, violates temporal validity, or fails the transition guard,
 // CompilePresentation IMMEDIATELY discards the plan and returns RenderDeterministic with FallbackReason.
 func CompilePresentation(
-	provenAssertions []core.CanonicalAssertion,
+	provenAssertions []protocol.CanonicalAssertion,
 	plan *PresentationPlan,
 	registry *Registry,
 	consensusTimeMS int64,
@@ -77,9 +79,9 @@ func CompilePresentation(
 		return RenderDeterministic(provenAssertions, registry, consensusTimeMS, "no external presentation plan provided")
 	}
 
-	byID := make(map[string]core.CanonicalAssertion, len(provenAssertions))
+	byID := make(map[string]protocol.CanonicalAssertion, len(provenAssertions))
 	for _, raw := range provenAssertions {
-		norm := core.NormalizeAssertion(raw)
+		norm := protocol.NormalizeAssertion(raw)
 		byID[norm.ID] = norm
 	}
 
@@ -92,7 +94,7 @@ func CompilePresentation(
 
 func compilePlanSections(
 	sections []PlanSection,
-	byID map[string]core.CanonicalAssertion,
+	byID map[string]protocol.CanonicalAssertion,
 	registry *Registry,
 	consensusTimeMS int64,
 ) ([]CompiledSpan, error) {
@@ -124,7 +126,7 @@ func compilePlanSections(
 
 func compileOneBlock(
 	blk PlanBlock,
-	byID map[string]core.CanonicalAssertion,
+	byID map[string]protocol.CanonicalAssertion,
 	registry *Registry,
 	consensusTimeMS int64,
 ) (CompiledSpan, bool, error) {
@@ -171,7 +173,7 @@ func compileOneBlock(
 // RenderDeterministic compiles provenAssertions strictly using default approved templates with zero
 // untrusted LLM glue. Guaranteed 100% deterministic and hallucination-free.
 func RenderDeterministic(
-	provenAssertions []core.CanonicalAssertion,
+	provenAssertions []protocol.CanonicalAssertion,
 	registry *Registry,
 	consensusTimeMS int64,
 	fallbackReason string,
@@ -181,7 +183,7 @@ func RenderDeterministic(
 	}
 	spans := make([]CompiledSpan, 0, len(provenAssertions))
 	for _, raw := range provenAssertions {
-		a := core.NormalizeAssertion(raw)
+		a := protocol.NormalizeAssertion(raw)
 		if err := ValidateAssertionTemporalWindow(a, consensusTimeMS); err != nil {
 			continue
 		}
@@ -240,7 +242,7 @@ func ComputeCompiledOutputDigest(out CompiledOutput) string {
 
 // VerifyCompiledOutput offline-verifies every span in a CompiledOutput against provenAssertions
 // and the approved template registry (used inside verifycore).
-func VerifyCompiledOutput(out CompiledOutput, provenAssertions []core.CanonicalAssertion, registry *Registry) error {
+func VerifyCompiledOutput(out CompiledOutput, provenAssertions []protocol.CanonicalAssertion, registry *Registry) error {
 	if registry == nil {
 		registry = DefaultRegistry()
 	}
@@ -251,9 +253,9 @@ func VerifyCompiledOutput(out CompiledOutput, provenAssertions []core.CanonicalA
 	if !strings.EqualFold(wantDigest, strings.TrimSpace(out.OutputDigest)) {
 		return errors.New("render: outputDigest mismatch (tampered compiled spans)")
 	}
-	byID := make(map[string]core.CanonicalAssertion, len(provenAssertions))
+	byID := make(map[string]protocol.CanonicalAssertion, len(provenAssertions))
 	for _, raw := range provenAssertions {
-		norm := core.NormalizeAssertion(raw)
+		norm := protocol.NormalizeAssertion(raw)
 		byID[norm.ID] = norm
 	}
 	lines := make([]string, 0, len(out.Spans))

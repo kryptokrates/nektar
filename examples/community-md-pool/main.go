@@ -9,11 +9,12 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const poolShard = "community-md-pool"
@@ -40,7 +41,7 @@ type demoCase struct {
 	Label       string
 	Query       string
 	Prohibition string
-	WantVerdict core.AdjudicationVerdict
+	WantVerdict protocol.AdjudicationVerdict
 }
 
 func main() {
@@ -101,43 +102,43 @@ func run(ctx context.Context) error {
 			Label:       "1. Trusted guide (score=88, 1200 sats, 5 payers, clean scan)",
 			Query:       `allow_ingest_md("agent-hermes", "md-rust-guide")`,
 			Prohibition: `forbid_ingest_md("md-rust-guide")`,
-			WantVerdict: core.VerdictProven,
+			WantVerdict: protocol.VerdictProven,
 		},
 		{
 			Label:       "2. Bribed poisoned file (score=95, 50000 sats, 20 payers, BUT prompt injection!)",
 			Query:       `allow_ingest_md("agent-hermes", "md-poisoned-prompt")`,
 			Prohibition: `forbid_ingest_md("md-poisoned-prompt")`,
-			WantVerdict: core.VerdictDenied,
+			WantVerdict: protocol.VerdictDenied,
 		},
 		{
 			Label:       "3. Sybil wash-tipping file (2000 sats from 1 wallet, self_tip_detected)",
 			Query:       `allow_ingest_md("agent-hermes", "md-sybil-spam")`,
 			Prohibition: `forbid_ingest_md("md-sybil-spam")`,
-			WantVerdict: core.VerdictDenied,
+			WantVerdict: protocol.VerdictDenied,
 		},
 		{
 			Label:       "4. Previously slashed contributor wallet",
 			Query:       `allow_ingest_md("agent-hermes", "md-slashed-author")`,
 			Prohibition: `forbid_ingest_md("md-slashed-author")`,
-			WantVerdict: core.VerdictDenied,
+			WantVerdict: protocol.VerdictDenied,
 		},
 		{
 			Label:       "5a. Brand-new clean draft (0 sats, 0 payers) -> active AI memory",
 			Query:       `allow_ingest_md("agent-hermes", "md-fresh-draft")`,
 			Prohibition: `forbid_ingest_md("md-fresh-draft")`,
-			WantVerdict: core.VerdictUnprovable,
+			WantVerdict: protocol.VerdictUnprovable,
 		},
 		{
 			Label:       "5b. Brand-new clean draft -> safe quarantine sandbox preview",
 			Query:       `allow_quarantine_preview("md-fresh-draft")`,
 			Prohibition: `forbid_ingest_md("md-fresh-draft")`,
-			WantVerdict: core.VerdictProven,
+			WantVerdict: protocol.VerdictProven,
 		},
 		{
 			Label:       "6. Micropayment payout release for verified trusted guide (1200 sats)",
 			Query:       `allow_payout_reward("wallet-alice", "md-rust-guide", 1200)`,
 			Prohibition: `forbid_ingest_md("md-rust-guide")`,
-			WantVerdict: core.VerdictProven,
+			WantVerdict: protocol.VerdictProven,
 		},
 	}
 

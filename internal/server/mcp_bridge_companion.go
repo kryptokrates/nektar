@@ -15,7 +15,7 @@ import (
 
 	"github.com/sony/gobreaker/v2"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // defaultJudgeToolNames prevents a companion server from ever shadowing Rules tool
@@ -84,7 +84,7 @@ func resolveCompanionBridgeEndpoint(opts StdioBridgeOptions) (string, func() str
 		rawURL = autoDiscoverCompanionURL(opts)
 		autoDisc = rawURL != ""
 	}
-	if rawURL == "" || !core.IsLoopbackEndpointURL(rawURL) {
+	if rawURL == "" || !sysutil.IsLoopbackEndpointURL(rawURL) {
 		return "", nil, false
 	}
 	netName := strings.ToLower(strings.TrimSpace(opts.CompanionNetwork))

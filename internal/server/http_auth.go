@@ -10,8 +10,9 @@ import (
 
 	"github.com/bsv-blockchain/go-sdk/auth/brc104"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/lightwebinc/bstore/auth104"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func (a *App) authConfigured() bool {
@@ -74,7 +75,7 @@ func (a *App) matchDockToken(got string) (clientID string, hmacBound, ok bool) {
 	if got == "" || a.cfg.DockToken == "" {
 		return "", false, false
 	}
-	if cid, valid := core.VerifyClientDockToken(a.cfg.DockToken, got); valid {
+	if cid, valid := sysutil.VerifyClientDockToken(a.cfg.DockToken, got); valid {
 		return cid, true, true
 	}
 	if subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.DockToken)) == 1 {

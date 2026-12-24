@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/server"
 )
 
 func parseLedgerTimeFlag(raw string) (int64, error) {

@@ -7,7 +7,7 @@ import "strings"
 //   - 0: verified / allowed
 //   - 2: REFUSED-POLICY (policy/guardrail/forbid denial)
 //   - 3: REFUSED-SIG | REFUSED-BUMP | REFUSED-TRAJECTORY | REFUSED-RETRACTED |
-//        REFUSED-TAMPERED | REFUSED-REPLAY | REFUSED-PARSE | REFUSED-NETWORK
+//     REFUSED-TAMPERED | REFUSED-REPLAY | REFUSED-PARSE | REFUSED-NETWORK
 //   - 4: REFUSED-UNTRUSTED (signer key/handle/policy root mismatch)
 const (
 	RefusalSig                 = "REFUSED-SIG"
@@ -16,12 +16,12 @@ const (
 	RefusalTrajectory          = "REFUSED-TRAJECTORY"
 	RefusalTruncatedTrajectory = "REFUSED-TRUNCATED-TRAJECTORY"
 	RefusalPolicy              = "REFUSED-POLICY"
-	RefusalRetracted  = "REFUSED-RETRACTED"
-	RefusalTampered   = "REFUSED-TAMPERED"
-	RefusalUntrusted  = "REFUSED-UNTRUSTED"
-	RefusalReplay     = "REFUSED-REPLAY"
-	RefusalParse      = "REFUSED-PARSE"
-	RefusalNetwork    = "REFUSED-NETWORK"
+	RefusalRetracted           = "REFUSED-RETRACTED"
+	RefusalTampered            = "REFUSED-TAMPERED"
+	RefusalUntrusted           = "REFUSED-UNTRUSTED"
+	RefusalReplay              = "REFUSED-REPLAY"
+	RefusalParse               = "REFUSED-PARSE"
+	RefusalNetwork             = "REFUSED-NETWORK"
 )
 
 // ClassifyRefusalCode maps one or more verification error/reason strings to a canonical

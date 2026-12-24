@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // Service is the deterministic Rules & Agent Safety Governor domain service embedding
@@ -52,7 +54,7 @@ type Service struct {
 	writeStateMu      sync.Mutex
 	writeStates       map[string]*activeShardWriteState
 	adjChainMu        sync.RWMutex
-	adjChainCache     map[string][]core.AdjudicationTransition
+	adjChainCache     map[string][]protocol.AdjudicationTransition
 	clockCacheMu      sync.RWMutex
 	clockCache        map[string]cachedConsensusClock
 	anchorFlightMu    sync.Mutex

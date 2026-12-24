@@ -7,9 +7,10 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func newDiagTestService(t *testing.T) *Service {
@@ -43,7 +44,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("empty shard adjudicate: %v", err)
 	}
-	if emptyRes.Verdict != core.VerdictUnprovable || !strings.Contains(emptyRes.DiagnosticHint, "empty") {
+	if emptyRes.Verdict != protocol.VerdictUnprovable || !strings.Contains(emptyRes.DiagnosticHint, "empty") {
 		t.Fatalf("expected empty-ledger diagnostic hint, got verdict=%s hint=%q", emptyRes.Verdict, emptyRes.DiagnosticHint)
 	}
 
@@ -101,7 +102,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if arityRes.Verdict != core.VerdictUnprovable || !strings.Contains(arityRes.DiagnosticHint, "found can_spend/3") {
+	if arityRes.Verdict != protocol.VerdictUnprovable || !strings.Contains(arityRes.DiagnosticHint, "found can_spend/3") {
 		t.Fatalf("expected arity mismatch hint, got verdict=%s hint=%q", arityRes.Verdict, arityRes.DiagnosticHint)
 	}
 
@@ -112,7 +113,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if typoRes.Verdict != core.VerdictUnprovable || !strings.Contains(typoRes.DiagnosticHint, "did you mean can_spend/3?") {
+	if typoRes.Verdict != protocol.VerdictUnprovable || !strings.Contains(typoRes.DiagnosticHint, "did you mean can_spend/3?") {
 		t.Fatalf("expected near-miss typo hint, got verdict=%s hint=%q", typoRes.Verdict, typoRes.DiagnosticHint)
 	}
 
@@ -125,7 +126,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deniedProhib.Verdict != core.VerdictDenied || deniedProhib.DenialSource != DenialSourceProhibitionEntailed {
+	if deniedProhib.Verdict != protocol.VerdictDenied || deniedProhib.DenialSource != DenialSourceProhibitionEntailed {
 		t.Fatalf("expected prohibition_entailed denial, got verdict=%s source=%q", deniedProhib.Verdict, deniedProhib.DenialSource)
 	}
 
@@ -138,7 +139,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deniedILang.Verdict != core.VerdictDenied || deniedILang.DenialSource != DenialSourceILangHardStop {
+	if deniedILang.Verdict != protocol.VerdictDenied || deniedILang.DenialSource != DenialSourceILangHardStop {
 		t.Fatalf("expected ilang_hard_stop denial, got verdict=%s source=%q", deniedILang.Verdict, deniedILang.DenialSource)
 	}
 
@@ -159,7 +160,7 @@ func TestAdjudicateDiagnosticsAndDenialSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deniedPol.Verdict != core.VerdictDenied || deniedPol.DenialSource != DenialSourcePolicyDAGQuery {
+	if deniedPol.Verdict != protocol.VerdictDenied || deniedPol.DenialSource != DenialSourcePolicyDAGQuery {
 		t.Fatalf("expected policy_dag_query denial, got verdict=%s source=%q", deniedPol.Verdict, deniedPol.DenialSource)
 	}
 }

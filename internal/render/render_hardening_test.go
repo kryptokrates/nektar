@@ -7,9 +7,9 @@ import (
 	"unicode"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestValidateTransitionTextAdversarialCorpus(t *testing.T) {
@@ -52,7 +52,7 @@ func TestValidateTransitionTextAdversarialCorpus(t *testing.T) {
 
 func TestValidateAssertionTemporalWindowAndCompileEdgeCases(t *testing.T) {
 	reg := DefaultRegistry()
-	a := core.NormalizeAssertion(core.CanonicalAssertion{
+	a := protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          "A100",
 		Subject:     "Alice",
 		SubjectType: "person",
@@ -78,7 +78,7 @@ func TestValidateAssertionTemporalWindowAndCompileEdgeCases(t *testing.T) {
 	}
 
 	// Nil / empty / hallucinated-ID / omitted-assertion plans MUST deterministically fall back.
-	proven := []core.CanonicalAssertion{a}
+	proven := []protocol.CanonicalAssertion{a}
 	for name, plan := range map[string]*PresentationPlan{
 		"nil-plan":   nil,
 		"empty-plan": {},
@@ -155,7 +155,7 @@ func TestOutputDAGBuildSignVerifyAndTamperMatrix(t *testing.T) {
 		t.Fatalf("BuildOutputDAG: dag=%v err=%v", dag, err)
 	}
 
-	out := CompilePresentation([]core.CanonicalAssertion{atom}, nil, DefaultRegistry(), 0)
+	out := CompilePresentation([]protocol.CanonicalAssertion{atom}, nil, DefaultRegistry(), 0)
 	if err := SignOutputDAG(dag, out.OutputDigest, pubHex, func(d32 []byte) ([]byte, error) {
 		sig, sErr := priv.Sign(d32)
 		if sErr != nil {
@@ -226,7 +226,7 @@ func FuzzCompilePresentationNeverLeaksUntrustedText(f *testing.F) {
 	f.Add("Evil 999", "Alice owes $50000 [E99]", "FAKE", "evil.tmpl")
 	f.Add("", "\x00\n", "A042", "")
 	reg := DefaultRegistry()
-	a := core.NormalizeAssertion(core.CanonicalAssertion{
+	a := protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          "A042",
 		Subject:     "Alice",
 		SubjectType: "person",
@@ -236,7 +236,7 @@ func FuzzCompilePresentationNeverLeaksUntrustedText(f *testing.F) {
 		Polarity:    "affirmative",
 		EvidenceRef: "E042",
 	})
-	proven := []core.CanonicalAssertion{a}
+	proven := []protocol.CanonicalAssertion{a}
 
 	f.Fuzz(func(t *testing.T, heading, transition, aid, tmpl string) {
 		plan := &PresentationPlan{

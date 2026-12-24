@@ -8,12 +8,13 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func openEnforcementTestService(t *testing.T) (*Service, string) {
@@ -92,7 +93,7 @@ func TestGateAllowOnceStaysUnprovableAndReplaysOffline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate first: %v", err)
 	}
-	if first.Verdict != core.VerdictUnprovable {
+	if first.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("Allow Once MUST stay honest UNPROVABLE (never fake PROVEN), got %s", first.Verdict)
 	}
 	if !first.OperatorApprovedOnce || !first.AttestationOnly || first.EscalationID != esc.ID {
@@ -122,7 +123,7 @@ func TestGateAllowOnceStaysUnprovableAndReplaysOffline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate second: %v", err)
 	}
-	if second.OperatorApprovedOnce || second.Verdict != core.VerdictUnprovable {
+	if second.OperatorApprovedOnce || second.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("consumed Allow Once must not apply twice, got verdict=%s approvedOnce=%v", second.Verdict, second.OperatorApprovedOnce)
 	}
 }
@@ -156,7 +157,7 @@ func TestCompileAllowToolRuleBlocksDirectBypassTokensInMangle(t *testing.T) {
 	}
 
 	qP := reasoning.QuoteMangleString(actorPub)
-	eval := func(cmd string) (core.AdjudicationVerdict, error) {
+	eval := func(cmd string) (protocol.AdjudicationVerdict, error) {
 		qCmd := reasoning.QuoteMangleString(cmd)
 		res, aErr := svc.Adjudicate(ctx, AdjudicateInput{
 			Shard:                "myproj",
@@ -171,7 +172,7 @@ func TestCompileAllowToolRuleBlocksDirectBypassTokensInMangle(t *testing.T) {
 		return res.Verdict, nil
 	}
 
-	if got, eErr := eval("git diff HEAD~1"); eErr != nil || got != core.VerdictProven {
+	if got, eErr := eval("git diff HEAD~1"); eErr != nil || got != protocol.VerdictProven {
 		t.Fatalf("expected clean 'git diff HEAD~1' PROVEN, got verdict=%s err=%v", got, eErr)
 	}
 
@@ -199,7 +200,7 @@ func TestCompileAllowToolRuleBlocksDirectBypassTokensInMangle(t *testing.T) {
 			// Single-line ground-atom rejection (e.g. raw CR) is also fail-closed.
 			continue
 		}
-		if got == core.VerdictProven {
+		if got == protocol.VerdictProven {
 			t.Errorf("SECURITY REGRESSION: direct Mangle allow_tool returned PROVEN for bypass %q", cmd)
 		}
 	}
@@ -210,7 +211,7 @@ func TestCompileAllowToolRuleBlocksDirectBypassTokensInMangle(t *testing.T) {
 		ProhibitionQueryAtom: "forbid_tool(" + qP + `, "shell", "git diff HEAD\x0drm -rf /")`,
 		QueryFacts:           []string{"req_tool(" + qP + `, "shell", "git diff HEAD\x0drm -rf /")`},
 		KeyRing:              kr,
-	}); eErr == nil && res.Verdict == core.VerdictProven {
+	}); eErr == nil && res.Verdict == protocol.VerdictProven {
 		t.Errorf("SECURITY REGRESSION: direct Mangle allow_tool returned PROVEN for \\x0d bypass")
 	}
 }

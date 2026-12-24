@@ -21,11 +21,12 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.SharedMemoryChain) (*store.DB, *chain.Port, *bstack.FileObjectStore, *judge.Service) {
@@ -38,7 +39,7 @@ func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.S
 		Network:           "memory",
 		DataDir:           dir,
 		SharedMemoryChain: shared,
-		SpendGuard: core.SpendGuardOpts{
+		SpendGuard: spendguard.SpendGuardOpts{
 			MaxFeeSatsPerTx: 250_000,
 			MaxSpendSatsDay: 5_000_000,
 			StatePath:       filepath.Join(dir, "spend-guard.json"),
@@ -319,7 +320,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 			DataDir:       clientDir,
 			WalletMode:    "client",
 			WalletWireURL: proxySrv.URL,
-			SpendGuard: core.SpendGuardOpts{
+			SpendGuard: spendguard.SpendGuardOpts{
 				MaxFeeSatsPerTx: 5000,
 				MaxSpendSatsDay: 1000,
 				ReservationTTL:  200 * time.Millisecond,
@@ -365,7 +366,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		}
 
 		// Immediate second 600-sat attempt must be blocked while reservation is active (< 200ms TTL).
-		if _, err := cPort.SpendGuard().Reserve(10, 600); !errors.Is(err, core.ErrDailyCapExceeded) {
+		if _, err := cPort.SpendGuard().Reserve(10, 600); !errors.Is(err, spendguard.ErrDailyCapExceeded) {
 			t.Fatalf("expected active uncertain reservation to hold SpendGuard budget, got %v", err)
 		}
 		// After ReservationTTL (250ms), orphaned reservation releases instead of permanently locking the node!

@@ -22,14 +22,16 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/contracts"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/telemetry"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/telemetry"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // Config configures the headless HTTP / MCP / Hub server.
@@ -43,7 +45,7 @@ type Config struct {
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
 	ToolProfile         string            // judge (default 3-tool Rules) | strict-readonly | operator
-	ToolPrices       map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
+	ToolPrices          map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
 	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
 	AllowZeroConf       *bool             // optional explicit 0-conf policy for BRC-105 oracles (nil => false on main)
 	CheckoutHMACSecret  string            // optional enterprise fiat checkout HMAC secret for /v1/clearances & /v1/store
@@ -52,7 +54,7 @@ type Config struct {
 	Discovery           *discovery.Service
 	Watchdog            *autonomy.Watchdog // optional consensus clock-skew & spend anomaly safety watchdog
 	Backup              *backup.Manager    // optional scheduled encrypted state backup manager
-	SyncWorker          *judge.SyncWorker // optional multi-device real-time sync worker (auto-created when nil)
+	SyncWorker          *judge.SyncWorker  // optional multi-device real-time sync worker (auto-created when nil)
 	LoopbackBRC100Auth  bool               // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
 	DenyList            *policy.DenyList
 	HTTPClient          *http.Client
@@ -124,7 +126,7 @@ func resolveAppHTTPClient(mem *judge.Service, cfg Config) *http.Client {
 	if cfg.HTTPClient != nil {
 		return cfg.HTTPClient
 	}
-	return core.SafeHTTPClientForNetwork(appNetworkName(mem), 60*time.Second)
+	return sysutil.SafeHTTPClientForNetwork(appNetworkName(mem), 60*time.Second)
 }
 
 // NewApp wires headless MCP Streamable HTTP, Unified Tools API, Rules REST API, BRC-105/402 payment claims, and Hub.
@@ -162,7 +164,7 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	if mem != nil && mem.Chain() != nil && mem.Chain().SpendGuard() != nil {
 		restoreSpendGuardLimitsFromKV(mem)
 		restoreKillSwitchFromKV(mem)
-		mem.Chain().SpendGuard().SetAuditHook(func(ev core.SpendAuditEvent) {
+		mem.Chain().SpendGuard().SetAuditHook(func(ev spendguard.SpendAuditEvent) {
 			_, _ = sessionAudit.AppendEvent("spendguard", map[string]any{
 				"op":           ev.Op,
 				"resId":        ev.ResID,
@@ -193,16 +195,16 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		cfg.Hub.SetTelemetry(tel)
 	}
 	app := &App{
-		mem:             mem,
-		disc:            disc,
-		verdictStore:    vs,
-		watchdog:        wd,
-		backupMgr:       cfg.Backup,
-		toolbox:         tb,
-		mcpSrv:          NewMCPServerWithToolbox(tb),
-		cfg:             cfg,
-		startedAt:       time.Now(),
-		httpClient:      hc,
+		mem:           mem,
+		disc:          disc,
+		verdictStore:  vs,
+		watchdog:      wd,
+		backupMgr:     cfg.Backup,
+		toolbox:       tb,
+		mcpSrv:        NewMCPServerWithToolbox(tb),
+		cfg:           cfg,
+		startedAt:     time.Now(),
+		httpClient:    hc,
 		denyList:      dl,
 		sponsor:       newSponsorBreaker(),
 		tel:           tel,

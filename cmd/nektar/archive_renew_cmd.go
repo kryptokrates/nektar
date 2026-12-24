@@ -9,6 +9,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/receipt"
+	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"net/http"
 	"os"
@@ -16,10 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/receipt"
-	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/verifycore"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func unwrapInnerPriorZipIfRenewed(zipBytes []byte) []byte {
@@ -57,7 +57,7 @@ type renewedArchiveResult struct {
 func renewArchiveViaDaemon(ctx context.Context, info *server.DaemonInfo, priorZip []byte) (renewedArchiveResult, error) {
 	rawOut, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/archive/renew", map[string]any{
 		"zipBase64": base64.StdEncoding.EncodeToString(priorZip),
-		"reason":    core.ReanchorEvidenceRenewal,
+		"reason":    protocol.ReanchorEvidenceRenewal,
 	})
 	if err != nil {
 		return renewedArchiveResult{}, err
@@ -102,7 +102,7 @@ func renewArchiveLocalOffline(ctx context.Context, priorZip []byte, dataDir, net
 		PriorArchiveSHA256: priorHashHex,
 		PriorFormat:        priorRep.Format,
 		RenewedAtUnix:      time.Now().Unix(),
-		Reason:             core.ReanchorEvidenceRenewal,
+		Reason:             protocol.ReanchorEvidenceRenewal,
 		SignerPub:          signerPub,
 	}
 	var notBeforeH uint32

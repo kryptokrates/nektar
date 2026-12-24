@@ -271,16 +271,16 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 
 	bans := scanCommunityMarkdownForPoison(in.Markdown)
 	sub := CommunityPoolSubmission{
-		ID:             id,
-		Title:          strings.TrimSpace(in.Title),
-		AuthorPubHex:   authorHex,
-		AuthorPKHHex:   authorPKH,
-		Markdown:       in.Markdown,
-		ContentSHA256:  contentSHA,
-		CleanScan:      len(bans) == 0,
-		BanReasons:     bans,
-		Status:         "quarantined",
-		SubmittedAt:    time.Now().Unix(),
+		ID:            id,
+		Title:         strings.TrimSpace(in.Title),
+		AuthorPubHex:  authorHex,
+		AuthorPKHHex:  authorPKH,
+		Markdown:      in.Markdown,
+		ContentSHA256: contentSHA,
+		CleanScan:     len(bans) == 0,
+		BanReasons:    bans,
+		Status:        "quarantined",
+		SubmittedAt:   time.Now().Unix(),
 	}
 	if len(bans) > 0 {
 		sub.Status = "blocked"

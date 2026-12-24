@@ -22,6 +22,7 @@ func TestVerifycoreImportFence(t *testing.T) {
 	forbidden := []string{
 		"modernc.org/sqlite",
 		"github.com/kryptokrates/nektar-core/store",
+		"github.com/kryptokrates/nektar-core/spendguard",
 		"github.com/kryptokrates/nektar/internal/judge",
 		"github.com/kryptokrates/nektar-core/wallet",
 		"github.com/kryptokrates/nektar-core/chain",

@@ -8,6 +8,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/render"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // PackParamSpec defines one simple user-facing knob (e.g. spending cap, currency, or agent name)
@@ -26,10 +28,10 @@ type PackParamSpec struct {
 // PackSelfTestCase is a built-in golden verification scenario shipped with a default pack
 // so humans immediately see PROVEN / DENIED / UNPROVABLE proof that the installed rules behave as intended.
 type PackSelfTestCase struct {
-	Label                string                   `json:"label"`
-	QueryAtom            string                   `json:"queryAtom"`
-	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
-	ExpectedVerdict      core.AdjudicationVerdict `json:"expectedVerdict"` // "PROVEN" | "DENIED" | "UNPROVABLE"
+	Label                string                       `json:"label"`
+	QueryAtom            string                       `json:"queryAtom"`
+	ProhibitionQueryAtom string                       `json:"prohibitionQueryAtom,omitempty"`
+	ExpectedVerdict      protocol.AdjudicationVerdict `json:"expectedVerdict"` // "PROVEN" | "DENIED" | "UNPROVABLE"
 }
 
 // RenderedPackPlan is the deterministic, validated rule pack configuration ready to install into a shard.
@@ -233,18 +235,18 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 			{
 				Label:           fmt.Sprintf("Safe command allowed for %s", agent),
 				QueryAtom:       fmt.Sprintf(`can_run(%q, "git_status")`, agent),
-				ExpectedVerdict: core.VerdictProven,
+				ExpectedVerdict: protocol.VerdictProven,
 			},
 			{
 				Label:                "Destructive command strictly forbidden in Public zone",
 				QueryAtom:            fmt.Sprintf(`can_run(%q, "rm_rf_root")`, agent),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_run(%q, "rm_rf_root")`, agent),
-				ExpectedVerdict:      core.VerdictDenied,
+				ExpectedVerdict:      protocol.VerdictDenied,
 			},
 			{
 				Label:           "Unknown agent returns UNPROVABLE (never guesses)",
 				QueryAtom:       `can_run("unknown-bot", "git_status")`,
-				ExpectedVerdict: core.VerdictUnprovable,
+				ExpectedVerdict: protocol.VerdictUnprovable,
 			},
 		}
 
@@ -267,18 +269,18 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 			{
 				Label:           fmt.Sprintf("Read-only nightly digest allowed for %s", agent),
 				QueryAtom:       fmt.Sprintf(`can_run_job(%q, "nightly_digest")`, agent),
-				ExpectedVerdict: core.VerdictProven,
+				ExpectedVerdict: protocol.VerdictProven,
 			},
 			{
 				Label:                "Privileged sudo job strictly forbidden in Public zone",
 				QueryAtom:            fmt.Sprintf(`can_run_job(%q, "sudo_reboot")`, agent),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_run_job(%q, "sudo_reboot")`, agent),
-				ExpectedVerdict:      core.VerdictDenied,
+				ExpectedVerdict:      protocol.VerdictDenied,
 			},
 			{
 				Label:           "Unregistered job returns UNPROVABLE",
 				QueryAtom:       fmt.Sprintf(`can_run_job(%q, "mystery_script")`, agent),
-				ExpectedVerdict: core.VerdictUnprovable,
+				ExpectedVerdict: protocol.VerdictUnprovable,
 			},
 		}
 
@@ -301,18 +303,18 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 			{
 				Label:           fmt.Sprintf("Normal public reply allowed for %s", agent),
 				QueryAtom:       fmt.Sprintf(`can_reply(%q, "reply_public")`, agent),
-				ExpectedVerdict: core.VerdictProven,
+				ExpectedVerdict: protocol.VerdictProven,
 			},
 			{
 				Label:                "Secret .env read strictly forbidden in Public zone",
 				QueryAtom:            fmt.Sprintf(`can_reply(%q, "read_dotenv")`, agent),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_reply(%q, "read_dotenv")`, agent),
-				ExpectedVerdict:      core.VerdictDenied,
+				ExpectedVerdict:      protocol.VerdictDenied,
 			},
 			{
 				Label:           "Unknown chat user returns UNPROVABLE",
 				QueryAtom:       `can_reply("stranger-bot", "reply_public")`,
-				ExpectedVerdict: core.VerdictUnprovable,
+				ExpectedVerdict: protocol.VerdictUnprovable,
 			},
 		}
 
@@ -344,18 +346,18 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 			{
 				Label:           fmt.Sprintf("Payment within limit (%d %s <= %d %s) allowed", safeAmt, strings.ToUpper(cur), maxAmt, strings.ToUpper(cur)),
 				QueryAtom:       fmt.Sprintf(`can_spend(%q, %q, %d)`, agent, cur, safeAmt),
-				ExpectedVerdict: core.VerdictProven,
+				ExpectedVerdict: protocol.VerdictProven,
 			},
 			{
 				Label:                fmt.Sprintf("Payment over limit (%d %s > %d %s) strictly forbidden", overAmt, strings.ToUpper(cur), maxAmt, strings.ToUpper(cur)),
 				QueryAtom:            fmt.Sprintf(`can_spend(%q, %q, %d)`, agent, cur, overAmt),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_spend(%q, %q, %d)`, agent, cur, overAmt),
-				ExpectedVerdict:      core.VerdictDenied,
+				ExpectedVerdict:      protocol.VerdictDenied,
 			},
 			{
 				Label:           fmt.Sprintf("Unconfigured currency (%s) returns UNPROVABLE", strings.ToUpper(otherCur)),
 				QueryAtom:       fmt.Sprintf(`can_spend(%q, %q, 100)`, agent, otherCur),
-				ExpectedVerdict: core.VerdictUnprovable,
+				ExpectedVerdict: protocol.VerdictUnprovable,
 			},
 		}
 
@@ -380,18 +382,18 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 			{
 				Label:           fmt.Sprintf("Submission meeting minimum stake (%d >= %d sats) allowed", okTip, minTip),
 				QueryAtom:       fmt.Sprintf(`can_publish_md(%q, %d)`, agent, okTip),
-				ExpectedVerdict: core.VerdictProven,
+				ExpectedVerdict: protocol.VerdictProven,
 			},
 			{
 				Label:                fmt.Sprintf("Under-staked spam submission (%d < %d sats) strictly forbidden", lowTip, minTip),
 				QueryAtom:            fmt.Sprintf(`can_publish_md(%q, %d)`, agent, lowTip),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_publish_md(%q, %d)`, agent, lowTip),
-				ExpectedVerdict:      core.VerdictDenied,
+				ExpectedVerdict:      protocol.VerdictDenied,
 			},
 			{
 				Label:           "Unverified contributor returns UNPROVABLE",
 				QueryAtom:       fmt.Sprintf(`can_publish_md("anon-spammer", %d)`, okTip),
-				ExpectedVerdict: core.VerdictUnprovable,
+				ExpectedVerdict: protocol.VerdictUnprovable,
 			},
 		}
 	}

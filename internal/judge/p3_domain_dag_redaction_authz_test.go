@@ -12,6 +12,8 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestP3_GGMDomainDAGDownwardUnwrapAndTwoPartyECDH(t *testing.T) {
@@ -69,7 +71,7 @@ func TestP3_GGMDomainDAGDownwardUnwrapAndTwoPartyECDH(t *testing.T) {
 		QueryAtom: `aml_approved("client_99")`,
 		KeyRing:   parentKR,
 	})
-	if err != nil || resParent.Verdict != core.VerdictProven {
+	if err != nil || resParent.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected parent finance KeyRing to unwrap finance/eu & finance/eu/aml -> PROVEN, got res=%+v err=%v", resParent, err)
 	}
 	if resParent.DerivedTier != 50 {
@@ -96,7 +98,7 @@ func TestP3_GGMDomainDAGDownwardUnwrapAndTwoPartyECDH(t *testing.T) {
 		QueryAtom: `aml_approved("client_99")`,
 		KeyRing:   leafOnlyKR,
 	})
-	if err != nil || resLeaf.Verdict != core.VerdictUnprovable {
+	if err != nil || resLeaf.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("expected leaf-only KeyRing to fail upward domain unwrap -> UNPROVABLE, got res=%+v err=%v", resLeaf, err)
 	}
 }
@@ -128,7 +130,7 @@ func TestP3_PartiallyRedactedAttestationAndKeylessSealedReplay(t *testing.T) {
 		QueryAtom:        `solvent("vault_ch")`,
 		MaxDisclosedTier: &maxTier,
 	})
-	if err != nil || res.Verdict != core.VerdictProven {
+	if err != nil || res.Verdict != protocol.VerdictProven {
 		t.Fatalf("Adjudicate(MaxDisclosedTier=25): res=%+v err=%v", res, err)
 	}
 	if !res.PartiallyRedacted || res.DerivedTier != 80 {
@@ -225,7 +227,7 @@ func TestP3_AlwaysOnPolicyDAGWriteAndCitationReadDenialWithAzr01(t *testing.T) {
 		QueryAtom:       `allow_bob("bob")`,
 		PolicyPrincipal: qPrinc,
 	})
-	if err != nil || resDenied.Verdict != core.VerdictDenied {
+	if err != nil || resDenied.Verdict != protocol.VerdictDenied {
 		t.Fatalf("expected citation PolicyDAG read denial -> DENIED, got res=%+v err=%v", resDenied, err)
 	}
 	if resDenied.AuthzReceipt == nil || resDenied.AuthzReceipt.Decision != "Deny" || policy.VerifyDecisionReceipt(*resDenied.AuthzReceipt) != nil {

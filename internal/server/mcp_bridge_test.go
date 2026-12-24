@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func TestDetectAnyLiveDaemonFindsMainnetAndActivePointer(t *testing.T) {
@@ -177,7 +177,7 @@ func TestRunStdioBridgeErrorWrappingAndDaemonRestartRecovery(t *testing.T) {
 // dock token (L25/L80) from the new DaemonInfo — never silently fall back to the L0 API token.
 func TestRunStdioBridgeReconnectKeepsDockedClientClearance(t *testing.T) {
 	const newDock = "dock-master-after-restart"
-	wantTok := core.DeriveClientDockToken(newDock, "cursor")
+	wantTok := sysutil.DeriveClientDockToken(newDock, "cursor")
 	var gotTok string
 	restarted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotTok = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -195,11 +195,11 @@ func TestRunStdioBridgeReconnectKeepsDockedClientClearance(t *testing.T) {
 	}
 	defer func() { detectLiveDaemonFn = origDetect }()
 
-	resolve := func(info *DaemonInfo) string { return core.DeriveClientDockToken(info.DockToken, "cursor") }
+	resolve := func(info *DaemonInfo) string { return sysutil.DeriveClientDockToken(info.DockToken, "cursor") }
 	var out bytes.Buffer
 	err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{
 		DaemonURL:    deadURL,
-		BearerToken:  core.DeriveClientDockToken("dock-master-before-restart", "cursor"),
+		BearerToken:  sysutil.DeriveClientDockToken("dock-master-before-restart", "cursor"),
 		ResolveToken: resolve,
 	}, strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"ping"}`+"\n"), &out)
 	if err != nil {

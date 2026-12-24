@@ -15,6 +15,9 @@ import (
 	"github.com/lightwebinc/bcommon/guard"
 	"maps"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func extractConsensusTimeFromProof(pb *contracts.ProofBundle) (blockHeight, headerUnix int64) {
@@ -78,21 +81,21 @@ func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error { //nolint:g
 		}
 		return nil
 	}
-	if err := core.VerifySelectiveDisclosure(ev.MPERoot, ev.ClaimProof); err != nil {
+	if err := merkle.VerifySelectiveDisclosure(ev.MPERoot, ev.ClaimProof); err != nil {
 		return fmt.Errorf("selective MPE claim proof failed: %w", err)
 	}
-	fieldByKey := make(map[string]core.DisclosedField, len(ev.ClaimProof.Fields))
+	fieldByKey := make(map[string]merkle.DisclosedField, len(ev.ClaimProof.Fields))
 	for _, f := range ev.ClaimProof.Fields {
 		fieldByKey[f.Key] = f
 	}
 	claimTextByIdx := make(map[int]string, len(ev.DisclosedOpenings))
 	for _, op := range ev.DisclosedOpenings {
-		key := core.MPEClaimKey(op.Claim.Index)
+		key := protocol.MPEClaimKey(op.Claim.Index)
 		df, ok := fieldByKey[key]
 		if !ok {
 			return fmt.Errorf("missing MPE disclosed field %s for opening", key)
 		}
-		if err := core.VerifyDisclosedClaimField(df, op.Claim, op.BlindingTokenHex); err != nil {
+		if err := protocol.VerifyDisclosedClaimField(df, op.Claim, op.BlindingTokenHex); err != nil {
 			return err
 		}
 		if !ev.RedactedPlaintext && len(ev.Data) > 0 && op.Claim.EndOffset > op.Claim.StartOffset {
@@ -105,12 +108,12 @@ func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error { //nolint:g
 	}
 	assertOpenedKeys := make(map[string]bool, len(ev.DisclosedAssertions))
 	for _, aop := range ev.DisclosedAssertions {
-		key := core.MPEAssertionKey(aop.Assertion.Index)
+		key := protocol.MPEAssertionKey(aop.Assertion.Index)
 		df, ok := fieldByKey[key]
 		if !ok {
 			return fmt.Errorf("missing MPE disclosed field %s for assertion opening", key)
 		}
-		if err := core.VerifyDisclosedAssertionField(df, aop.Assertion, aop.BlindingTokenHex); err != nil {
+		if err := protocol.VerifyDisclosedAssertionField(df, aop.Assertion, aop.BlindingTokenHex); err != nil {
 			return err
 		}
 		if !ev.RedactedPlaintext {
@@ -128,11 +131,11 @@ func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error { //nolint:g
 	return nil
 }
 
-func verifyAssertionMatchesDisclosedClaimText(a core.CanonicalAssertion, _ map[int]string) error {
+func verifyAssertionMatchesDisclosedClaimText(a protocol.CanonicalAssertion, _ map[int]string) error {
 	if strings.TrimSpace(a.AssertionHash) == "" {
 		return nil
 	}
-	if !strings.EqualFold(a.AssertionHash, core.ComputeAssertionHash(a)) {
+	if !strings.EqualFold(a.AssertionHash, protocol.ComputeAssertionHash(a)) {
 		return fmt.Errorf("disclosed assertion %d hash mismatch", a.Index)
 	}
 	return nil
@@ -164,7 +167,7 @@ func verifySingleNodePremiseEdge(nodeKey string, ev AuditFragmentEvidence, e cor
 		return fmt.Errorf("node %s edge to %s TargetLeaf mismatch", nodeKey, tKey)
 	}
 	if e.TargetClaim != nil && e.TargetClaimHash != "" && !tgt.RedactedPlaintext && len(tgt.Data) > 0 {
-		tgtClaims := core.SegmentAtomicClaims(string(tgt.Data))
+		tgtClaims := protocol.SegmentAtomicClaims(string(tgt.Data))
 		cIdx := *e.TargetClaim
 		if cIdx < 0 || cIdx >= len(tgtClaims) || !strings.EqualFold(tgtClaims[cIdx].ClaimHash, e.TargetClaimHash) {
 			return fmt.Errorf("node %s edge to %s#%d TargetClaimHash mismatch", nodeKey, tKey, cIdx)
@@ -276,10 +279,10 @@ func VerifyAuditBundle(ctx context.Context, bundle *AuditBundle, opts AuditVerif
 	}
 	out.Network = bundleNet
 	if opts.ExpectedNetwork != "" && bundleNet != "" {
-		wantNet := core.NormalizeNetwork(opts.ExpectedNetwork)
-		gotNet := core.NormalizeNetwork(bundleNet)
+		wantNet := protocol.NormalizeNetwork(opts.ExpectedNetwork)
+		gotNet := protocol.NormalizeNetwork(bundleNet)
 		if wantNet != "" && gotNet != "" && wantNet != gotNet {
-			return fail(fmt.Sprintf("%s: receipt network %q does not match verifier network %q", core.ErrCrossNetworkArtifact.Error(), gotNet, wantNet))
+			return fail(fmt.Sprintf("%s: receipt network %q does not match verifier network %q", protocol.ErrCrossNetworkArtifact.Error(), gotNet, wantNet))
 		}
 	}
 	if okRot, reason := verifyAuditRotationAndRevocation(ctx, bundle, opts, out); !okRot {
@@ -391,7 +394,7 @@ func verifyAuditRevocationAnchorBinding(ctx context.Context, rp AuditRevocationP
 	if !strings.EqualFold(rp.AnchorBatchMeta.RevocationSMTRoot, rp.SMTRootHex) {
 		return false, "SMT root mismatches anchored BatchAnchorZKMeta.RevocationSMTRoot"
 	}
-	gotMeta, okM := core.RecomputeBatchMetaHashMust(rp.AnchorBatchMeta)
+	gotMeta, okM := protocol.RecomputeBatchMetaHashMust(rp.AnchorBatchMeta)
 	prevQ, _ := hex.DecodeString(rp.AnchorBatchMeta.PrevStateQ)
 	rootR, _ := hex.DecodeString(rp.AnchorBatchR)
 	mmrR, _ := hex.DecodeString(rp.AnchorBatchMeta.MmrRoot)
@@ -467,7 +470,7 @@ func verifyAuditRotationAndRevocation(ctx context.Context, bundle *AuditBundle, 
 		if !strings.EqualFold(rp.SMTProof.KeyHex, hex.EncodeToString(wantKey[:])) {
 			return false, fmt.Sprintf("SMT proof keyHex mismatch for %s", rp.KeyID)
 		}
-		if err := core.VerifySMTProof(rp.SMTProof, rp.SMTRootHex); err != nil {
+		if err := merkle.VerifySMTProof(rp.SMTProof, rp.SMTRootHex); err != nil {
 			return false, fmt.Sprintf("SMT non-inclusion proof failed for %s: %v", rp.KeyID, err)
 		}
 		if requireAnchoredSMT || rp.AnchorBatchMeta != nil || len(rp.AnchorBEEF) > 0 {

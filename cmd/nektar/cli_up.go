@@ -4,6 +4,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar-frontend/localapp"
+	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/server"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,11 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/cli"
-	"github.com/kryptokrates/nektar-frontend/localapp"
-	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // resolveNetworkWithWallet determines the effective BSV network following:
@@ -27,10 +28,10 @@ import (
 //  5. default "main" (BSV Mainnet, :18420, ~/.nektar/main)
 func resolveNetworkWithWallet(ctx context.Context, flagNet, dataDirOverride, wireURL string) (string, nwallet.DesktopProbeStatus, bool) {
 	if raw := strings.TrimSpace(flagNet); raw != "" {
-		return core.NormalizeNetwork(raw), nwallet.DesktopProbeStatus{}, false
+		return protocol.NormalizeNetwork(raw), nwallet.DesktopProbeStatus{}, false
 	}
 	if envNet := strings.TrimSpace(os.Getenv("NEKTAR_NETWORK")); envNet != "" {
-		return core.NormalizeNetwork(envNet), nwallet.DesktopProbeStatus{}, false
+		return protocol.NormalizeNetwork(envNet), nwallet.DesktopProbeStatus{}, false
 	}
 	dir := strings.TrimSpace(dataDirOverride)
 	if dir == "" {
@@ -45,14 +46,14 @@ func resolveNetworkWithWallet(ctx context.Context, flagNet, dataDirOverride, wir
 		probe := nwallet.ProbeDesktopWallet(dCtx, wireURL)
 		dCancel()
 		if probe.Available {
-			wNet := core.NormalizeNetwork(probe.Network)
+			wNet := protocol.NormalizeNetwork(probe.Network)
 			if wNet == "main" || wNet == "testnet" {
 				return wNet, probe, true
 			}
 		}
-		return core.ResolveEffectiveNetwork("", ""), probe, true
+		return protocol.ResolveEffectiveNetwork("", ""), probe, true
 	}
-	return core.ResolveEffectiveNetwork("", ""), nwallet.DesktopProbeStatus{}, false
+	return protocol.ResolveEffectiveNetwork("", ""), nwallet.DesktopProbeStatus{}, false
 }
 
 type backgroundDaemonOpts struct {
@@ -95,7 +96,7 @@ func buildServeArgs(opts backgroundDaemonOpts) []string {
 // ensureBackgroundDaemon returns an already-running daemon or spawns a detached `nektar serve`
 // child process and waits until /v1/health responds (survives terminal close!).
 func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*server.DaemonInfo, error) {
-	effectiveNet := core.ResolveEffectiveNetwork(opts.Network, "")
+	effectiveNet := protocol.ResolveEffectiveNetwork(opts.Network, "")
 	dir := strings.TrimSpace(opts.DataDir)
 	if dir == "" {
 		dir = defaultDataDirForNetwork(effectiveNet)
@@ -129,10 +130,10 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 	if err != nil {
 		return nil, fmt.Errorf("open daemon log %s: %w", logPath, err)
 	}
-	_ = core.HardenSecretFileACL(logPath)
+	_ = sysutil.HardenSecretFileACL(logPath)
 
 	serveArgs := buildServeArgs(opts)
-	cmd, err := startDetachedExec(func() *exec.Cmd {
+	cmd, brokeAway, err := startDetachedExec(func() *exec.Cmd {
 		c := exec.CommandContext(context.WithoutCancel(ctx), exePath, serveArgs...)
 		c.Env = os.Environ()
 		if opts.Offline {
@@ -148,6 +149,9 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 		return nil, fmt.Errorf("start background daemon: %w", err)
 	}
 	_ = logFile.Close()
+	if !brokeAway && !opts.Quiet {
+		fmt.Fprintln(os.Stderr, "! warning: parent Windows Job Object blocked breakaway; daemon may stop when this shell exits. Run 'nektar service install' for persistent background operation.")
+	}
 
 	exited := make(chan error, 1)
 	go func() {
@@ -276,7 +280,7 @@ func parseUpFlags(args []string) (upFlags, error) {
 }
 
 func validateUpTargetDir(opts backgroundDaemonOpts) (string, error) {
-	effectiveNet := core.ResolveEffectiveNetwork(opts.Network, "")
+	effectiveNet := protocol.ResolveEffectiveNetwork(opts.Network, "")
 	targetDir := strings.TrimSpace(opts.DataDir)
 	if targetDir == "" {
 		targetDir = defaultDataDirForNetwork(effectiveNet)

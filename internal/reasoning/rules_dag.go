@@ -13,17 +13,19 @@ import (
 	"codeberg.org/TauCeti/mangle-go/parse"
 
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 // RuleInclusionProof proves one canonical Horn-clause rule belongs to a tier's Merkle root.
 type RuleInclusionProof struct {
-	Tier      int               `json:"tier"`
-	Index     int               `json:"index"`
-	RuleCount int               `json:"ruleCount"`
-	RuleText  string            `json:"ruleText"`
-	RuleHash  string            `json:"ruleHash"`
-	LeafHex   string            `json:"leafHex"`
-	Proof     *core.MerkleProof `json:"proof"`
+	Tier      int                 `json:"tier"`
+	Index     int                 `json:"index"`
+	RuleCount int                 `json:"ruleCount"`
+	RuleText  string              `json:"ruleText"`
+	RuleHash  string              `json:"ruleHash"`
+	LeafHex   string              `json:"leafHex"`
+	Proof     *merkle.MerkleProof `json:"proof"`
 }
 
 // TierRulesCommitment commits all Horn clauses at one clearance tier.
@@ -39,7 +41,7 @@ type TierRulesProof struct {
 	Index      int                 `json:"index"`
 	TierCount  int                 `json:"tierCount"`
 	Commitment TierRulesCommitment `json:"commitment"`
-	Proof      *core.MerkleProof   `json:"proof"`
+	Proof      *merkle.MerkleProof `json:"proof"`
 	Rules      []string            `json:"rules,omitempty"`
 }
 
@@ -53,7 +55,7 @@ type TieredRulesDAG struct {
 	InclusionsByHash map[string]RuleInclusionProof
 	TopLeaves        [][]byte
 	TopRoot          []byte
-	topTree          *core.MerkleTree
+	topTree          *merkle.MerkleTree
 
 	parsedEntries []ruleClauseEntry
 	depOnce       sync.Once
@@ -222,7 +224,7 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 					Level:    tier,
 				}
 			}
-			tree, err := core.BuildTree(leaves)
+			tree, err := merkle.BuildTree(leaves)
 			if err != nil {
 				return nil, fmt.Errorf("rulesdag: build tier %d tree: %w", tier, err)
 			}
@@ -251,9 +253,9 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 	}
 
 	topRoot := make([]byte, 32)
-	var topTree *core.MerkleTree
+	var topTree *merkle.MerkleTree
 	if len(topLeaves) > 0 {
-		tr, err := core.BuildTree(topLeaves)
+		tr, err := merkle.BuildTree(topLeaves)
 		if err != nil {
 			return nil, fmt.Errorf("rulesdag: build top tree: %w", err)
 		}
@@ -292,12 +294,12 @@ func (d *TieredRulesDAG) ProveTierCompleteness(tier int) (*TierRulesProof, error
 	if idx >= len(d.TierOrder) || d.TierOrder[idx] != tier {
 		return nil, fmt.Errorf("rulesdag: tier %d not committed", tier)
 	}
-	var mp *core.MerkleProof
+	var mp *merkle.MerkleProof
 	var err error
 	if d.topTree != nil {
 		mp, err = d.topTree.Proof(idx)
 	} else {
-		mp, err = core.ComputeMerkleProof(d.TopLeaves, idx)
+		mp, err = merkle.ComputeMerkleProof(d.TopLeaves, idx)
 	}
 	if err != nil {
 		return nil, err
@@ -342,7 +344,7 @@ func VerifyTierRulesCompleteness(proof *TierRulesProof, expectedTopRootHex strin
 			rh := ComputeRuleHash(rt)
 			leaves[i] = computeRulesDAGRuleLeaf(proof.Commitment.Tier, i, rh)
 		}
-		tr, tErr := core.BuildTree(leaves)
+		tr, tErr := merkle.BuildTree(leaves)
 		if tErr != nil {
 			return tErr
 		}
@@ -352,11 +354,11 @@ func VerifyTierRulesCompleteness(proof *TierRulesProof, expectedTopRootHex strin
 	if !strings.EqualFold(core.ToHex(tierRoot), strings.TrimSpace(proof.Commitment.TierRootHex)) {
 		return errors.New("rulesdag: tier root mismatch (tampered or omitted rule)")
 	}
-	if len(proof.Proof.Siblings) != core.HeightForLeafCount(proof.TierCount) {
+	if len(proof.Proof.Siblings) != merkle.HeightForLeafCount(proof.TierCount) {
 		return errors.New("rulesdag: invalid top-tree Merkle proof height")
 	}
 	topLeaf := computeRulesDAGTopLeaf(proof.Index, proof.Commitment.Tier, proof.Commitment.RuleCount, tierRoot)
-	if !core.VerifyProof(topLeaf, proof.Proof, topRoot) {
+	if !merkle.VerifyProof(topLeaf, proof.Proof, topRoot) {
 		return errors.New("rulesdag: top-tree inclusion proof failed")
 	}
 	return nil
@@ -379,11 +381,11 @@ func VerifyTierRulesCommitmentInclusion(proof *TierRulesProof, expectedTopRootHe
 	if err != nil || len(tierRoot) != 32 {
 		return errors.New("rulesdag: invalid TierRootHex")
 	}
-	if len(proof.Proof.Siblings) != core.HeightForLeafCount(proof.TierCount) {
+	if len(proof.Proof.Siblings) != merkle.HeightForLeafCount(proof.TierCount) {
 		return errors.New("rulesdag: invalid top-tree Merkle proof height")
 	}
 	topLeaf := computeRulesDAGTopLeaf(proof.Index, proof.Commitment.Tier, proof.Commitment.RuleCount, tierRoot)
-	if !core.VerifyProof(topLeaf, proof.Proof, topRoot) {
+	if !merkle.VerifyProof(topLeaf, proof.Proof, topRoot) {
 		return errors.New("rulesdag: top-tree inclusion proof failed")
 	}
 	return nil

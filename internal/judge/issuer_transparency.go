@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const kvIssuerTransparencyHead = "judge:issuer_transparency_head:v1"
@@ -31,7 +31,7 @@ func (s *Service) ensureIssuerHeadLoadedLocked() {
 			if rErr != nil || len(rows) == 0 {
 				continue
 			}
-			var tr core.AdjudicationTransition
+			var tr protocol.AdjudicationTransition
 			if json.Unmarshal(rows[len(rows)-1].BodyJSON, &tr) == nil && tr.IssuerSeq > h.Seq {
 				h = IssuerTransparencyHead{Seq: tr.IssuerSeq, LogRoot: tr.IssuerLogRoot, UpdatedMS: tr.TimestampMS}
 			}
@@ -54,13 +54,13 @@ func (s *Service) GetIssuerTransparencyHead() IssuerTransparencyHead {
 
 // computeNextIssuerTransparencyLocked computes (nextSeq, nextRoot) purely in RAM while s.issuerLogMu
 // is held (safe to call inside store.DB write callbacks without re-entering db.writeMu).
-func (s *Service) computeNextIssuerTransparencyLocked(tr *core.AdjudicationTransition) (IssuerTransparencyHead, error) {
-	blindEntry, err := core.PrepareAdjudicationForIssuerLog(tr)
+func (s *Service) computeNextIssuerTransparencyLocked(tr *protocol.AdjudicationTransition) (IssuerTransparencyHead, error) {
+	blindEntry, err := protocol.PrepareAdjudicationForIssuerLog(tr)
 	if err != nil {
 		return IssuerTransparencyHead{}, fmt.Errorf("memory: prepare issuer transparency commitment: %w", err)
 	}
 	nextSeq := s.issuerHead.Seq + 1
-	nextRoot, err := core.AdvanceIssuerLogRoot(s.issuerHead.LogRoot, nextSeq, blindEntry)
+	nextRoot, err := protocol.AdvanceIssuerLogRoot(s.issuerHead.LogRoot, nextSeq, blindEntry)
 	if err != nil {
 		return IssuerTransparencyHead{}, fmt.Errorf("memory: advance issuer transparency root: %w", err)
 	}
@@ -86,7 +86,7 @@ func (s *Service) commitIssuerTransparencyHeadLocked(next IssuerTransparencyHead
 
 // stampIssuerTransparency allocates and persists the next global IssuerSeq/IssuerLogRoot for detached
 // transitions (acquiring s.issuerLogMu -> db.writeMu in strict non-reentrant lock order).
-func (s *Service) stampIssuerTransparency(tr *core.AdjudicationTransition) error {
+func (s *Service) stampIssuerTransparency(tr *protocol.AdjudicationTransition) error {
 	if s == nil || s.db == nil || tr == nil {
 		return nil
 	}

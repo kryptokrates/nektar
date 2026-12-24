@@ -22,12 +22,13 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // TestTestnetChaos09_UnderLoadBackupRestoreKillSwitchWatchdogAndFuzz hammers resilience & security gates on Testnet3:
@@ -247,7 +248,7 @@ func exerciseWatchdogAndKillSwitch(t *testing.T, ctx context.Context, node *Test
 func exerciseWireParserAndSSRFFuzz(t *testing.T, ctx context.Context) {
 	t.Helper()
 	// 1. SSRF shield via SafeHTTPClient (metadata endpoint, localhost, IPv6 loopback, non-HTTP schemes).
-	safeCli := core.SafeHTTPClient(core.SafeHTTPOpts{
+	safeCli := sysutil.SafeHTTPClient(sysutil.SafeHTTPOpts{
 		Timeout:      2 * time.Second,
 		AllowPrivate: false,
 		RequireHTTPS: true,

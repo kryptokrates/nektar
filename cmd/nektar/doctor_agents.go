@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 type companionDockClient struct {
@@ -101,11 +102,11 @@ func buildDoctorAgentsCheck(clients []companionDockClient, now time.Time) (row m
 }
 
 func fetchCompanionAgentCheck(ctx context.Context, netName string) (map[string]any, string, bool) {
-	if core.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
+	if protocol.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
 		return nil, "", false
 	}
 	baseURL := "http://" + companionAddrForNetwork(netName)
-	if !core.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
+	if !sysutil.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
 		return nil, "", false
 	}
 	pCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
@@ -166,11 +167,11 @@ func fetchCompanionHygieneCheck(ctx context.Context, netName string) (map[string
 }
 
 func fetchCompanionHygieneSummary(ctx context.Context, netName string) (companionHygieneSummary, bool) {
-	if core.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
+	if protocol.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
 		return companionHygieneSummary{}, false
 	}
 	baseURL := "http://" + companionAddrForNetwork(netName)
-	if !core.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
+	if !sysutil.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
 		return companionHygieneSummary{}, false
 	}
 	pCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)

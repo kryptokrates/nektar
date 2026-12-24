@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/auth/brc104"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 type callerAuthKey struct{}
@@ -184,7 +184,7 @@ func isDNSHostChar(c rune) bool {
 // extractClientIP computes a GDPR-safe HMAC rate-limit bucket key (IPv4 /32, IPv6 /64) using
 // trusted-proxy CIDR validation and right-to-left X-Forwarded-For hop extraction.
 func extractClientIP(r *http.Request) string {
-	return core.ClientRateKey(r, core.TrustedProxiesFromEnv(), core.ProcessHMACSalt())
+	return sysutil.ClientRateKey(r, sysutil.TrustedProxiesFromEnv(), sysutil.ProcessHMACSalt())
 }
 
 const maxRateLimitKeys = 4096

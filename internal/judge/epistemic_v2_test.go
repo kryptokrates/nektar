@@ -12,6 +12,8 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
@@ -408,13 +410,13 @@ func TestCompactMMRProofAndConsistencyProofAcrossMultiBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConsistencyProof: %v", err)
 	}
-	if err := core.VerifyMMRConsistency(mmrRoots[1], mmrRoots[3], cp); err != nil {
+	if err := merkle.VerifyMMRConsistency(mmrRoots[1], mmrRoots[3], cp); err != nil {
 		t.Fatalf("VerifyMMRConsistency rejected valid consistency proof: %v", err)
 	}
 	// Forged old root MUST fail!
 	forgedOld := append([]byte(nil), mmrRoots[1]...)
 	forgedOld[0] ^= 0xff
-	if err := core.VerifyMMRConsistency(forgedOld, mmrRoots[3], cp); err == nil {
+	if err := merkle.VerifyMMRConsistency(forgedOld, mmrRoots[3], cp); err == nil {
 		t.Fatal("VerifyMMRConsistency accepted forged old root")
 	}
 }

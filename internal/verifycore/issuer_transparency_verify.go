@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // TransparencyVerification reports the Stock-Scam non-omission & non-equivocation status
@@ -19,7 +19,7 @@ type TransparencyVerification struct {
 }
 
 func verifyAdjudicationIssuerTransparency(
-	adj *core.AdjudicationTransition,
+	adj *protocol.AdjudicationTransition,
 	opts AuditVerifyOptions,
 	out *AuditBundleVerification,
 ) error {

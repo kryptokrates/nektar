@@ -17,6 +17,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // Flagship Suite 5 — 100% Non-ZK arXiv:2506.13246v1 + Google Mangle + LightBSV End-to-End Proof Suite.
@@ -49,7 +51,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 			`spend_event("agent-1", 2400)`,
 			`daily_cap("agent-1", 5000)`,
 		},
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A501",
 			Subject:     "agent-1",
 			SubjectType: "agent",
@@ -159,7 +161,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 			}},
 		},
 	})
-	if err != nil || res.Verdict != core.VerdictProven || res.Bundle == nil {
+	if err != nil || res.Verdict != protocol.VerdictProven || res.Bundle == nil {
 		t.Fatalf("Adjudicate failed: res=%+v err=%v", res, err)
 	}
 	if !res.PartiallyRedacted || res.DerivedTier != 80 || res.AuthzReceipt == nil {

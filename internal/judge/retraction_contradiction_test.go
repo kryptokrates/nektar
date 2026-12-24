@@ -8,10 +8,10 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
@@ -86,9 +86,9 @@ func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
 	}
 	ga1, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
-			Text:        "boiling_point(\"sampleA\", \"100C\").",
-			Literal:    "boiling_point(\"sampleA\", \"100C\")",
-			Cites:       []reasoning.FragmentRef{{Shard: "science", Seq: f1.Seq}},
+			Text:    "boiling_point(\"sampleA\", \"100C\").",
+			Literal: "boiling_point(\"sampleA\", \"100C\")",
+			Cites:   []reasoning.FragmentRef{{Shard: "science", Seq: f1.Seq}},
 		}},
 		AutoAnchor: true,
 	})
@@ -123,9 +123,9 @@ func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
 	}
 	gaContra, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
-			Text:     "boiling_point(\"sampleA\", \"100C\").",
+			Text:    "boiling_point(\"sampleA\", \"100C\").",
 			Literal: "boiling_point(\"sampleA\", \"100C\")",
-			Cites:    []reasoning.FragmentRef{{Shard: "science", Seq: f1.Seq}},
+			Cites:   []reasoning.FragmentRef{{Shard: "science", Seq: f1.Seq}},
 		}},
 	})
 	if err != nil {
@@ -182,9 +182,9 @@ func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
 	}
 	gaTail, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
-			Text:     "step_fact(\"n269\", \"ok\").",
+			Text:    "step_fact(\"n269\", \"ok\").",
 			Literal: "step_fact(\"n269\", \"ok\")",
-			Cites:    []reasoning.FragmentRef{{Shard: "deep-dag", Seq: prev.Seq}},
+			Cites:   []reasoning.FragmentRef{{Shard: "deep-dag", Seq: prev.Seq}},
 		}},
 	})
 	if err != nil || gaTail.Ungrounded {

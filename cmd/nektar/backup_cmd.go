@@ -15,7 +15,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func cmdBackup(args []string) error {
@@ -235,8 +235,8 @@ func cmdBackupVerify(args []string) error {
 		dir = defaultDataDirForNetwork(netName)
 	}
 	port, err := chain.Open(ctx, chain.Config{
-		Network:        netName,
-		DataDir:        dir,
+		Network:       netName,
+		DataDir:       dir,
 		WalletMode:    envOr("NEKTAR_WALLET", "auto"),
 		WalletWireURL: envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
 	})
@@ -279,7 +279,7 @@ func cmdBackupRestore(args []string) error {
 	if targetFile == "" {
 		return errors.New("backup restore requires --file <archive.nktbak>")
 	}
-	netName := core.ResolveEffectiveNetwork(getNet(), "")
+	netName := protocol.ResolveEffectiveNetwork(getNet(), "")
 	targetDir := strings.TrimSpace(*dataDirFlag)
 	if targetDir == "" {
 		targetDir = defaultDataDirForNetwork(netName)
@@ -313,8 +313,8 @@ func cmdBackupRestore(args []string) error {
 		wDir = targetDir
 	}
 	port, err := chain.Open(ctx, chain.Config{
-		Network:        netName,
-		DataDir:        wDir,
+		Network:       netName,
+		DataDir:       wDir,
 		WalletMode:    envOr("NEKTAR_WALLET", "auto"),
 		WalletWireURL: envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
 	})

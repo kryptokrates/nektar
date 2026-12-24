@@ -17,6 +17,9 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/lightwebinc/shard-common/pow"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // UnprovableAttestationHonestyNote explicitly discloses that a partial UNPROVABLE receipt
@@ -118,7 +121,7 @@ func verifyAuditAdjudicationAnchorBinding(ctx context.Context, bundle *AuditBund
 	if !strings.EqualFold(meta.HeadStepStateQ, bundle.Adjudication.PostStateRoot) {
 		return fmt.Errorf("AuditBundle AdjudicationAnchorMeta.HeadStepStateQ %s != PostStateRoot %s", meta.HeadStepStateQ, bundle.Adjudication.PostStateRoot)
 	}
-	gotMetaHash, okM := core.RecomputeBatchMetaHashMust(meta)
+	gotMetaHash, okM := protocol.RecomputeBatchMetaHashMust(meta)
 	prevQ, _ := hex.DecodeString(meta.PrevStateQ)
 	rootR, _ := hex.DecodeString(meta.RootHex)
 	mmrR, _ := hex.DecodeString(meta.MmrRoot)
@@ -150,10 +153,10 @@ func canonicalAtomsEqual(a, b string) bool {
 	return strings.TrimSpace(a) == strings.TrimSpace(b)
 }
 
-func verifyAuditContextAttrsInputDigest(bundle *AuditBundle, adj *core.AdjudicationTransition) error {
+func verifyAuditContextAttrsInputDigest(bundle *AuditBundle, adj *protocol.AdjudicationTransition) error {
 	// Always recompute InputDigest over bundle.ContextAttrs (never skip on empty ContextAttrs or
 	// presence of PolicyDAGProofs, so an attacker cannot strip signed ContextAttrs post-signing).
-	wantInDigest, err := core.ComputeAdjudicationInputDigest(adj.QueryAtom, adj.AtAnchor, bundle.ContextAttrs)
+	wantInDigest, err := protocol.ComputeAdjudicationInputDigest(adj.QueryAtom, adj.AtAnchor, bundle.ContextAttrs)
 	if err != nil {
 		return fmt.Errorf("AuditBundle compute inputDigest: %w", err)
 	}
@@ -165,7 +168,7 @@ func verifyAuditContextAttrsInputDigest(bundle *AuditBundle, adj *core.Adjudicat
 
 func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle, opts AuditVerifyOptions, out *AuditBundleVerification) error {
 	adj := bundle.Adjudication
-	if err := core.VerifyAdjudicationTransition(*adj, bundle.Receipt.IssuerPub); err != nil {
+	if err := protocol.VerifyAdjudicationTransition(*adj, bundle.Receipt.IssuerPub); err != nil {
 		return fmt.Errorf("AuditBundle AdjudicationTransition invalid: %w", err)
 	}
 	if err := verifyAuditContextAttrsInputDigest(bundle, adj); err != nil {
@@ -188,7 +191,7 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 			return errors.New("AuditBundle detached zero-retention transition must not carry a stateful AdjudicationChain")
 		}
 	} else if len(bundle.AdjudicationChain) > 0 {
-		headQ, err := core.VerifyAdjudicationChain(bundle.AdjudicationChain, bundle.Receipt.IssuerPub)
+		headQ, err := protocol.VerifyAdjudicationChain(bundle.AdjudicationChain, bundle.Receipt.IssuerPub)
 		if err != nil {
 			return fmt.Errorf("AuditBundle AdjudicationChain invalid: %w", err)
 		}
@@ -209,7 +212,7 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 	} else if bundle.DerivedTier > 0 {
 		out.DerivedTier = bundle.DerivedTier
 	}
-	if bundle.AttestationOnly || adj.Verdict == core.VerdictUnprovable {
+	if bundle.AttestationOnly || adj.Verdict == protocol.VerdictUnprovable {
 		out.AttestationOnly = true
 		if strings.TrimSpace(bundle.HonestyNote) != "" {
 			out.HonestyNote = bundle.HonestyNote
@@ -273,9 +276,9 @@ func collectVerifiedPartitionFacts(bundle *AuditBundle) []string {
 
 func extractAtomsFromJSONLine(line string) []string {
 	var env struct {
-		Atoms      []string                  `json:"atoms"`
-		Assertions []core.CanonicalAssertion `json:"assertions"`
-		Assertion  *core.CanonicalAssertion  `json:"assertion"`
+		Atoms      []string                      `json:"atoms"`
+		Assertions []protocol.CanonicalAssertion `json:"assertions"`
+		Assertion  *protocol.CanonicalAssertion  `json:"assertion"`
 	}
 	if err := json.Unmarshal([]byte(line), &env); err != nil {
 		return nil
@@ -564,7 +567,7 @@ func verifySingleNegatedAtomCoverage(
 	}
 
 	if rulesDAG == nil || !rulesDAG.IsIDBPredicate(pred) {
-		wantKey := core.BuildABoxOrderKey(pred, args...)
+		wantKey := abox.BuildABoxOrderKey(pred, args...)
 		for _, tier := range unlockedTiers {
 			if !tierHasExactNonMembership(tier, wantKey, pred, args, idx) {
 				return fmt.Errorf("AuditBundle missing tier %d non-membership/slice/partition proof for EDB negation !%s", tier, neg)
@@ -681,12 +684,12 @@ func collectNegatedAndAggSteps(
 	}
 }
 
-func verifyTransitionDerivationsBinding(bundle *AuditBundle, adj *core.AdjudicationTransition) error {
-	if adj.Verdict == core.VerdictUnprovable {
+func verifyTransitionDerivationsBinding(bundle *AuditBundle, adj *protocol.AdjudicationTransition) error {
+	if adj.Verdict == protocol.VerdictUnprovable {
 		return nil
 	}
 	if len(bundle.Receipt.Derivations) == 0 {
-		if adj.Verdict == core.VerdictProven && !bundle.PartiallyRedacted && bundle.SealedDerivations == nil {
+		if adj.Verdict == protocol.VerdictProven && !bundle.PartiallyRedacted && bundle.SealedDerivations == nil {
 			return errors.New("AuditBundle PROVEN adjudication missing formal derivation proof")
 		}
 		return nil
@@ -698,14 +701,14 @@ func verifyTransitionDerivationsBinding(bundle *AuditBundle, adj *core.Adjudicat
 	if !strings.EqualFold(wantDigest, adj.DerivationDigest) {
 		return fmt.Errorf("AuditBundle AdjudicationTransition.DerivationDigest mismatch (%s != %s)", adj.DerivationDigest, wantDigest)
 	}
-	if adj.Verdict == core.VerdictProven && !canonicalAtomsEqual(bundle.Receipt.Derivations[0].DerivedAtom, adj.QueryAtom) {
+	if adj.Verdict == protocol.VerdictProven && !canonicalAtomsEqual(bundle.Receipt.Derivations[0].DerivedAtom, adj.QueryAtom) {
 		return fmt.Errorf("AuditBundle PROVEN derivation atom %q mismatches AdjudicationTransition.QueryAtom %q", bundle.Receipt.Derivations[0].DerivedAtom, adj.QueryAtom)
 	}
 	return nil
 }
 
-func verifyProvenAdjudicationDerivations(adj *core.AdjudicationTransition, derivs []reasoning.DerivationStep) error {
-	if adj == nil || adj.Verdict != core.VerdictProven {
+func verifyProvenAdjudicationDerivations(adj *protocol.AdjudicationTransition, derivs []reasoning.DerivationStep) error {
+	if adj == nil || adj.Verdict != protocol.VerdictProven {
 		return nil
 	}
 	if len(derivs) == 0 {

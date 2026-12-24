@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"io"
 	"math"
 	"net/http"
@@ -10,8 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 type arcEndpointTelemetry struct {
@@ -189,7 +189,7 @@ func (a *App) collectTelemetryMetricsAndArc(ctx context.Context) (telemetryMetri
 	if dataDir == "" {
 		dataDir = "."
 	}
-	if ds, err := core.DiskUsage(dataDir); err == nil {
+	if ds, err := sysutil.DiskUsage(dataDir); err == nil {
 		m.DiskFreeBytes = ds.FreeBytes
 		m.DiskFreeRatio = ds.AvailRatio
 	}

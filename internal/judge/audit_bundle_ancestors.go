@@ -8,6 +8,8 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func (s *Service) buildAuditAncestorEvidence(ctx context.Context, shard string, seq int64, principal policy.Principal, allowUnanchored bool) (AuditFragmentEvidence, error) {
@@ -159,7 +161,7 @@ func collectReceiptQuotesForRef(rcp *reasoning.Receipt, baseRef reasoning.Fragme
 	return quotes
 }
 
-func matchAtomsAgainstQuotes(atoms []core.AtomicClaim, quotes []string) []int {
+func matchAtomsAgainstQuotes(atoms []protocol.AtomicClaim, quotes []string) []int {
 	var matched []int
 	for i, a := range atoms {
 		aLower := strings.ToLower(strings.TrimSpace(a.Text))
@@ -178,7 +180,7 @@ func inferOnlyMeCitedClaimIndices(rcp *reasoning.Receipt, baseRef reasoning.Frag
 	if len(data) == 0 {
 		return nil
 	}
-	atoms := core.SegmentAtomicClaims(string(data))
+	atoms := protocol.SegmentAtomicClaims(string(data))
 	if len(atoms) == 0 {
 		return nil
 	}

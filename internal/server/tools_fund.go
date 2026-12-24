@@ -17,9 +17,10 @@ import (
 	"github.com/lightwebinc/bcommon/guard"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // FundToolInput drives the `fund` / `node(action=fund)` tool across MCP, REST, and CLI.
@@ -96,7 +97,7 @@ func (tb *Toolbox) ExecFund(ctx context.Context, in FundToolInput) (map[string]a
 		},
 	}
 	if addr != "" {
-		if qrSVG, qErr := core.RenderQRSVG("bitcoin:" + addr); qErr == nil && qrSVG != "" {
+		if qrSVG, qErr := sysutil.RenderQRSVG("bitcoin:" + addr); qErr == nil && qrSVG != "" {
 			out["qrSvg"] = qrSVG
 		}
 	}

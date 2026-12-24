@@ -15,11 +15,12 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 // TestMainnetCustody_ColdOperatorKeyKillSwitchAndSponsoredFallback executes Checklist #5 (AWS ORR Mainnet Custody & Fallback):
@@ -87,7 +88,7 @@ func TestMainnetCustody_ColdOperatorKeyKillSwitchAndSponsoredFallback(t *testing
 		Network:           "memory",
 		DataDir:           hubDir,
 		SharedMemoryChain: shared,
-		SpendGuard:        core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
+		SpendGuard:        spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = hubPort.Close() })

@@ -4,6 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/verdictstore"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,13 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
-	"github.com/kryptokrates/nektar/internal/verifycore"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // Flagship Suite 4 — Typed CanonicalAssertions, Output-as-a-Compiler Tamper Rejection,
@@ -40,7 +40,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	// Valid typed CanonicalAssertion commits cleanly.
 	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "catalog", Tier: 25,
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A042",
 			Subject:     "Alice",
 			SubjectType: "person",
@@ -57,7 +57,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	// Deterministic schema mismatch: favourite_car(Alice, iPhone 17) where smartphone != vehicle MUST fail closed!
 	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "catalog", Tier: 25,
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A043",
 			Subject:     "Alice",
 			SubjectType: "person",
@@ -91,7 +91,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 		QueryAtom:        `favourite_phone("Alice", "iPhone 17")`,
 		PresentationPlan: goodPlan,
 	})
-	if err != nil || resGood.Verdict != core.VerdictProven || resGood.CompiledOutput == nil {
+	if err != nil || resGood.Verdict != protocol.VerdictProven || resGood.CompiledOutput == nil {
 		t.Fatalf("Adjudicate(goodPlan) failed: res=%+v err=%v", resGood, err)
 	}
 	if resGood.CompiledOutput.Mode != render.ModeSlotCompiled ||

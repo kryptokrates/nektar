@@ -53,8 +53,8 @@ func loadECDSACovenantSigner(priv *ec.PrivateKey) contracts.CovenantSighashSigne
 //   - BRC-88 GASP SyncFromPeer + EU HTTP 451 anti-resurrection tombstone verification
 //   - BRC-223 `internal/fabric` 1,000 selective multicast events into 50 concurrent EventBus/SSE subscribers (5 slow consumers testing gap flag)
 //   - Live Testnet3 L1 covenant spends:
-//     * NektarAutomaton genesis + real Testnet3 Step 1 broadcast (+ Chronicle VM multi-step + Halt + negative guards)
-//     * NektarRelayBounty genesis + real Testnet3 Claim broadcast (+ paid Hub HTTP 402 unpaid gate)
+//   - NektarAutomaton genesis + real Testnet3 Step 1 broadcast (+ Chronicle VM multi-step + Halt + negative guards)
+//   - NektarRelayBounty genesis + real Testnet3 Claim broadcast (+ paid Hub HTTP 402 unpaid gate)
 func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 	h := requireLoadHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)

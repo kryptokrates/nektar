@@ -22,8 +22,10 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 type sybilFFTransport struct {
@@ -128,7 +130,7 @@ func TestGauntlet1_SybilDrainDiskFloodSSRFAndOverlaySpam(t *testing.T) {
 		_ = pResp.Body.Close()
 		require.NotEmpty(t, initChal)
 
-		solUnauth, uErr := core.SolvePoW(initChal)
+		solUnauth, uErr := protocol.SolvePoW(initChal)
 		require.NoError(t, uErr)
 		reqUnauth, _ := http.NewRequestWithContext(ctx, http.MethodPost, hubSrv.ts.URL+"/v1/postage/sponsor", bytes.NewReader(initBody))
 		reqUnauth.Header.Set("Content-Type", "application/json")
@@ -138,7 +140,7 @@ func TestGauntlet1_SybilDrainDiskFloodSSRFAndOverlaySpam(t *testing.T) {
 		_ = rUnauth.Body.Close()
 		require.Equal(t, http.StatusUnauthorized, rUnauth.StatusCode, "valid PoW without BRC-104 must return 401")
 
-		solSpoof, sErr := core.SolvePoW(initChal)
+		solSpoof, sErr := protocol.SolvePoW(initChal)
 		require.NoError(t, sErr)
 		spoofHC := &http.Client{Transport: sybilFFTransport{next: hubSrv.ts.Client().Transport, ip: "198.51.100.250"}}
 		spoofAF := authhttp.New(attackerWallets[1], authhttp.WithHttpClient(spoofHC), authhttp.WithoutLogging())
@@ -176,7 +178,7 @@ func TestGauntlet1_SybilDrainDiskFloodSSRFAndOverlaySpam(t *testing.T) {
 				// (b) Try invalid non-nk\x02 fundingScriptHex (P2PKH cash-drain attempt!) over BRC-104 -> MUST fail 400!
 				fakeHC := &http.Client{Transport: sybilFFTransport{next: hubSrv.ts.Client().Transport, ip: fakeIP}}
 				af := authhttp.New(attackerWallets[idx], authhttp.WithHttpClient(fakeHC), authhttp.WithoutLogging())
-				solBad, _ := core.SolvePoW(chal)
+				solBad, _ := protocol.SolvePoW(chal)
 				badBody, _ := json.Marshal(map[string]any{
 					"pubKey":           attackerPubs[idx],
 					"fundingScriptHex": "76a91400112233445566778899aabbccddeeff0011223388ac",
@@ -198,7 +200,7 @@ func TestGauntlet1_SybilDrainDiskFloodSSRFAndOverlaySpam(t *testing.T) {
 
 				// (c) Solve PoW with real BRC-104 identity and try to drain Hub wallet below ReserveFloor!
 				if chal != "" {
-					sol, sErr := core.SolvePoW(chal)
+					sol, sErr := protocol.SolvePoW(chal)
 					if sErr == nil {
 						authBody, _ := json.Marshal(map[string]any{
 							"pubKey": attackerPubs[idx],
@@ -262,7 +264,7 @@ func TestGauntlet1_SybilDrainDiskFloodSSRFAndOverlaySpam(t *testing.T) {
 	}))
 	defer ssrfCanary.Close()
 
-	mainnetHTTP := core.SafeHTTPClientForNetwork("main", 2*time.Second)
+	mainnetHTTP := sysutil.SafeHTTPClientForNetwork("main", 2*time.Second)
 	for _, targetURL := range []string{
 		"http://169.254.169.254/latest/meta-data/iam/security-credentials/",
 		"http://[64:ff9b::a9fe:a9fe]/computeMetadata/v1/",

@@ -14,12 +14,14 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func newE2EAgentNode(t *testing.T, shared *chain.SharedMemoryChain, verdictPriceSats uint64, opToken string) (*judge.Service, *server.App, *httptest.Server) {
@@ -185,7 +187,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		t.Fatalf("expected ErrOfferPriceExceedsCap when maxPriceSats=10 < 25, got %v", err)
 	}
 
-	testHTTP := core.SafeHTTPClientForNetwork("memory", 10*time.Second)
+	testHTTP := sysutil.SafeHTTPClientForNetwork("memory", 10*time.Second)
 
 	// 6B. Adversarial: Unpaid direct call -> HTTP 402 BRC-105; forged payment -> HTTP 402!
 	unpaidResp, err := testHTTP.Post(providerSrv.URL+"/v1/adjudicate", "application/json",
@@ -228,7 +230,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
 	})
-	if err != nil || resProven.Verdict != core.VerdictProven || !resProven.VerifiedOffline || !resProven.RulesRootMatched || resProven.PaidSats != 25 {
+	if err != nil || resProven.Verdict != protocol.VerdictProven || !resProven.VerifiedOffline || !resProven.RulesRootMatched || resProven.PaidSats != 25 {
 		t.Fatalf("expected PROVEN + VerifiedOffline + PaidSats=25, got res=%+v err=%v", resProven, err)
 	}
 
@@ -254,7 +256,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
 	})
-	if err != nil || resDenied.Verdict != core.VerdictDenied || !resDenied.VerifiedOffline {
+	if err != nil || resDenied.Verdict != protocol.VerdictDenied || !resDenied.VerifiedOffline {
 		t.Fatalf("expected DENIED (Tier 80 isolated) + VerifiedOffline, got res=%+v err=%v", resDenied, err)
 	}
 
@@ -265,7 +267,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
 	})
-	if err != nil || resUnprov.Verdict != core.VerdictUnprovable || !resUnprov.VerifiedOffline {
+	if err != nil || resUnprov.Verdict != protocol.VerdictUnprovable || !resUnprov.VerifiedOffline {
 		t.Fatalf("expected UNPROVABLE + VerifiedOffline, got res=%+v err=%v", resUnprov, err)
 	}
 
@@ -318,7 +320,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
 	})
-	if err != nil || resLiveUpdate.Verdict != core.VerdictDenied || !resLiveUpdate.VerifiedOffline {
+	if err != nil || resLiveUpdate.Verdict != protocol.VerdictDenied || !resLiveUpdate.VerifiedOffline {
 		t.Fatalf("dynamic oracle aboxMode=anchored_tip failed after ABox update: res=%+v err=%v", resLiveUpdate, err)
 	}
 
@@ -434,7 +436,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryPaidHubOffer clean wire: %v", err)
 	}
-	if resOK.Verdict != core.VerdictProven || !resOK.VerifiedOffline || !resOK.RulesRootMatched || len(resOK.PaidTxID) != 64 {
+	if resOK.Verdict != protocol.VerdictProven || !resOK.VerifiedOffline || !resOK.RulesRootMatched || len(resOK.PaidTxID) != 64 {
 		t.Fatalf("expected PROVEN + offline verified + rulesRootMatched + 64-hex paidTxid, got %+v", resOK)
 	}
 
@@ -450,7 +452,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryPaidHubOffer bad wire: %v", err)
 	}
-	if resDeny.Verdict != core.VerdictDenied || !resDeny.VerifiedOffline || !resDeny.RulesRootMatched {
+	if resDeny.Verdict != protocol.VerdictDenied || !resDeny.VerifiedOffline || !resDeny.RulesRootMatched {
 		t.Fatalf("expected DENIED + offline verified + rulesRootMatched, got %+v", resDeny)
 	}
 

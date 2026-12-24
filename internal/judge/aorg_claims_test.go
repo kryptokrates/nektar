@@ -8,6 +8,9 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestRememberMultiClaimMPESelectiveDisclosure(t *testing.T) {
@@ -23,8 +26,8 @@ func TestRememberMultiClaimMPESelectiveDisclosure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Remember: %v", err)
 	}
-	if rem.AORGKind != core.AORGEpisode {
-		t.Fatalf("AORGKind = %q, want %q", rem.AORGKind, core.AORGEpisode)
+	if rem.AORGKind != protocol.AORGEpisode {
+		t.Fatalf("AORGKind = %q, want %q", rem.AORGKind, protocol.AORGEpisode)
 	}
 	if len(rem.Claims) != 3 {
 		t.Fatalf("expected 3 atomic claims, got %d: %+v", len(rem.Claims), rem.Claims)
@@ -46,7 +49,7 @@ func TestRememberMultiClaimMPESelectiveDisclosure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProveFragmentClaims: %v", err)
 	}
-	if err := core.VerifySelectiveDisclosure(fp.FieldsRoot, fp.Proof); err != nil {
+	if err := merkle.VerifySelectiveDisclosure(fp.FieldsRoot, fp.Proof); err != nil {
 		t.Fatalf("VerifySelectiveDisclosure: %v", err)
 	}
 	if len(fp.DisclosedClaims) != 1 || fp.DisclosedClaims[0].Claim.Index != 2 {
@@ -55,7 +58,7 @@ func TestRememberMultiClaimMPESelectiveDisclosure(t *testing.T) {
 	if fp.DisclosedClaims[0].BlindingTokenHex == "" {
 		t.Fatal("expected non-empty PRF BlindingTokenHex for private CLKA claim opening")
 	}
-	if err := core.VerifyDisclosedClaimField(fp.Proof.Fields[0], fp.DisclosedClaims[0].Claim, fp.DisclosedClaims[0].BlindingTokenHex); err != nil {
+	if err := protocol.VerifyDisclosedClaimField(fp.Proof.Fields[0], fp.DisclosedClaims[0].Claim, fp.DisclosedClaims[0].BlindingTokenHex); err != nil {
 		t.Fatalf("VerifyDisclosedClaimField: %v", err)
 	}
 }
@@ -123,8 +126,8 @@ func TestGroundedAnswerPersistDerivedAndClaimGranularViewSound(t *testing.T) {
 		t.Fatalf("expected persisted DerivedVertex, got %+v", ga)
 	}
 	der := ga.DerivedVertex
-	if der.AORGKind != core.AORGDerived {
-		t.Fatalf("DerivedVertex.AORGKind = %q, want %q", der.AORGKind, core.AORGDerived)
+	if der.AORGKind != protocol.AORGDerived {
+		t.Fatalf("DerivedVertex.AORGKind = %q, want %q", der.AORGKind, protocol.AORGDerived)
 	}
 	// Verify Level floor (>= 2) and Tainted inheritance from vertrag#1!
 	derRec, err := svc.DB().GetFragment("entscheidung", der.Seq)
@@ -140,7 +143,7 @@ func TestGroundedAnswerPersistDerivedAndClaimGranularViewSound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Lineage: %v", err)
 	}
-	if len(lin.Descendants) != 1 || lin.Descendants[0].Shard != "entscheidung" || lin.Descendants[0].AORGKind != core.AORGDerived {
+	if len(lin.Descendants) != 1 || lin.Descendants[0].Shard != "entscheidung" || lin.Descendants[0].AORGKind != protocol.AORGDerived {
 		t.Fatalf("expected cross-shard derived descendant entscheidung#1, got %+v", lin.Descendants)
 	}
 
@@ -464,7 +467,7 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InstanceDAG: %v", err)
 	}
-	if len(idag.Vertices) != 2 || idag.Vertices[1].AORGKind != core.AORGDerived {
+	if len(idag.Vertices) != 2 || idag.Vertices[1].AORGKind != protocol.AORGDerived {
 		t.Fatalf("expected 2 InstanceDAG vertices with derived AORGKind, got %+v", idag.Vertices)
 	}
 	if len(idag.Edges) != 1 || idag.Edges[0].TargetClaim == nil || *idag.Edges[0].TargetClaim != 0 {

@@ -14,8 +14,8 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // TestAcceleratedE2MicroSoak validates 72h VPS survival invariants under NEKTAR_LOW_MEM=1:

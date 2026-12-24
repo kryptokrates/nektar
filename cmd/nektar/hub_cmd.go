@@ -19,9 +19,9 @@ import (
 	"github.com/lightwebinc/overlay-bridge/pkg/secpverify"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/fabric"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const hubUsage = `nektar hub — Connect to, deploy, or operate a Nektar Hub (Linux / macOS / Windows)
@@ -316,7 +316,7 @@ func attachStandaloneHubTracker(hCfg *hub.Config, netName string, getenv func(st
 		}
 	}
 	settleSpec := strings.TrimSpace(getenv("NEKTAR_SETTLE_SPEC"))
-	wt, wErr := chain.NewWitnessedTrackerFromSpec(netName, headerSpec, chainSpec, settleSpec, core.SafeHTTPClientForNetwork(netName, 15*time.Second))
+	wt, wErr := chain.NewWitnessedTrackerFromSpec(netName, headerSpec, chainSpec, settleSpec, sysutil.SafeHTTPClientForNetwork(netName, 15*time.Second))
 	if wErr != nil {
 		return fmt.Errorf("hub: live network %q requires independent witnessed ChainTracker: %w", netName, wErr)
 	}

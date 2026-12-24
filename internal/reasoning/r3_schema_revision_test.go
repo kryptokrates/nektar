@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestR3PredicateSchemaDeterministicallyRejectsTypeMismatch(t *testing.T) {
@@ -12,7 +12,7 @@ func TestR3PredicateSchemaDeterministicallyRejectsTypeMismatch(t *testing.T) {
 		FormatPredicateSchemaAtom("favourite_phone", "person", "smartphone"),
 		FormatPredicateSchemaAtom("favourite_car", "person", "vehicle"),
 	}
-	validAssertion := core.NormalizeAssertion(core.CanonicalAssertion{
+	validAssertion := protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          "A042",
 		Subject:     "Alice",
 		SubjectType: "person",
@@ -29,7 +29,7 @@ func TestR3PredicateSchemaDeterministicallyRejectsTypeMismatch(t *testing.T) {
 	}
 
 	// Adversarial swap: favourite_car(Alice, iPhone 17) where iPhone 17 has ObjectType="smartphone" != "vehicle"!
-	badAssertion := core.NormalizeAssertion(core.CanonicalAssertion{
+	badAssertion := protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          "A043",
 		Subject:     "Alice",
 		SubjectType: "person",

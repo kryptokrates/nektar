@@ -252,4 +252,3 @@ func writeTestCompanionToken(pinnedDir, tok string) error {
 	}
 	return os.WriteFile(filepath.Join(memDir, "http-token"), []byte(tok+"\n"), 0o600)
 }
-

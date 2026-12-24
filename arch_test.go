@@ -22,7 +22,7 @@ var packageLayer = map[string]int{
 	"shellcanon": 0,
 
 	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, iLang compiler packs, 3-Zone GlassWall.
-	"glasswall":  1,
+	"glasswall": 1,
 	"ilangpack": 1,
 	"policy":    1,
 	"reasoning": 1,
@@ -252,7 +252,7 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 			}
 			id, ok := sel.X.(*ast.Ident)
 			if ok && id.Name == "http" && sel.Sel.Name == "DefaultClient" {
-				t.Errorf("%s: forbidden http.DefaultClient (use core.SafeHTTPClientForNetwork or explicit timeout client)", relPath)
+				t.Errorf("%s: forbidden http.DefaultClient (use sysutil.SafeHTTPClientForNetwork or explicit timeout client)", relPath)
 			}
 			return true
 		})
@@ -298,6 +298,7 @@ func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
 		"github.com/kryptokrates/nektar/internal/reasoning":  true,
 		"github.com/kryptokrates/nektar/internal/render":     true,
 		"github.com/kryptokrates/nektar/internal/verifycore": true,
+		"github.com/kryptokrates/nektar-core/abox":           true,
 		"github.com/kryptokrates/nektar-core/archive":        true,
 		"github.com/kryptokrates/nektar-core/artifactsig":    true,
 		"github.com/kryptokrates/nektar-core/buildinfo":      true,
@@ -305,7 +306,11 @@ func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
 		"github.com/kryptokrates/nektar-core/core":           true,
 		"github.com/kryptokrates/nektar-core/guard":          true,
 		"github.com/kryptokrates/nektar-core/lattice":        true,
+		"github.com/kryptokrates/nektar-core/merkle":         true,
+		"github.com/kryptokrates/nektar-core/protocol":       true,
 		"github.com/kryptokrates/nektar-core/receipt":        true,
+		"github.com/kryptokrates/nektar-core/sqliteutil":     true, // pulled transitively via bstack <- lattice/clearance_transport.go
+		"github.com/kryptokrates/nektar-core/sysutil":        true, // pulled transitively via bstack <- lattice/clearance_transport.go
 		"github.com/kryptokrates/nektar-core/bstack":         true, // pulled transitively via nektar-core/lattice/clearance_transport.go
 	}
 	forbiddenTransitive := []string{
@@ -322,7 +327,7 @@ func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
 	}
 
 	deps := strings.Fields(string(out))
-	const maxTransitivePackages = 365
+	const maxTransitivePackages = 370 // +5 internal leaf packages from core split (net -3 external deps)
 	if len(deps) > maxTransitivePackages {
 		t.Errorf("internal/verifycore transitive package count grew to %d (max %d) — audit newly linked imports before raising ceiling", len(deps), maxTransitivePackages)
 	}
@@ -516,7 +521,7 @@ func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
 func TestArchAllowedDependencies(t *testing.T) {
 	allowed := map[string]map[string]bool{
 		"shellcanon":   {},
-		"glasswall":     {"reasoning": true, "shellcanon": true},
+		"glasswall":    {"reasoning": true, "shellcanon": true},
 		"reasoning":    {},
 		"policy":       {"reasoning": true},
 		"render":       {"reasoning": true},

@@ -649,6 +649,7 @@ func cmdServiceStatus(svc service.Service, cfg *service.Config) error {
 
 func printServiceUsage() {
 	fmt.Println(`nektar service — Cross-platform per-user OS login autostart (launchd / systemd --user / Windows Scheduled Task)
+Recommended on Windows when 'nektar up' runs inside shells/IDEs with restrictive Job Objects.
 
 Usage:
   nektar service install   [--name nektar] [--network main|testnet] [--data-dir <dir>] [--listen 127.0.0.1:18420] [--wallet embedded|client] [--hub] [--system]

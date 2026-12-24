@@ -9,12 +9,13 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func newRobotJudgeNode(t *testing.T) (*judge.Service, string) {
@@ -97,7 +98,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate(4500): %v", err)
 	}
-	if resProven.Verdict != core.VerdictProven || resProven.Proof == nil || resProven.Bundle == nil {
+	if resProven.Verdict != protocol.VerdictProven || resProven.Proof == nil || resProven.Bundle == nil {
 		t.Fatalf("expected PROVEN with proof+bundle, got verdict=%s proof=%v", resProven.Verdict, resProven.Proof)
 	}
 	ver, err := verifycore.VerifyAuditBundle(ctx, resProven.Bundle, verifycore.AuditVerifyOptions{
@@ -125,7 +126,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate(9000): %v", err)
 	}
-	if resUnprov.Verdict != core.VerdictUnprovable || !resUnprov.AttestationOnly || !strings.Contains(resUnprov.HonestyNote, "Rules .zip") {
+	if resUnprov.Verdict != protocol.VerdictUnprovable || !resUnprov.AttestationOnly || !strings.Contains(resUnprov.HonestyNote, "Rules .zip") {
 		t.Fatalf("expected honest UNPROVABLE attestation, got verdict=%s attest=%v note=%q", resUnprov.Verdict, resUnprov.AttestationOnly, resUnprov.HonestyNote)
 	}
 	verUnprov, err := verifycore.VerifyAuditBundle(ctx, resUnprov.Bundle, verifycore.AuditVerifyOptions{OfflineStructural: true, AllowUnanchored: true})
@@ -150,7 +151,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate(revoked): %v", err)
 	}
-	if resDenied.Verdict != core.VerdictDenied || resDenied.Proof == nil {
+	if resDenied.Verdict != protocol.VerdictDenied || resDenied.Proof == nil {
 		t.Fatalf("expected DENIED with formal prohibition proof, got verdict=%s", resDenied.Verdict)
 	}
 	verDenied, err := verifycore.VerifyAuditBundle(ctx, resDenied.Bundle, verifycore.AuditVerifyOptions{OfflineStructural: true})
@@ -236,15 +237,15 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 
 	// Analyst proves L25 epoch-1 standard spend, CANNOT prove L80 exec override, CANNOT prove epoch-2 spend!
 	r1, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_std("alice", 3000)`})
-	if err != nil || r1.Verdict != core.VerdictProven {
+	if err != nil || r1.Verdict != protocol.VerdictProven {
 		t.Fatalf("Analyst expected PROVEN on L25 ep1, got %v err=%v", r1, err)
 	}
 	r2, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_exec("alice", 3000)`})
-	if err != nil || r2.Verdict != core.VerdictUnprovable {
+	if err != nil || r2.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("SECURITY FAILURE: Analyst derived L80 restricted rule! verdict=%v err=%v", r2, err)
 	}
 	r3, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_std("alice", 4200)`})
-	if err != nil || r3.Verdict != core.VerdictUnprovable {
+	if err != nil || r3.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("SECURITY FAILURE: Analyst [1..1] unlocked epoch 2 fact past MaxEpoch! verdict=%v err=%v", r3, err)
 	}
 	// L0 monotone revocation still blocks rogue-bot even under Analyst clearance!
@@ -252,13 +253,13 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 		Shard: "treasury", KeyRing: analystKR,
 		QueryAtom: `approved_std("rogue-bot", 100)`, ProhibitionQueryAtom: `revoked("rogue-bot")`,
 	})
-	if err != nil || r4.Verdict != core.VerdictDenied {
+	if err != nil || r4.Verdict != protocol.VerdictDenied {
 		t.Fatalf("expected monotone L0 DENIED for rogue-bot, got %v err=%v", r4, err)
 	}
 
 	// Compliance Officer unlocks L80 + epoch 2 -> PROVEN!
 	r5, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: complianceKR, QueryAtom: `approved_exec("alice", 4200)`})
-	if err != nil || r5.Verdict != core.VerdictProven || r5.ClearanceRoot != complianceKR.ClearanceRoot {
+	if err != nil || r5.Verdict != protocol.VerdictProven || r5.ClearanceRoot != complianceKR.ClearanceRoot {
 		t.Fatalf("Compliance Officer expected PROVEN on L80+ep2, got %v err=%v", r5, err)
 	}
 }
@@ -312,7 +313,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 		QueryAtom: `can_approve_payout("claim_991", 4000)`,
 		AtAnchor:  &a0,
 	})
-	if err != nil || resAt0.Verdict != core.VerdictProven || resAt0.Bundle == nil {
+	if err != nil || resAt0.Verdict != protocol.VerdictProven || resAt0.Bundle == nil {
 		t.Fatalf("historical replay at anchor/0 expected PROVEN, got %+v err=%v", resAt0, err)
 	}
 	if len(resAt0.Bundle.ABoxNoNewerEpochProofs) == 0 {
@@ -330,7 +331,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 		QueryAtom: `can_approve_payout("claim_991", 4000)`,
 		AtAnchor:  &a1,
 	})
-	if err != nil || resAt1.Verdict != core.VerdictUnprovable {
+	if err != nil || resAt1.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("historical replay at anchor/1 expected UNPROVABLE, got %+v err=%v", resAt1, err)
 	}
 
@@ -339,7 +340,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 	if err != nil || len(chain) != 2 {
 		t.Fatalf("expected 2 chained AdjudicationTransitions, got len=%d err=%v", len(chain), err)
 	}
-	if _, err := core.VerifyAdjudicationChain(chain, pubHex); err != nil {
+	if _, err := protocol.VerifyAdjudicationChain(chain, pubHex); err != nil {
 		t.Fatalf("VerifyAdjudicationChain failed: %v", err)
 	}
 }

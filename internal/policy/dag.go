@@ -13,6 +13,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 // DefaultPolicyDAGRules is the sole authoritative Paper §14 Mangle Deductive Policy DAG.
@@ -27,12 +29,12 @@ var DefaultPolicyDAGRules = []string{
 
 // PolicyRuleInclusion proves one canonical Mangle policy rule belongs to PolicyDAG.RootHex (§14).
 type PolicyRuleInclusion struct {
-	Index     int               `json:"index"`
-	BatchSize int               `json:"batchSize"`
-	RuleText  string            `json:"ruleText"`
-	RuleHash  string            `json:"ruleHash"`
-	LeafHex   string            `json:"leafHex"`
-	Proof     *core.MerkleProof `json:"proof"`
+	Index     int                 `json:"index"`
+	BatchSize int                 `json:"batchSize"`
+	RuleText  string              `json:"ruleText"`
+	RuleHash  string              `json:"ruleHash"`
+	LeafHex   string              `json:"leafHex"`
+	Proof     *merkle.MerkleProof `json:"proof"`
 }
 
 // PolicyDAGProof is a self-contained, zero-omission Merkle-committed deductive authorization proof (§14).
@@ -479,10 +481,10 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 			return fmt.Errorf("policy: rule hash mismatch for %q", inc.RuleText)
 		}
 		leaf := computePolicyRuleLeaf(inc.Index, inc.RuleHash)
-		if inc.Proof == nil || inc.BatchSize != proof.AllRulesCount || len(inc.Proof.Siblings) != core.HeightForLeafCount(inc.BatchSize) {
+		if inc.Proof == nil || inc.BatchSize != proof.AllRulesCount || len(inc.Proof.Siblings) != merkle.HeightForLeafCount(inc.BatchSize) {
 			return fmt.Errorf("policy: invalid Merkle proof shape for rule %s", rh)
 		}
-		if !core.VerifyProof(leaf, inc.Proof, allRootBytes) {
+		if !merkle.VerifyProof(leaf, inc.Proof, allRootBytes) {
 			return fmt.Errorf("policy: Merkle inclusion proof failed for rule %s", rh)
 		}
 	}
@@ -496,10 +498,10 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 			return fmt.Errorf("policy: forbid rule hash mismatch for %q", inc.RuleText)
 		}
 		leaf := computePolicyRuleLeaf(inc.Index, inc.RuleHash)
-		if inc.Proof == nil || inc.BatchSize != proof.ForbidRulesCount || len(inc.Proof.Siblings) != core.HeightForLeafCount(inc.BatchSize) {
+		if inc.Proof == nil || inc.BatchSize != proof.ForbidRulesCount || len(inc.Proof.Siblings) != merkle.HeightForLeafCount(inc.BatchSize) {
 			return fmt.Errorf("policy: invalid Merkle proof shape for forbid rule %s", inc.RuleHash)
 		}
-		if !core.VerifyProof(leaf, inc.Proof, forbidRootBytes) {
+		if !merkle.VerifyProof(leaf, inc.Proof, forbidRootBytes) {
 			return fmt.Errorf("policy: Merkle inclusion proof failed for forbid rule %s", inc.RuleHash)
 		}
 	}

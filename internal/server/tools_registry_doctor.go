@@ -13,6 +13,8 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // DoctorToolInput configures optional Mainnet, Hub, strict, and manual legacy-table pruning diagnostics.
@@ -183,10 +185,16 @@ func (tb *Toolbox) doctorShardIntegrityCheck() (DoctorCheck, bool) {
 	}
 	for _, r := range reports {
 		if !r.OK {
+			detail := fmt.Sprintf("shard %s broken at seq %d: %s", r.Shard, r.BrokenSeq, r.Reason)
+			if r.AnchorCount == 0 && tb.mem.DB() != nil {
+				if fp, ok, gErr := tb.mem.DB().GetKV("leaf_format_fingerprint"); gErr == nil && (!ok || fp != core.LeafFormatFingerprint()) {
+					detail += "; pre-cutover unanchored DB detected — back up and reset nektar.sqlite (wallet/identity preserved)"
+				}
+			}
 			return DoctorCheck{
 				Name:   "shard_integrity",
 				Status: "red",
-				Detail: fmt.Sprintf("shard %s broken at seq %d: %s", r.Shard, r.BrokenSeq, r.Reason),
+				Detail: detail,
 			}, true
 		}
 	}
@@ -245,7 +253,7 @@ func (tb *Toolbox) doctorAgentCredentialsCheck(ctx context.Context) (DoctorCheck
 				IssuerPubHex string `json:"issuerPubHex"`
 			} `json:"keyRing"`
 		}
-		if json.Unmarshal(raw, &b) != nil || b.KeyRing == nil || !core.IsLoopbackEndpointURL(b.ServerURL) {
+		if json.Unmarshal(raw, &b) != nil || b.KeyRing == nil || !sysutil.IsLoopbackEndpointURL(b.ServerURL) {
 			continue
 		}
 		checked++

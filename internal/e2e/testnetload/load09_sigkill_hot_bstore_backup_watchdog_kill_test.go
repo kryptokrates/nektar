@@ -25,13 +25,15 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
-	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet hammers crash durability,
@@ -349,7 +351,7 @@ func exerciseLoad09CustodyWatchdogAndFuzz(t *testing.T, ctx context.Context, h *
 	// SpendGuard fail-closed daily cap!
 	guarded := h.OpenLoadNode(t, ctx, LoadNodeOpts{
 		Name: "l09-spendguard", FundSats: 2_000,
-		SpendGuard: core.SpendGuardOpts{MaxFeeSatsPerTx: 500, MaxSpendSatsDay: 200},
+		SpendGuard: spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 500, MaxSpendSatsDay: 200},
 	})
 	if _, _, gErr := guarded.Port.SendToAddress(ctx, h.treasuryAddr, 1_000); gErr == nil {
 		t.Fatal("SPENDGUARD VIOLATION: allowed over-cap Testnet3 broadcast")
@@ -403,7 +405,7 @@ func exerciseLoad09CustodyWatchdogAndFuzz(t *testing.T, ctx context.Context, h *
 	}
 
 	// SSRF Shield + 300 randomized wire payloads (zero panics)!
-	safeCli := core.SafeHTTPClient(core.SafeHTTPOpts{Timeout: 2 * time.Second, AllowPrivate: false, RequireHTTPS: true})
+	safeCli := sysutil.SafeHTTPClient(sysutil.SafeHTTPOpts{Timeout: 2 * time.Second, AllowPrivate: false, RequireHTTPS: true})
 	for _, evil := range []string{"http://169.254.169.254/latest/meta-data/", "http://127.0.0.1:18430/v1/metrics", "http://[::1]:18430/readyz"} {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, evil, nil)
 		if resp, dErr := safeCli.Do(req); dErr == nil {

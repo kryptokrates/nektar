@@ -108,11 +108,11 @@ func NewRootCmd(version string, h Handlers) *cobra.Command {
 	var mainnet, testnet, helpAll, showVersion bool
 
 	root := &cobra.Command{
-		Use:           "nektar",
-		Short:         fmt.Sprintf("nektar v%s — One Memory for all your AI agents. Protected by Rules.", cleanVer),
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Args:          cobra.ArbitraryArgs,
+		Use:                        "nektar",
+		Short:                      fmt.Sprintf("nektar v%s — One Memory for all your AI agents. Protected by Rules.", cleanVer),
+		SilenceUsage:               true,
+		SilenceErrors:              true,
+		Args:                       cobra.ArbitraryArgs,
 		SuggestionsMinimumDistance: 2,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if helpAll {

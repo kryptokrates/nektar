@@ -9,10 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 // TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep executes Scenario 3 of the Mainnet Chaos Gauntlet:
@@ -40,7 +41,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 		shared:     shared,
 		hubURLs:    []string{hubHost.hubTS.URL},
 		bboxOffice: office,
-		spendGuard: core.SpendGuardOpts{MaxFeeSatsPerTx: 2_000, MaxSpendSatsDay: 25_000},
+		spendGuard: spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 2_000, MaxSpendSatsDay: 25_000},
 		withHTTP:   true,
 	})
 	payer := openGauntletNode(t, ctx, gauntletNodeOpts{

@@ -15,6 +15,9 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const compiledShardCacheMaxEntries = 64
@@ -46,11 +49,11 @@ type CompiledShardSnapshot struct {
 	EvalRuleRecords   []SealedLawBookRecord
 	Manifests         map[string]*lattice.Manifest
 	FactsByTier       map[int][]string
-	FactEntriesByTier map[int][]core.ABoxEntry
+	FactEntriesByTier map[int][]abox.ABoxEntry
 	CommittedFacts    []reasoning.CommittedFact
 	PreparsedFacts    []reasoning.PreparsedFact
 	FactSeqs          []int64
-	AssertionsBySeq   map[int64][]core.CanonicalAssertion
+	AssertionsBySeq   map[int64][]protocol.CanonicalAssertion
 	PlainBySeq        map[int64][]byte
 	FactTierBySeq     map[int64]int
 	RuleTierBySeq     map[int64]int
@@ -61,7 +64,7 @@ type CompiledShardSnapshot struct {
 	RuleSeqs          []int64
 	BridgeRuleSet     map[string]bool
 	L0ForbidHeads     map[string]bool
-	BaseABoxIndex     *core.ShardABoxIndex
+	BaseABoxIndex     *abox.ShardABoxIndex
 	BaseRulesDAG      *reasoning.TieredRulesDAG
 	UnlockedTiers     []int
 }
@@ -321,7 +324,7 @@ func compileKeylessShardSnapshot(
 			Level:    0,
 		})
 	}
-	aboxIdx, err := core.BuildShardABoxIndex(uf.entriesByTier)
+	aboxIdx, err := abox.BuildShardABoxIndex(uf.entriesByTier)
 	if err != nil {
 		return nil, fmt.Errorf("memory: build unlocked ABox index: %w", err)
 	}
@@ -369,7 +372,7 @@ func compileKeylessShardSnapshot(
 // single Mangle fixed-point pass over an immutable CompiledShardSnapshot + capacity-isolated request overlay.
 type SinglePassEvalOutput struct {
 	EvalRes          *KeylessEvalResult
-	Verdict          core.AdjudicationVerdict
+	Verdict          protocol.AdjudicationVerdict
 	FinalStep        *reasoning.DerivationStep
 	DerivationDigest string
 	MatchedProhib    string
@@ -440,7 +443,7 @@ func EvaluateCompiledSnapshotSinglePass(
 		copy(t0Facts, baseT0)
 
 		baseE0 := snap.FactEntriesByTier[0]
-		t0Entries := make([]core.ABoxEntry, len(baseE0), len(baseE0)+len(normExtra))
+		t0Entries := make([]abox.ABoxEntry, len(baseE0), len(baseE0)+len(normExtra))
 		copy(t0Entries, baseE0)
 
 		pf := make([]reasoning.PreparsedFact, len(snap.PreparsedFacts), len(snap.PreparsedFacts)+len(normExtra))
@@ -468,7 +471,7 @@ func EvaluateCompiledSnapshotSinglePass(
 		evalPreparsed = pf
 
 		var err error
-		aboxIdx, err = core.OverlayTierABoxIndex(snap.BaseABoxIndex, 0, t0Entries)
+		aboxIdx, err = abox.OverlayTierABoxIndex(snap.BaseABoxIndex, 0, t0Entries)
 		if err != nil {
 			return nil, fmt.Errorf("memory: build overlay ABox index: %w", err)
 		}
@@ -575,7 +578,7 @@ func EvaluateCompiledSnapshotSinglePass(
 	if polDenied {
 		return &SinglePassEvalOutput{
 			EvalRes:          evalRes,
-			Verdict:          core.VerdictDenied,
+			Verdict:          protocol.VerdictDenied,
 			FinalStep:        nil,
 			DerivationDigest: zero64,
 		}, nil
@@ -589,7 +592,7 @@ func EvaluateCompiledSnapshotSinglePass(
 			}
 			return &SinglePassEvalOutput{
 				EvalRes:          evalRes,
-				Verdict:          core.VerdictDenied,
+				Verdict:          protocol.VerdictDenied,
 				FinalStep:        pStep,
 				DerivationDigest: pDig,
 				MatchedProhib:    pg,
@@ -600,7 +603,7 @@ func EvaluateCompiledSnapshotSinglePass(
 	if queryStep != nil {
 		return &SinglePassEvalOutput{
 			EvalRes:          evalRes,
-			Verdict:          core.VerdictProven,
+			Verdict:          protocol.VerdictProven,
 			FinalStep:        queryStep,
 			DerivationDigest: queryDigest,
 		}, nil
@@ -608,7 +611,7 @@ func EvaluateCompiledSnapshotSinglePass(
 
 	return &SinglePassEvalOutput{
 		EvalRes:          evalRes,
-		Verdict:          core.VerdictUnprovable,
+		Verdict:          protocol.VerdictUnprovable,
 		FinalStep:        nil,
 		DerivationDigest: zero64,
 	}, nil

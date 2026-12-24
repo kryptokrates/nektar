@@ -13,10 +13,12 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func computeAdjudicationOutputDigest(
-	verdict core.AdjudicationVerdict,
+	verdict protocol.AdjudicationVerdict,
 	queryAtom, derivDigest string,
 	compiled *render.CompiledOutput,
 ) string {
@@ -36,9 +38,9 @@ func computeAdjudicationOutputDigest(
 func (s *Service) appendAdjudicationTransition(
 	ctx context.Context,
 	shard string,
-	tr core.AdjudicationTransition,
+	tr protocol.AdjudicationTransition,
 	issuerPubHex string,
-) (core.AdjudicationTransition, error) {
+) (protocol.AdjudicationTransition, error) {
 	unlock := s.lockShard(shard)
 	defer unlock()
 
@@ -46,7 +48,7 @@ func (s *Service) appendAdjudicationTransition(
 	defer s.issuerLogMu.Unlock()
 	s.ensureIssuerHeadLoadedLocked()
 
-	var finalized core.AdjudicationTransition
+	var finalized protocol.AdjudicationTransition
 	var pendingHead IssuerTransparencyHead
 	_, err := s.db.AppendAdjudicationTransitionWithKV(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
 		cand := tr
@@ -61,7 +63,7 @@ func (s *Service) appendAdjudicationTransition(
 			return store.AdjudicationTransitionRow{}, tErr
 		}
 		pendingHead = nh
-		fin, fErr := core.FinalizeAdjudicationTransition(cand, issuerPubHex, func(digest32 []byte) ([]byte, error) {
+		fin, fErr := protocol.FinalizeAdjudicationTransition(cand, issuerPubHex, func(digest32 []byte) ([]byte, error) {
 			return s.port.SignDigest(ctx, digest32)
 		})
 		if fErr != nil {
@@ -86,7 +88,7 @@ func (s *Service) appendAdjudicationTransition(
 		return kvIssuerTransparencyHead, string(raw)
 	})
 	if err != nil {
-		return core.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
+		return protocol.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
 	}
 	s.issuerHead = pendingHead
 	s.adjChainMu.Lock()
@@ -101,7 +103,7 @@ func (s *Service) appendAdjudicationTransition(
 
 type adjReceiptSpec struct {
 	queryAtom     string
-	verdict       core.AdjudicationVerdict
+	verdict       protocol.AdjudicationVerdict
 	step          *reasoning.DerivationStep
 	redactDeriv   bool
 	rulesRoot     string
@@ -114,16 +116,16 @@ type adjReceiptSpec struct {
 // PaidMeterAuditRecord is the privacy-preserving hash-only metering record written by Providers
 // under Zero-Retention Paid Mode (ZERO plaintext QueryAtom or QueryFacts persisted in Provider SQLite).
 type PaidMeterAuditRecord struct {
-	Shard            string                   `json:"shard"`
-	TransitionID     string                   `json:"transitionId"`
-	Verdict          core.AdjudicationVerdict `json:"verdict"`
-	QueryAtomSHA256  string                   `json:"queryAtomSha256"`
-	QueryFactsSHA256 string                   `json:"queryFactsSha256,omitempty"`
-	ABoxRoot         string                   `json:"aboxRoot"`
-	RulesRoot        string                   `json:"rulesRoot"`
-	PaidTxID         string                   `json:"paidTxid,omitempty"`
-	PaidSats         uint64                   `json:"paidSats,omitempty"`
-	TimestampMS      int64                    `json:"timestampMs"`
+	Shard            string                       `json:"shard"`
+	TransitionID     string                       `json:"transitionId"`
+	Verdict          protocol.AdjudicationVerdict `json:"verdict"`
+	QueryAtomSHA256  string                       `json:"queryAtomSha256"`
+	QueryFactsSHA256 string                       `json:"queryFactsSha256,omitempty"`
+	ABoxRoot         string                       `json:"aboxRoot"`
+	RulesRoot        string                       `json:"rulesRoot"`
+	PaidTxID         string                       `json:"paidTxid,omitempty"`
+	PaidSats         uint64                       `json:"paidSats,omitempty"`
+	TimestampMS      int64                        `json:"timestampMs"`
 }
 
 const (
@@ -131,7 +133,7 @@ const (
 	maxPaidMeterRecords = 2048
 )
 
-func (s *Service) recordPaidMeterAudit(shard, normQuery string, queryFacts []string, tr core.AdjudicationTransition, paidTxID string, paidSats uint64) {
+func (s *Service) recordPaidMeterAudit(shard, normQuery string, queryFacts []string, tr protocol.AdjudicationTransition, paidTxID string, paidSats uint64) {
 	if s == nil || s.db == nil {
 		return
 	}
@@ -212,7 +214,7 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 		}
 	}
 	checkRes := "verified"
-	if spec.verdict == core.VerdictUnprovable {
+	if spec.verdict == protocol.VerdictUnprovable {
 		checkRes = "unverifiable"
 	}
 	rcpt := reasoning.Receipt{
@@ -229,11 +231,11 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 		TruthNote:          reasoning.TruthNote,
 	}
 	if s.port != nil {
-		if n := core.NormalizeNetwork(s.port.Network()); n == "main" || n == "testnet" {
+		if n := protocol.NormalizeNetwork(s.port.Network()); n == "main" || n == "testnet" {
 			rcpt.Network = n
 		}
 	}
-	if spec.verdict == core.VerdictProven || (spec.verdict == core.VerdictDenied && spec.step != nil) {
+	if spec.verdict == protocol.VerdictProven || (spec.verdict == protocol.VerdictDenied && spec.step != nil) {
 		rcpt.GroundingTier = "formal"
 	}
 	if spec.zeroRetention {

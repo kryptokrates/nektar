@@ -15,9 +15,10 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/policy"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func cmdModerate(args []string) error {
@@ -89,7 +90,7 @@ func cmdModerateBlockOrTombstone(tombstone bool, args []string) error {
 		})
 		targetURL := strings.TrimRight(strings.TrimSpace(*hubAdminURL), "/") + "/admin/tombstone"
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if core.IsLoopbackEndpointURL(*hubAdminURL) {
+		if sysutil.IsLoopbackEndpointURL(*hubAdminURL) {
 			req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(payload))
 			if rErr == nil {
 				req.Header.Set("Content-Type", "application/json")
@@ -113,7 +114,7 @@ func cmdModerateBlockOrTombstone(tombstone bool, args []string) error {
 				return fmt.Errorf("live nektar daemon (pid %d at %s) holds instance.lock; stop it first or pass a loopback --hub-admin-url", info.PID, info.URL)
 			}
 			if port, pErr := chain.Open(ctx, chain.Config{Network: effNet, DataDir: effDir}); pErr == nil {
-				hc := core.SafeHTTPClientForNetwork(port.Network(), 8*time.Second)
+				hc := sysutil.SafeHTTPClientForNetwork(port.Network(), 8*time.Second)
 				if resp, _, dErr := discovery.FetchWithBRC104And105Detailed(
 					ctx,
 					port,

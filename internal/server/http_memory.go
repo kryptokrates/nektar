@@ -27,6 +27,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
@@ -211,7 +213,7 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 	if (ver == nil || !ver.OK) &&
 		strings.HasPrefix(tok, "nektarr1.") &&
 		strings.TrimSpace(r.Header.Get(headerNoCompanionForward)) != "1" &&
-		(isAuthed || core.IsStrictDirectLoopback(r)) {
+		(isAuthed || sysutil.IsStrictDirectLoopback(r)) {
 		if compVer := a.tryVerifyCompanionReceipt(r.Context(), tok); compVer != nil && compVer.OK {
 			ver = compVer
 		}
@@ -503,9 +505,9 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	var env struct {
 		Bundle            *judge.AuditBundle `json:"bundle"`
-		OfflineStructural *bool               `json:"offlineStructural"`
-		AllowUnanchored   *bool               `json:"allowUnanchored"`
-		ZipBase64         string              `json:"zipBase64"`
+		OfflineStructural *bool              `json:"offlineStructural"`
+		AllowUnanchored   *bool              `json:"allowUnanchored"`
+		ZipBase64         string             `json:"zipBase64"`
 	}
 	var bundle judge.AuditBundle
 	var reqOffline, reqAllowUnanchored bool

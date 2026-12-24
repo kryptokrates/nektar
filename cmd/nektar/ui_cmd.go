@@ -14,10 +14,11 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-frontend/localapp"
 	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/glasswall"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
@@ -43,11 +44,24 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		LoadDiscipline:     loadLocalAppDiscipline,
 		IsOffline:          func() bool { return isOfflineMode(resolvedDir) },
 		GlassWall: &localapp.GlassWallHost{
-			Status:         func(sp string) ([]map[string]any, any, bool, error) { u, t := hostGWEndpoint(); return cli.HostGlassWallStatus(u, t, sp) },
-			SetMode:        func(a, sp, m string) (string, error) { u, t := hostGWEndpoint(); return cli.HostGlassWallAction(u, t, map[string]any{"action": "mode", "agent": a, "space": sp, "mode": m}) },
-			SetLearn:       func(a string, en bool) (string, error) { u, t := hostGWEndpoint(); return cli.HostGlassWallAction(u, t, map[string]any{"action": "learn", "agent": a, "enabled": en}) },
+			Status: func(sp string) ([]map[string]any, any, bool, error) {
+				u, t := hostGWEndpoint()
+				return cli.HostGlassWallStatus(u, t, sp)
+			},
+			SetMode: func(a, sp, m string) (string, error) {
+				u, t := hostGWEndpoint()
+				return cli.HostGlassWallAction(u, t, map[string]any{"action": "mode", "agent": a, "space": sp, "mode": m})
+			},
+			SetLearn: func(a string, en bool) (string, error) {
+				u, t := hostGWEndpoint()
+				return cli.HostGlassWallAction(u, t, map[string]any{"action": "learn", "agent": a, "enabled": en})
+			},
 			NormalizeAgent: glasswall.NormalizeAgentID,
-			ApplySuggested: func(a, sp string, px []string) error { u, t := hostGWEndpoint(); _, e := cli.HostGlassWallAction(u, t, map[string]any{"action": "suggest_apply", "agent": a, "space": sp, "appliedPrefixes": px}); return e },
+			ApplySuggested: func(a, sp string, px []string) error {
+				u, t := hostGWEndpoint()
+				_, e := cli.HostGlassWallAction(u, t, map[string]any{"action": "suggest_apply", "agent": a, "space": sp, "appliedPrefixes": px})
+				return e
+			},
 		},
 		SetMode: func(_ context.Context, mode localapp.RuleMode, arg string) (string, error) {
 			return applyLocalRuleMode(resolvedDir, mode, arg)
@@ -58,7 +72,7 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 }
 
 func resolveLocalAppEndpoints(dataDir, effNet string) localapp.Endpoints {
-	jURL, jTok := core.DefaultDaemonURLForNetwork(effNet), ""
+	jURL, jTok := protocol.DefaultDaemonURLForNetwork(effNet), ""
 	if info, ok := detectDaemon(dataDir, effNet); ok && info != nil {
 		jURL, jTok = info.URL, resolveLiveOperatorToken(info)
 	}

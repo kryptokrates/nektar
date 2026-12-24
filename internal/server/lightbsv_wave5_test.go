@@ -7,9 +7,9 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestWave5MetricsAuth(t *testing.T) {

@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"codeberg.org/TauCeti/mangle-go/ast"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // DenialSource tags which enforcement layer produced a DENIED verdict so callers and auditors
@@ -24,7 +24,7 @@ const (
 )
 
 func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFacts []string) string {
-	if f.verdict != core.VerdictUnprovable {
+	if f.verdict != protocol.VerdictUnprovable {
 		return ""
 	}
 	if f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {

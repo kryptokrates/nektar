@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/hub"
 	"io"
 	"log"
 	"net/http"
@@ -12,21 +13,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const communityPoolRevocationShard = "community-md-pool"
 
 // RecordOracleFraudProof verifies fp offline, trips the local circuit breaker, bans the slashed wallet
 // in the Community Pool Rules, and best-effort broadcasts fp to hubURL so all other buyers are protected.
-func (s *Service) RecordOracleFraudProof(ctx context.Context, fp core.OracleFraudProof, hubURL string) (core.OracleFraudProof, error) {
+func (s *Service) RecordOracleFraudProof(ctx context.Context, fp protocol.OracleFraudProof, hubURL string) (protocol.OracleFraudProof, error) {
 	if s == nil || s.offers == nil {
-		return core.OracleFraudProof{}, fmt.Errorf("memory: offers store unavailable")
+		return protocol.OracleFraudProof{}, fmt.Errorf("memory: offers store unavailable")
 	}
 	verified, err := s.offers.RecordAndVerifyFraudProof(fp)
 	if err != nil {
-		return core.OracleFraudProof{}, err
+		return protocol.OracleFraudProof{}, err
 	}
 	// Also assert Public-zone wallet revocation in community-md-pool so a slashed oracle cannot promote pool notes.
 	if _, aErr := s.AssertFact(ctx, AssertFactInput{
@@ -43,7 +43,7 @@ func (s *Service) RecordOracleFraudProof(ctx context.Context, fp core.OracleFrau
 }
 
 // ListOracleFraudProofs returns verified OracleFraudProofs stored on this node.
-func (s *Service) ListOracleFraudProofs(providerPubHex string) []core.OracleFraudProof {
+func (s *Service) ListOracleFraudProofs(providerPubHex string) []protocol.OracleFraudProof {
 	if s == nil || s.offers == nil {
 		return nil
 	}
@@ -54,7 +54,7 @@ func (s *Service) maybeReportOfferRootViolation(
 	ctx context.Context,
 	offer *hub.RulebookServiceOffer,
 	hubURL string,
-	tr *core.AdjudicationTransition,
+	tr *protocol.AdjudicationTransition,
 ) {
 	if s == nil || offer == nil || tr == nil || strings.TrimSpace(tr.SignatureHex) == "" {
 		return
@@ -63,8 +63,8 @@ func (s *Service) maybeReportOfferRootViolation(
 	if err != nil {
 		return
 	}
-	if _, rErr := s.RecordOracleFraudProof(ctx, core.OracleFraudProof{
-		Kind:           core.FraudKindOfferRootViolation,
+	if _, rErr := s.RecordOracleFraudProof(ctx, protocol.OracleFraudProof{
+		Kind:           protocol.FraudKindOfferRootViolation,
 		ProviderPubHex: offer.ProviderPubHex,
 		OfferID:        offer.ID,
 		OfferRawJSON:   rawOffer,
@@ -74,7 +74,7 @@ func (s *Service) maybeReportOfferRootViolation(
 	}
 }
 
-func (s *Service) bestEffortBroadcastFraudProof(ctx context.Context, baseHubURL string, fp core.OracleFraudProof) {
+func (s *Service) bestEffortBroadcastFraudProof(ctx context.Context, baseHubURL string, fp protocol.OracleFraudProof) {
 	raw, err := json.Marshal(fp)
 	if err != nil {
 		return
@@ -114,7 +114,7 @@ func (s *Service) syncHubFraudProofsForProvider(ctx context.Context, hubURL, pro
 		return
 	}
 	var body struct {
-		FraudProofs []core.OracleFraudProof `json:"fraudProofs"`
+		FraudProofs []protocol.OracleFraudProof `json:"fraudProofs"`
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&body) != nil {
 		return

@@ -13,12 +13,14 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *testing.T) {
@@ -33,7 +35,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 		Network:           "memory",
 		DataDir:           hubDir,
 		SharedMemoryChain: sharedChain,
-		SpendGuard:        core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
+		SpendGuard:        spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
 	})
 	if err != nil {
 		t.Fatalf("open hub port: %v", err)
@@ -118,7 +120,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 		Space:        space,
 		SessionID:    "sess-zero-sat",
 		Client:       "dock:claude",
-		EventKind:    core.TraceEventPostTool,
+		EventKind:    protocol.TraceEventPostTool,
 		ToolName:     "Edit",
 		InputBytes:   []byte("edit main.go"),
 		OutputBytes:  []byte("+const DefaultPort = 18420"),

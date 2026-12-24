@@ -12,11 +12,11 @@ import (
 	"testing"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestHandoffKeyRevokeCascadesAndRotatesEpoch(t *testing.T) {
@@ -82,7 +82,7 @@ func TestHandoffKeyRevokeCascadesAndRotatesEpoch(t *testing.T) {
 		QueryAtom: `can_read_handoff("frag-1")`,
 		KeyRing:   krRevoked,
 	})
-	if err != nil || preRes.Verdict != core.VerdictProven {
+	if err != nil || preRes.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected PROVEN before revocation, got res=%+v err=%v", preRes, err)
 	}
 
@@ -143,7 +143,7 @@ func TestHandoffKeyRevokeCascadesAndRotatesEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate with Epoch-1 KeyRing: %v", err)
 	}
-	if postRes.Verdict != core.VerdictUnprovable {
+	if postRes.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("expected UNPROVABLE for Epoch-2 fact evaluated with Epoch-1-bounded KeyRing, got %s", postRes.Verdict)
 	}
 }

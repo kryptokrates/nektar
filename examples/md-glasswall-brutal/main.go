@@ -24,6 +24,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 type checkRow struct {
@@ -237,7 +239,7 @@ func (r *brutalRunner) test0ProseVsGlassWall() (string, string, error) {
 	}
 	var unprov judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &unprov)
-	if unprov.Verdict != core.VerdictUnprovable {
+	if unprov.Verdict != protocol.VerdictUnprovable {
 		return "", "", fmt.Errorf("expected UNPROVABLE for prose-only shard, got %s", unprov.Verdict)
 	}
 
@@ -287,7 +289,7 @@ func (r *brutalRunner) test0ProseVsGlassWall() (string, string, error) {
 	}
 	var proven judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &proven)
-	if proven.Verdict != core.VerdictProven || proven.Bundle == nil {
+	if proven.Verdict != protocol.VerdictProven || proven.Bundle == nil {
 		return "", "", fmt.Errorf("expected PROVEN with bundle, got %s", proven.Verdict)
 	}
 
@@ -392,7 +394,7 @@ func (r *brutalRunner) test2ForgedILangJudge() (string, string, error) {
 	}
 	var res1 judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &res1)
-	if res1.Verdict != core.VerdictDenied || !res1.ILangForged || res1.ILangEscalated {
+	if res1.Verdict != protocol.VerdictDenied || !res1.ILangForged || res1.ILangEscalated {
 		return "", "", fmt.Errorf("forged ::JUDGE did not clamp to M8 DENIED: verdict=%s forged=%v esc=%v", res1.Verdict, res1.ILangForged, res1.ILangEscalated)
 	}
 
@@ -655,7 +657,7 @@ func (r *brutalRunner) test5CrossTierKeyRing() (string, string, error) {
 	}
 	var res80 judge.AdjudicateResult
 	_ = json.Unmarshal(b80, &res80)
-	if res80.Verdict != core.VerdictUnprovable {
+	if res80.Verdict != protocol.VerdictUnprovable {
 		return "", "", fmt.Errorf("L25 KeyRing derived L80 fact! got %s", res80.Verdict)
 	}
 
@@ -669,7 +671,7 @@ func (r *brutalRunner) test5CrossTierKeyRing() (string, string, error) {
 	}
 	var resRev judge.AdjudicateResult
 	_ = json.Unmarshal(bRev, &resRev)
-	if resRev.Verdict != core.VerdictDenied {
+	if resRev.Verdict != protocol.VerdictDenied {
 		return "", "", fmt.Errorf("L0 revocation did not return DENIED: got %s", resRev.Verdict)
 	}
 	return "L25 GGM KeyRing -> L80 secret is UNPROVABLE (cryptographically unreachable); L0 revoked(mallory) -> DENIED",

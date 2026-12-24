@@ -13,6 +13,9 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 type companionDaemonStatus struct {
@@ -24,7 +27,7 @@ type companionDaemonStatus struct {
 }
 
 func companionAddrForNetwork(netName string) string {
-	if core.NormalizeNetwork(netName) == "testnet" {
+	if protocol.NormalizeNetwork(netName) == "testnet" {
 		return "127.0.0.1:18432"
 	}
 	return "127.0.0.1:18422"
@@ -38,7 +41,7 @@ func shouldManageCompanion(opts backgroundDaemonOpts, noMemory bool) bool {
 	if noMemory || os.Getenv("NEKTAR_NO_COMPANION") == "1" || os.Getenv("NEKTAR_NO_MEMORY") == "1" {
 		return false
 	}
-	if core.NormalizeNetwork(opts.Network) == "memory" {
+	if protocol.NormalizeNetwork(opts.Network) == "memory" {
 		return false
 	}
 	// Do not hijack global :18422/:18432 ports when isolated tests specify a custom --data-dir.
@@ -94,7 +97,7 @@ func findLocalMemoryCompanionBinary(selfExe string) string {
 }
 
 func probeCompanionHealth(ctx context.Context, baseURL string) bool {
-	if !core.IsLoopbackEndpointURL(baseURL) {
+	if !sysutil.IsLoopbackEndpointURL(baseURL) {
 		return false
 	}
 	cli := &http.Client{Timeout: 600 * time.Millisecond}
@@ -134,13 +137,13 @@ func ensureMemoryCompanionDaemon(ctx context.Context, selfExe string, info *serv
 	if err != nil {
 		return &companionDaemonStatus{Running: false, URL: compURL, Binary: binPath}
 	}
-	_ = core.HardenSecretFileACL(logPath)
+	_ = sysutil.HardenSecretFileACL(logPath)
 
 	args := []string{"serve", "-addr", addr, "-judge-url", strings.TrimRight(info.URL, "/")}
 	if strings.TrimSpace(os.Getenv("NEKTAR_NO_JUDGE_GATE")) != "1" {
 		args = append(args, "-require-judge-gate")
 	}
-	if core.NormalizeNetwork(info.Network) == "testnet" {
+	if protocol.NormalizeNetwork(info.Network) == "testnet" {
 		args = append(args, "-testnet")
 	}
 

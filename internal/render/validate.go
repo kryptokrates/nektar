@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const (
@@ -19,30 +19,30 @@ const (
 // clause outside this grammar (even if digit-free, e.g. "Alice transferred ownership to Bob")
 // is deterministically rejected so zero unverified factual claims can ever enter slot_compiled output.
 var allowedDiscourseConnectors = map[string]bool{
-	"based on the verified record":      true,
-	"from the committed law book":       true,
-	"according to the verified record":  true,
-	"verified premises":                 true,
-	"verified facts":                    true,
-	"verified record":                   true,
-	"applicable facts":                  true,
-	"applicable rules":                  true,
-	"derived conclusion":                true,
-	"formal verdict":                    true,
-	"in addition":                       true,
-	"furthermore":                       true,
-	"moreover":                          true,
-	"specifically":                      true,
-	"therefore":                         true,
-	"consequently":                      true,
-	"accordingly":                       true,
-	"summary":                           true,
-	"conclusion":                        true,
-	"details":                           true,
-	"evidence":                          true,
-	"findings":                          true,
-	"finding":                           true,
-	"section":                           true,
+	"based on the verified record":     true,
+	"from the committed law book":      true,
+	"according to the verified record": true,
+	"verified premises":                true,
+	"verified facts":                   true,
+	"verified record":                  true,
+	"applicable facts":                 true,
+	"applicable rules":                 true,
+	"derived conclusion":               true,
+	"formal verdict":                   true,
+	"in addition":                      true,
+	"furthermore":                      true,
+	"moreover":                         true,
+	"specifically":                     true,
+	"therefore":                        true,
+	"consequently":                     true,
+	"accordingly":                      true,
+	"summary":                          true,
+	"conclusion":                       true,
+	"details":                          true,
+	"evidence":                         true,
+	"findings":                         true,
+	"finding":                          true,
+	"section":                          true,
 }
 
 // allowedStructuralHeadingWords is the finite vocabulary of neutral structural nouns/adjectives
@@ -119,7 +119,7 @@ func splitWordsLower(s string) []string {
 
 // ValidateAssertionTemporalWindow verifies that assertion `a` is active at `consensusTimeMS`
 // whenever ValidFromMS or ValidToMS are committed and consensusTimeMS > 0.
-func ValidateAssertionTemporalWindow(a core.CanonicalAssertion, consensusTimeMS int64) error {
+func ValidateAssertionTemporalWindow(a protocol.CanonicalAssertion, consensusTimeMS int64) error {
 	if consensusTimeMS <= 0 {
 		return nil
 	}

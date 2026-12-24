@@ -12,10 +12,11 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestJudgeEventsSSEAuthAndNoSecretLeak(t *testing.T) {
@@ -88,7 +89,7 @@ func TestJudgeEventsSSEAuthAndNoSecretLeak(t *testing.T) {
 		},
 		&judge.AdjudicateResult{
 			Shard:       "safety",
-			Verdict:     core.VerdictDenied,
+			Verdict:     protocol.VerdictDenied,
 			DerivedTier: 0,
 		},
 	)

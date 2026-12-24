@@ -9,7 +9,6 @@ import (
 	"fmt"
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/memengine"
 	"io"
@@ -17,6 +16,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func resetDebounceTimer(timer **time.Timer, timerC *<-chan time.Time) {
@@ -648,7 +649,7 @@ func (w *SyncWorker) requestHubTransferTicket(
 				PowChallenge string `json:"powChallenge"`
 			}
 			if json.Unmarshal(raw, &powResp) == nil && powResp.PowChallenge != "" {
-				if sol, sErr := core.SolvePoW(powResp.PowChallenge); sErr == nil && sol != "" {
+				if sol, sErr := protocol.SolvePoW(powResp.PowChallenge); sErr == nil && sol != "" {
 					reqObj.PoW = sol
 					continue
 				}
@@ -689,7 +690,7 @@ func (w *SyncWorker) postSyncPush(ctx context.Context, af *authhttp.AuthFetch, h
 				PowChallenge string `json:"powChallenge"`
 			}
 			if json.Unmarshal(raw, &powResp) == nil && powResp.PowChallenge != "" {
-				if sol, sErr := core.SolvePoW(powResp.PowChallenge); sErr == nil && sol != "" {
+				if sol, sErr := protocol.SolvePoW(powResp.PowChallenge); sErr == nil && sol != "" {
 					reqBody.PoW = sol
 					continue
 				}

@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 var tagInstanceDAGSigV1 = []byte("nektar:instancedag-sig:v1")
@@ -14,19 +17,19 @@ var tagInstanceDAGSigV1 = []byte("nektar:instancedag-sig:v1")
 // InstanceDAGVertex is one predicate-selected vertex in an anchored InstanceDAG (§17)
 // together with its Merkle batch inclusion proof and MMR batch-accumulator inclusion proof.
 type InstanceDAGVertex struct {
-	Shard         string                  `json:"shard"`
-	Seq           int64                   `json:"seq"`
-	AORGKind      core.AORGKind           `json:"aorgKind,omitempty"`
-	HDP           string                  `json:"hdp"`
-	Leaf          string                  `json:"leaf"`
-	BatchN        int64                   `json:"batchN"`
-	BatchSize     int                     `json:"batchSize"`
-	BatchRoot     string                  `json:"batchRoot"`
-	AnchorTxID    string                  `json:"anchorTxid"`
-	MatchedAtoms  []string                `json:"matchedAtoms,omitempty"`
-	Refines       []core.RefinementEdge   `json:"refines,omitempty"`
-	BatchProof    *core.MerkleProof       `json:"batchProof"`
-	BatchMMRProof *core.MMRInclusionProof `json:"batchMmrProof,omitempty"`
+	Shard         string                    `json:"shard"`
+	Seq           int64                     `json:"seq"`
+	AORGKind      protocol.AORGKind         `json:"aorgKind,omitempty"`
+	HDP           string                    `json:"hdp"`
+	Leaf          string                    `json:"leaf"`
+	BatchN        int64                     `json:"batchN"`
+	BatchSize     int                       `json:"batchSize"`
+	BatchRoot     string                    `json:"batchRoot"`
+	AnchorTxID    string                    `json:"anchorTxid"`
+	MatchedAtoms  []string                  `json:"matchedAtoms,omitempty"`
+	Refines       []core.RefinementEdge     `json:"refines,omitempty"`
+	BatchProof    *merkle.MerkleProof       `json:"batchProof"`
+	BatchMMRProof *merkle.MMRInclusionProof `json:"batchMmrProof,omitempty"`
 }
 
 // InstanceDAGBundle is a self-contained, predicate-filtered, cryptographically signed AORG subgraph G(I, Psi) (§17)
@@ -86,16 +89,16 @@ func VerifyInstanceDAG(bundle *InstanceDAGBundle) error {
 			if v.BatchProof == nil || v.BatchSize <= 0 || v.BatchProof.Index < 0 || v.BatchProof.Index >= v.BatchSize {
 				return fmt.Errorf("verifycore: vertex %d invalid batchProof/batchSize", i)
 			}
-			if len(v.BatchProof.Siblings) != core.HeightForLeafCount(v.BatchSize) {
-				return fmt.Errorf("verifycore: vertex %d sibling depth %d != expected height %d", i, len(v.BatchProof.Siblings), core.HeightForLeafCount(v.BatchSize))
+			if len(v.BatchProof.Siblings) != merkle.HeightForLeafCount(v.BatchSize) {
+				return fmt.Errorf("verifycore: vertex %d sibling depth %d != expected height %d", i, len(v.BatchProof.Siblings), merkle.HeightForLeafCount(v.BatchSize))
 			}
-			if !core.VerifyProof(leafBytes, v.BatchProof, rootBytes) {
+			if !merkle.VerifyProof(leafBytes, v.BatchProof, rootBytes) {
 				return fmt.Errorf("verifycore: vertex %d (%s#%d) Merkle inclusion proof failed", i, v.Shard, v.Seq)
 			}
 			if v.BatchMMRProof == nil {
 				return fmt.Errorf("verifycore: vertex %d missing batchMmrProof", i)
 			}
-			if err := core.VerifyMMRInclusion(rootBytes, v.BatchMMRProof, headMMRBytes); err != nil {
+			if err := merkle.VerifyMMRInclusion(rootBytes, v.BatchMMRProof, headMMRBytes); err != nil {
 				return fmt.Errorf("verifycore: vertex %d (%s#%d) MMR inclusion proof failed: %w", i, v.Shard, v.Seq, err)
 			}
 			leafBySeq[v.Seq] = strings.ToLower(v.Leaf)

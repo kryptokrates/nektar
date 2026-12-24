@@ -12,6 +12,9 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // LawBookRulesShardPrefix isolates per-shard encrypted Horn-clause rule records when stored in SQLite/memrepo.
@@ -63,7 +66,7 @@ type KeylessEvalResult struct {
 	UnlockedFactCount    int                       `json:"unlockedFactCount"`
 	UnlockedRuleCount    int                       `json:"unlockedRuleCount"`
 	RulesDAG             *reasoning.TieredRulesDAG `json:"-"`
-	ABoxIndex            *core.ShardABoxIndex      `json:"-"`
+	ABoxIndex            *abox.ShardABoxIndex      `json:"-"`
 	DecryptedFactsByTier map[int][]string          `json:"-"`
 	DecryptedRulesByTier map[int][]string          `json:"-"`
 	MatchedFactSeqs      []int64                   `json:"matchedFactSeqs,omitempty"`
@@ -205,9 +208,9 @@ func openSealedLawBookRecordWithSession(
 type unlockedLawBookFacts struct {
 	byTier          map[int][]string
 	committed       []reasoning.CommittedFact
-	entriesByTier   map[int][]core.ABoxEntry
+	entriesByTier   map[int][]abox.ABoxEntry
 	seqs            []int64
-	assertionsBySeq map[int64][]core.CanonicalAssertion
+	assertionsBySeq map[int64][]protocol.CanonicalAssertion
 	plainBySeq      map[int64][]byte
 	tierBySeq       map[int64]int
 	refinesBySeq    map[int64][]core.RefinementEdge
@@ -221,8 +224,8 @@ func unlockLawBookFactsWithSignerGate(
 ) (*unlockedLawBookFacts, error) {
 	out := &unlockedLawBookFacts{
 		byTier:          make(map[int][]string),
-		entriesByTier:   make(map[int][]core.ABoxEntry),
-		assertionsBySeq: make(map[int64][]core.CanonicalAssertion),
+		entriesByTier:   make(map[int][]abox.ABoxEntry),
+		assertionsBySeq: make(map[int64][]protocol.CanonicalAssertion),
 		plainBySeq:      make(map[int64][]byte, len(records)),
 		tierBySeq:       make(map[int64]int, len(records)),
 		refinesBySeq:    make(map[int64][]core.RefinementEdge),
@@ -320,24 +323,24 @@ func unlockLawBookRulesWithSignerGate(
 	return rulesByTier, committed, seqs, nil
 }
 
-func extractJSONGroundAtomsAndAssertions(plain []byte) ([]string, []core.CanonicalAssertion) {
+func extractJSONGroundAtomsAndAssertions(plain []byte) ([]string, []protocol.CanonicalAssertion) {
 	var env struct {
-		Atoms      []string                  `json:"atoms"`
-		Assertion  *core.CanonicalAssertion  `json:"assertion"`
-		Assertions []core.CanonicalAssertion `json:"assertions"`
+		Atoms      []string                      `json:"atoms"`
+		Assertion  *protocol.CanonicalAssertion  `json:"assertion"`
+		Assertions []protocol.CanonicalAssertion `json:"assertions"`
 	}
 	if err := json.Unmarshal(plain, &env); err != nil {
 		return nil, nil
 	}
 	var out []string
-	var normAss []core.CanonicalAssertion
+	var normAss []protocol.CanonicalAssertion
 	for _, a := range env.Atoms {
 		if parsed, ok := reasoning.ParseGroundFact(a); ok {
 			out = append(out, parsed.String())
 		}
 	}
 	if env.Assertion != nil {
-		na := core.NormalizeAssertion(*env.Assertion)
+		na := protocol.NormalizeAssertion(*env.Assertion)
 		normAss = append(normAss, na)
 		for _, a := range assertionToMangleFacts(*env.Assertion) {
 			if parsed, ok := reasoning.ParseGroundFact(a); ok {
@@ -346,7 +349,7 @@ func extractJSONGroundAtomsAndAssertions(plain []byte) ([]string, []core.Canonic
 		}
 	}
 	for _, ass := range env.Assertions {
-		na := core.NormalizeAssertion(ass)
+		na := protocol.NormalizeAssertion(ass)
 		normAss = append(normAss, na)
 		for _, a := range assertionToMangleFacts(ass) {
 			if parsed, ok := reasoning.ParseGroundFact(a); ok {
@@ -357,7 +360,7 @@ func extractJSONGroundAtomsAndAssertions(plain []byte) ([]string, []core.Canonic
 	return out, normAss
 }
 
-func extractStrictGroundAtomsAndAssertions(plain []byte) ([]string, []core.CanonicalAssertion) {
+func extractStrictGroundAtomsAndAssertions(plain []byte) ([]string, []protocol.CanonicalAssertion) {
 	trimmed := strings.TrimSpace(string(plain))
 	if trimmed == "" {
 		return nil, nil
@@ -368,7 +371,7 @@ func extractStrictGroundAtomsAndAssertions(plain []byte) ([]string, []core.Canon
 		}
 	}
 	var out []string
-	var allAss []core.CanonicalAssertion
+	var allAss []protocol.CanonicalAssertion
 	for line := range strings.SplitSeq(trimmed, "\n") {
 		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
@@ -425,7 +428,7 @@ func collectUnlockedTiers(factsByTier, rulesByTier map[int][]string) []int {
 }
 
 // buildABoxEntryForAtom delegates to canonical verifycore.BuildABoxEntryFromGroundAtom.
-func buildABoxEntryForAtom(tier int, atomStr, factHDP string) core.ABoxEntry {
+func buildABoxEntryForAtom(tier int, atomStr, factHDP string) abox.ABoxEntry {
 	return verifycore.BuildABoxEntryFromGroundAtom(tier, atomStr, factHDP)
 }
 
@@ -438,6 +441,6 @@ func unquoteMangleStr(s string) string {
 
 // assertionToMangleFacts materializes a core.CanonicalAssertion into strict typed ground Mangle atoms
 // (assertion/9, <predicate>/2, and assertion_qualifier/3).
-func assertionToMangleFacts(a core.CanonicalAssertion) []string {
+func assertionToMangleFacts(a protocol.CanonicalAssertion) []string {
 	return a.ToMangleAtoms()
 }

@@ -14,10 +14,10 @@ import (
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"golang.org/x/sync/semaphore"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // StdioBridgeOptions configures RunStdioBridgeWithOptions.
@@ -149,17 +149,17 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 	var env struct {
 		Params struct {
 			Arguments struct {
-				Action      string            `json:"action"`
-				Ledger      string            `json:"ledger"`
-				Shard       string            `json:"shard"`
-				Space       string            `json:"space"`
-				Memory      string            `json:"memory"`
-				Kind        string            `json:"kind"`
-				OfferID     string            `json:"offerId"`
-				Trigger     bool              `json:"trigger"`
-				Atoms       []json.RawMessage `json:"atoms"`
-				Rules       []json.RawMessage `json:"rules"`
-				Entries     []json.RawMessage `json:"entries"`
+				Action  string            `json:"action"`
+				Ledger  string            `json:"ledger"`
+				Shard   string            `json:"shard"`
+				Space   string            `json:"space"`
+				Memory  string            `json:"memory"`
+				Kind    string            `json:"kind"`
+				OfferID string            `json:"offerId"`
+				Trigger bool              `json:"trigger"`
+				Atoms   []json.RawMessage `json:"atoms"`
+				Rules   []json.RawMessage `json:"rules"`
+				Entries []json.RawMessage `json:"entries"`
 			} `json:"arguments"`
 		} `json:"params"`
 	}
@@ -431,7 +431,7 @@ func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) er
 // Global frames (`initialize`, `tools/list`, notifications, global PolicyDAG) remain global barriers.
 func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in io.Reader, out io.Writer) error {
 	daemonURL, bearerToken, expectedNetwork := opts.DaemonURL, opts.BearerToken, opts.ExpectedNetwork
-	if !core.IsLoopbackEndpointURL(daemonURL) {
+	if !sysutil.IsLoopbackEndpointURL(daemonURL) {
 		if !opts.AllowRemote || opts.BRC104Wallet == nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(daemonURL)), "https://") {
 			return fmt.Errorf("mcp bridge: refusing non-loopback daemon URL %q (remote requires https:// + BRC-104 credential)", daemonURL)
 		}

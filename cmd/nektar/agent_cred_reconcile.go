@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"log"
 	"net/url"
 	"os"
@@ -11,9 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const defaultReconcileEpochHorizon uint64 = 10000
@@ -112,7 +112,7 @@ func sameLoopbackOrigin(a, b string) bool {
 	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
 		return false
 	}
-	if !core.IsLoopbackEndpointURL(a) || !core.IsLoopbackEndpointURL(b) {
+	if !sysutil.IsLoopbackEndpointURL(a) || !sysutil.IsLoopbackEndpointURL(b) {
 		return false
 	}
 	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Port(), ub.Port())
@@ -123,7 +123,7 @@ func reconcileLocalAgentCredentialsInDir(
 	mem *judge.Service,
 	credsDir, listenURL, hermesLedgerHint string,
 ) int {
-	if mem == nil || mem.Chain() == nil || !core.IsLoopbackEndpointURL(listenURL) {
+	if mem == nil || mem.Chain() == nil || !sysutil.IsLoopbackEndpointURL(listenURL) {
 		return 0
 	}
 	signPub, err := mem.Chain().SigningPubKey(ctx)

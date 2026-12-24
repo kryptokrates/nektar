@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // TemplateSpec defines one hash-committed, predicate-bound rendering template inside the trust boundary.
@@ -128,7 +131,7 @@ func validateTemplatePattern(pattern string) error {
 	}
 }
 
-func expandDeterministicPattern(pattern string, a core.CanonicalAssertion) string {
+func expandDeterministicPattern(pattern string, a protocol.CanonicalAssertion) string {
 	// Resolve optional {{if .EvidenceRef}}...{{end}} blocks cleanly.
 	cur := pattern
 	const ifEv = "{{if .EvidenceRef}}"
@@ -209,7 +212,7 @@ func NewRegistry(specs []TemplateSpec) (*Registry, error) {
 	for _, id := range ids {
 		leaves = append(leaves, core.DSHA256(core.Concat(core.TagRenderTemplateV1, core.Field([]byte(r.byID[id].TemplateHash)))))
 	}
-	tree, err := core.BuildTree(leaves)
+	tree, err := merkle.BuildTree(leaves)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +261,7 @@ func (r *Registry) DefaultForPredicate(predicate string) (TemplateSpec, bool) {
 
 // DefaultForAssertion selects the modality-preserving template for `a` (never collapsing negative polarity
 // or deontic prohibitions/obligations/permissions into plain affirmative prose).
-func (r *Registry) DefaultForAssertion(a core.CanonicalAssertion) (TemplateSpec, bool) {
+func (r *Registry) DefaultForAssertion(a protocol.CanonicalAssertion) (TemplateSpec, bool) {
 	if r == nil {
 		return TemplateSpec{}, false
 	}
@@ -286,7 +289,7 @@ func (r *Registry) DefaultForAssertion(a core.CanonicalAssertion) (TemplateSpec,
 
 // Execute renders one verified CanonicalAssertion strictly through templateID, rejecting any template
 // that would invert negative Polarity or strip Deontic modality (§18 semantic fidelity).
-func (r *Registry) Execute(templateID string, a core.CanonicalAssertion) (string, TemplateSpec, error) {
+func (r *Registry) Execute(templateID string, a protocol.CanonicalAssertion) (string, TemplateSpec, error) {
 	spec, ok := r.Lookup(templateID, a.Predicate)
 	if !ok {
 		return "", TemplateSpec{}, fmt.Errorf("render: template %q not permitted for predicate %q", templateID, a.Predicate)

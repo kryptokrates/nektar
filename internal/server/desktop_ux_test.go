@@ -3,13 +3,13 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestDoctorWalletCheck_ClientModeGreenWhenDesktopAvailable(t *testing.T) {
@@ -81,13 +81,13 @@ func TestWriteErr_BRC326DesktopDeclinedAndUncertain(t *testing.T) {
 		t.Fatalf("expected 403 for ErrWalletUserDeclined, got %d", rec.Code)
 	}
 	var body struct {
-		Code    string                   `json:"code"`
-		Failure core.FailurePresentation `json:"failure"`
+		Code    string                       `json:"code"`
+		Failure protocol.FailurePresentation `json:"failure"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal decline response: %v", err)
 	}
-	if body.Failure.Class != core.FailurePermissionDenied || body.Failure.Source != "bsv-desktop" || body.Failure.Retry != core.RetryUnsafe {
+	if body.Failure.Class != protocol.FailurePermissionDenied || body.Failure.Source != "bsv-desktop" || body.Failure.Retry != protocol.RetryUnsafe {
 		t.Fatalf("unexpected decline failure presentation: %+v", body.Failure)
 	}
 
@@ -98,13 +98,13 @@ func TestWriteErr_BRC326DesktopDeclinedAndUncertain(t *testing.T) {
 		t.Fatalf("expected 502 for ErrBroadcastUnknown, got %d", rec2.Code)
 	}
 	var body2 struct {
-		Code    string                   `json:"code"`
-		Failure core.FailurePresentation `json:"failure"`
+		Code    string                       `json:"code"`
+		Failure protocol.FailurePresentation `json:"failure"`
 	}
 	if err := json.Unmarshal(rec2.Body.Bytes(), &body2); err != nil {
 		t.Fatalf("unmarshal uncertain response: %v", err)
 	}
-	if body2.Failure.Class != core.FailureUncertainDelivery || body2.Failure.Retry != core.RetryCheckFirst {
+	if body2.Failure.Class != protocol.FailureUncertainDelivery || body2.Failure.Retry != protocol.RetryCheckFirst {
 		t.Fatalf("unexpected uncertain failure presentation: %+v", body2.Failure)
 	}
 }

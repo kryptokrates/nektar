@@ -20,18 +20,20 @@ import (
 	"github.com/lightwebinc/bcommon/guard"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
-	defaultSponsorHourlyCapSats     uint64 = 5_000
-	defaultSponsorDailyCapSats      uint64 = 50_000
-	defaultMainnetReserveFloorSats  uint64 = 250_000
-	defaultTestnetReserveFloorSats  uint64 = 25_000
-	defaultFaucetDailyCapSats       uint64 = 50_000
-	defaultSponsorPoWBits                  = 20
-	maxTrackedSponsorClaims                = 8192
+	defaultSponsorHourlyCapSats    uint64 = 5_000
+	defaultSponsorDailyCapSats     uint64 = 50_000
+	defaultMainnetReserveFloorSats uint64 = 250_000
+	defaultTestnetReserveFloorSats uint64 = 25_000
+	defaultFaucetDailyCapSats      uint64 = 50_000
+	defaultSponsorPoWBits                 = 20
+	maxTrackedSponsorClaims               = 8192
 )
 
 // SponsorStatus exposes live Sponsor-Treasury & Faucet circuit-breaker metrics for /v1/metrics and /readyz.
@@ -241,8 +243,8 @@ func (a *App) handlePostageSponsor(w http.ResponseWriter, r *http.Request) {
 		if powHeader == "" {
 			powHeader = strings.TrimSpace(in.PoW)
 		}
-		if err := core.VerifyPoWSolution(core.ProcessHMACSalt(), "postage-sponsor", reqBits, powHeader, now); err != nil {
-			chal := core.IssuePoWChallenge(core.ProcessHMACSalt(), "postage-sponsor", reqBits, now)
+		if err := protocol.VerifyPoWSolution(sysutil.ProcessHMACSalt(), "postage-sponsor", reqBits, powHeader, now); err != nil {
+			chal := protocol.IssuePoWChallenge(sysutil.ProcessHMACSalt(), "postage-sponsor", reqBits, now)
 			w.Header().Set("X-Nektar-PoW-Challenge", chal)
 			status := http.StatusPaymentRequired
 			if brc104CallerFrom(r.Context()) != nil {
@@ -315,7 +317,7 @@ func (a *App) handlePostageSponsor(w http.ResponseWriter, r *http.Request) {
 		fundPubHex = hex.EncodeToString(idPub.Compressed())
 	}
 
-	subnetKey := core.ClientSubnetSybilKey(r, core.TrustedProxiesFromEnv(), core.ProcessHMACSalt())
+	subnetKey := sysutil.ClientSubnetSybilKey(r, sysutil.TrustedProxiesFromEnv(), sysutil.ProcessHMACSalt())
 	idKey := "pub:" + strings.ToLower(hex.EncodeToString(idPub.Compressed()))
 	fKey := "fpub:" + strings.ToLower(fundPubHex)
 	nowUnix := now.Unix()
@@ -413,7 +415,7 @@ func (a *App) dripGuardedTestnetFaucet(ctx context.Context, r *http.Request, rec
 	nowUnix := time.Now().UTC().Unix()
 	curDay := nowUnix / 86400
 	addrKey := "faucet:" + strings.ToLower(addr.AddressString)
-	subnetKey := "faucet-sub:" + core.ClientSubnetSybilKey(r, core.TrustedProxiesFromEnv(), core.ProcessHMACSalt())
+	subnetKey := "faucet-sub:" + sysutil.ClientSubnetSybilKey(r, sysutil.TrustedProxiesFromEnv(), sysutil.ProcessHMACSalt())
 
 	a.sponsor.mu.Lock()
 	defer a.sponsor.mu.Unlock()

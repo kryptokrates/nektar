@@ -17,7 +17,7 @@ func detachCmd(cmd *exec.Cmd) {
 	}
 }
 
-func startDetachedExec(newCmd func() *exec.Cmd) (*exec.Cmd, error) {
+func startDetachedExec(newCmd func() *exec.Cmd) (*exec.Cmd, bool, error) {
 	// Prefer breaking away from any parent Windows Job Object (e.g. IDE/CI runners) so background
 	// daemons survive parent shell exit, falling back cleanly on a fresh *exec.Cmd if the Job Object
 	// forbids breakaway (reusing a failed *exec.Cmd would return `exec: already started`).
@@ -27,14 +27,14 @@ func startDetachedExec(newCmd func() *exec.Cmd) (*exec.Cmd, error) {
 		HideWindow:    true,
 	}
 	if err := cmd.Start(); err == nil {
-		return cmd, nil
+		return cmd, true, nil
 	}
 	fallback := newCmd()
 	detachCmd(fallback)
 	if err := fallback.Start(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return fallback, nil
+	return fallback, false, nil
 }
 
 var (
@@ -49,18 +49,5 @@ func formatConsoleText(s string) string {
 	if cp == 65001 {
 		return s
 	}
-	r := strings.NewReplacer(
-		"╭─", "+-",
-		"╰─", "+-",
-		"╭", "+",
-		"╰", "+",
-		"│", "|",
-		"─", "-",
-		"·", "*",
-		"—", "--",
-		"…", "...",
-		"✓", "OK",
-		"•", "*",
-	)
-	return r.Replace(s)
+	return strings.NewReplacer("╭─", "+-", "╰─", "+-", "╭", "+", "╰", "+", "│", "|", "─", "-", "·", "*", "—", "--", "…", "...", "✓", "OK", "•", "*").Replace(s)
 }

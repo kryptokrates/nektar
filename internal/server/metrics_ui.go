@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -131,7 +133,7 @@ func (a *App) handleSetHubMetricsToken(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) currentNetworkName() string {
 	if a.mem != nil && a.mem.Chain() != nil && a.mem.Chain().Network() != "" {
-		return core.NormalizeNetwork(a.mem.Chain().Network())
+		return protocol.NormalizeNetwork(a.mem.Chain().Network())
 	}
 	return "testnet"
 }
@@ -254,7 +256,7 @@ func (a *App) scrapeHubMetricsConcurrent(ctx context.Context, urls []string, tok
 	if len(urls) == 0 {
 		return nil
 	}
-	client := core.SafeHTTPClientForNetwork(a.currentNetworkName(), hubMetricsScrapeTimeout)
+	client := sysutil.SafeHTTPClientForNetwork(a.currentNetworkName(), hubMetricsScrapeTimeout)
 	var port *chain.Port
 	if a.mem != nil {
 		port = a.mem.Chain()

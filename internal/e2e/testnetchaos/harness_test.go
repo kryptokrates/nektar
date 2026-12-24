@@ -37,15 +37,16 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/store"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 const (
@@ -69,21 +70,21 @@ type MinedWatchItem struct {
 // TestnetHarness coordinates the shared Testnet3 treasury, compiled nektar binary,
 // early mined-block watchlist, and satoshi conservation accounting across all 10 suites.
 type TestnetHarness struct {
-	mu               sync.Mutex
-	treasuryMu       sync.Mutex
-	treasuryDir      string
-	treasuryPort     *chain.Port
-	treasuryAddr     string
-	liveHubURL       string
-	binaryPath       string
-	binaryTempDir    string
-	initialTreasury  uint64
-	totalFundedSats  atomic.Uint64
-	totalSweptBack   atomic.Uint64
-	totalTxsTracked  atomic.Uint64
-	watchlist        []MinedWatchItem
-	suitePassMap     map[string]string
-	startedAt        time.Time
+	mu              sync.Mutex
+	treasuryMu      sync.Mutex
+	treasuryDir     string
+	treasuryPort    *chain.Port
+	treasuryAddr    string
+	liveHubURL      string
+	binaryPath      string
+	binaryTempDir   string
+	initialTreasury uint64
+	totalFundedSats atomic.Uint64
+	totalSweptBack  atomic.Uint64
+	totalTxsTracked atomic.Uint64
+	watchlist       []MinedWatchItem
+	suitePassMap    map[string]string
+	startedAt       time.Time
 }
 
 var (
@@ -151,7 +152,7 @@ func initTestnetHarness() (*TestnetHarness, error) {
 	port, err := chain.Open(ctx, chain.Config{
 		Network: "testnet",
 		DataDir: treasuryDir,
-		SpendGuard: core.SpendGuardOpts{
+		SpendGuard: spendguard.SpendGuardOpts{
 			MaxFeeSatsPerTx: 50_000,
 			MaxSpendSatsDay: 10_000_000,
 		},
@@ -585,7 +586,7 @@ type TestnetNodeOpts struct {
 	WithHTTP        bool
 	APIToken        string
 	OperatorToken   string
-	SpendGuard      core.SpendGuardOpts
+	SpendGuard      spendguard.SpendGuardOpts
 	HubNode         *hub.Node
 	OverlayOrigin   string
 	ZeroConfMax     uint64
@@ -606,7 +607,7 @@ func (h *TestnetHarness) OpenTestnetNode(t *testing.T, ctx context.Context, opts
 
 	sg := opts.SpendGuard
 	if sg.MaxFeeSatsPerTx == 0 && sg.MaxSpendSatsDay == 0 {
-		sg = core.SpendGuardOpts{MaxFeeSatsPerTx: 25_000, MaxSpendSatsDay: 1_000_000}
+		sg = spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 25_000, MaxSpendSatsDay: 1_000_000}
 	}
 	zcMax := opts.ZeroConfMax
 	if !opts.DisableZeroConf && zcMax == 0 {
@@ -738,16 +739,16 @@ func (h *TestnetHarness) SpawnLocalTestnetHub(t *testing.T, gaspPeers []string, 
 // ChaosProxy is a programmable reverse proxy that injects real HTTP 502s, 429s,
 // latency jitter, total blackouts, and abrupt TCP connection resets mid-flight.
 type ChaosProxy struct {
-	ts            *httptest.Server
-	blackout      atomic.Bool
-	dropEveryN    atomic.Int64
-	status502Mod  atomic.Int64
-	status429Mod  atomic.Int64
-	latencyMs     atomic.Int64
-	requests      atomic.Int64
-	faults        atomic.Int64
-	mu            sync.RWMutex
-	pathBlockSub  string
+	ts           *httptest.Server
+	blackout     atomic.Bool
+	dropEveryN   atomic.Int64
+	status502Mod atomic.Int64
+	status429Mod atomic.Int64
+	latencyMs    atomic.Int64
+	requests     atomic.Int64
+	faults       atomic.Int64
+	mu           sync.RWMutex
+	pathBlockSub string
 }
 
 func NewChaosProxy(t *testing.T, targetURL string) *ChaosProxy {
@@ -803,14 +804,14 @@ func NewChaosProxy(t *testing.T, targetURL string) *ChaosProxy {
 	return cp
 }
 
-func (c *ChaosProxy) URL() string               { return c.ts.URL }
-func (c *ChaosProxy) SetBlackout(on bool)       { c.blackout.Store(on) }
-func (c *ChaosProxy) SetDropEveryN(n int64)     { c.dropEveryN.Store(n) }
-func (c *ChaosProxy) Set502EveryN(n int64)      { c.status502Mod.Store(n) }
-func (c *ChaosProxy) Set429EveryN(n int64)      { c.status429Mod.Store(n) }
-func (c *ChaosProxy) SetLatencyMs(ms int64)     { c.latencyMs.Store(ms) }
-func (c *ChaosProxy) Requests() int64           { return c.requests.Load() }
-func (c *ChaosProxy) FaultsInjected() int64     { return c.faults.Load() }
+func (c *ChaosProxy) URL() string           { return c.ts.URL }
+func (c *ChaosProxy) SetBlackout(on bool)   { c.blackout.Store(on) }
+func (c *ChaosProxy) SetDropEveryN(n int64) { c.dropEveryN.Store(n) }
+func (c *ChaosProxy) Set502EveryN(n int64)  { c.status502Mod.Store(n) }
+func (c *ChaosProxy) Set429EveryN(n int64)  { c.status429Mod.Store(n) }
+func (c *ChaosProxy) SetLatencyMs(ms int64) { c.latencyMs.Store(ms) }
+func (c *ChaosProxy) Requests() int64       { return c.requests.Load() }
+func (c *ChaosProxy) FaultsInjected() int64 { return c.faults.Load() }
 func (c *ChaosProxy) SetBlockPathSub(sub string) {
 	c.mu.Lock()
 	c.pathBlockSub = sub
@@ -833,13 +834,13 @@ func (c *ChaosProxy) Close() {
 
 // ChildDaemon represents a real OS child `nektar serve` process running on Testnet3.
 type ChildDaemon struct {
-	Cmd       *exec.Cmd
-	BaseURL   string
-	DataDir   string
-	APIToken  string
-	OpToken   string
-	LogBuf    *syncBuffer
-	killed    atomic.Bool
+	Cmd      *exec.Cmd
+	BaseURL  string
+	DataDir  string
+	APIToken string
+	OpToken  string
+	LogBuf   *syncBuffer
+	killed   atomic.Bool
 }
 
 type syncBuffer struct {

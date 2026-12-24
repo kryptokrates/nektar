@@ -13,10 +13,10 @@ import (
 
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/testkit"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
 func TestHolistic08_SettingsBackupTelemetryAndHubs(t *testing.T) {

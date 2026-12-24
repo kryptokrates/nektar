@@ -20,11 +20,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/sqliteutil"
 )
 
 // TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade executes Scenario 4 of the Mainnet Chaos Gauntlet:
@@ -151,21 +152,21 @@ func TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade(t *testing
 	require.Greater(t, baseVer, 0)
 
 	// 1. Successful migration `baseVer -> baseVer+1` MUST create automatic `VACUUM INTO` snapshot in `pre-upgrade/`!
-	_, snapPath, err := core.GuardAndSnapshotSQLite(ctx, rawSQL, dbPath, "nektar", baseVer+1)
+	_, snapPath, err := sqliteutil.GuardAndSnapshotSQLite(ctx, rawSQL, dbPath, "nektar", baseVer+1)
 	require.NoError(t, err)
 	require.NotEmpty(t, snapPath, "automatic VACUUM INTO snapshot must exist before schema bump")
 	bakInfo, err := os.Stat(snapPath)
 	require.NoError(t, err)
 	require.Greater(t, bakInfo.Size(), int64(4096))
 
-	err = core.RunAtomicMigrationTx(ctx, rawSQL, "nektar", baseVer+1, func(tx *sql.Tx) error {
+	err = sqliteutil.RunAtomicMigrationTx(ctx, rawSQL, "nektar", baseVer+1, func(tx *sql.Tx) error {
 		_, e := tx.Exec(`CREATE TABLE gauntlet_vnext (k TEXT PRIMARY KEY, v TEXT NOT NULL)`)
 		return e
 	})
 	require.NoError(t, err)
 
 	// 2. Failing migration `baseVer+1 -> baseVer+2` MUST roll back 100% atomically!
-	failErr := core.RunAtomicMigrationTx(ctx, rawSQL, "nektar", baseVer+2, func(tx *sql.Tx) error {
+	failErr := sqliteutil.RunAtomicMigrationTx(ctx, rawSQL, "nektar", baseVer+2, func(tx *sql.Tx) error {
 		if _, e := tx.Exec(`INSERT INTO gauntlet_vnext(k, v) VALUES ('partial', 'must_rollback')`); e != nil {
 			return e
 		}
@@ -186,6 +187,6 @@ func TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade(t *testing
 
 	_, downgradeErr := store.Open(dbPath)
 	require.Error(t, downgradeErr)
-	require.True(t, errors.Is(downgradeErr, core.ErrDatabaseNewerThanBinary),
+	require.True(t, errors.Is(downgradeErr, sqliteutil.ErrDatabaseNewerThanBinary),
 		"older binary opening newer schema must fail with ErrDatabaseNewerThanBinary, got: %v", downgradeErr)
 }

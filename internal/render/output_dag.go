@@ -8,6 +8,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // OutputDAGNode represents one vertex in a Paper §18 proof-bound Output DAG:
@@ -43,10 +45,10 @@ type OutputDAG struct {
 // GroundAtomToAssertion deterministically lifts a verified ground Mangle atom `pred(arg0, arg1, ...)`
 // into a canonical `core.CanonicalAssertion` so ground Datalog conclusions without explicit `assertion/9`
 // metadata can also be rendered through the Glass Wall Output Compiler.
-func GroundAtomToAssertion(atomStr, evidenceRef string) (core.CanonicalAssertion, bool) {
+func GroundAtomToAssertion(atomStr, evidenceRef string) (protocol.CanonicalAssertion, bool) {
 	atom, ok := reasoning.ParseGroundFact(atomStr)
 	if !ok {
-		return core.CanonicalAssertion{}, false
+		return protocol.CanonicalAssertion{}, false
 	}
 	pred := atom.Predicate.Symbol
 	subj := pred
@@ -63,7 +65,7 @@ func GroundAtomToAssertion(atomStr, evidenceRef string) (core.CanonicalAssertion
 	}
 	normStr := atom.String()
 	id := "ATOM-" + core.ToHex(core.SHA256([]byte(normStr)))[:12]
-	return core.NormalizeAssertion(core.CanonicalAssertion{
+	return protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          id,
 		Subject:     subj,
 		SubjectType: "entity",

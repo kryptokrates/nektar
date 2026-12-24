@@ -2,12 +2,12 @@ package judge
 
 import (
 	"context"
+	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestAuditBundleAssertionTamperAndOfflineVerification(t *testing.T) {
@@ -21,7 +21,7 @@ func TestAuditBundleAssertionTamperAndOfflineVerification(t *testing.T) {
 		AutoAnchor: true,
 		Claims: []ClaimSpec{{
 			Text: "Alice's favourite phone is the iPhone 17.",
-			Assertion: &core.CanonicalAssertion{
+			Assertion: &protocol.CanonicalAssertion{
 				Subject:    "Alice",
 				Predicate:  "favorite_phone",
 				Object:     "iPhone 17",
@@ -111,7 +111,7 @@ func TestTimeTravelAndPrivateCLKAAndForgetAssertions(t *testing.T) {
 		AutoAnchor: true,
 		Claims: []ClaimSpec{{
 			Text: "Craig lives in the UK.",
-			Assertion: &core.CanonicalAssertion{
+			Assertion: &protocol.CanonicalAssertion{
 				Subject:    "Craig",
 				Predicate:  "lives_in",
 				Object:     "UK",
@@ -130,7 +130,7 @@ func TestTimeTravelAndPrivateCLKAAndForgetAssertions(t *testing.T) {
 		AutoAnchor: true,
 		Claims: []ClaimSpec{{
 			Text: "Craig lives in Thailand.",
-			Assertion: &core.CanonicalAssertion{
+			Assertion: &protocol.CanonicalAssertion{
 				Subject:    "Craig",
 				Predicate:  "lives_in",
 				Object:     "Thailand",
@@ -188,7 +188,7 @@ func TestTimeTravelAndPrivateCLKAAndForgetAssertions(t *testing.T) {
 		AutoAnchor: true,
 		Claims: []ClaimSpec{{
 			Text: "Treasury cold key resides in Zurich vault.",
-			Assertion: &core.CanonicalAssertion{
+			Assertion: &protocol.CanonicalAssertion{
 				Subject:    "Treasury cold key",
 				Predicate:  "resides_in",
 				Object:     "Zurich vault",

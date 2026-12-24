@@ -16,12 +16,13 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func firstNonEmptyCLI(vals ...string) string {
@@ -708,7 +709,7 @@ func buildVerifyTracker(netName string, offlineStructural bool) (chaintracker.Ch
 	if memoryMode {
 		return nil, true, nil
 	}
-	safeClient := core.SafeHTTPClientForNetwork(netName, 12*time.Second)
+	safeClient := sysutil.SafeHTTPClientForNetwork(netName, 12*time.Second)
 	explicitHeaders := firstNonEmptyCLI(os.Getenv("NEKTAR_HEADERS_SOURCE"), os.Getenv("NEKTAR_HEADER_SOURCES"))
 	if explicitHeaders == "" {
 		if bh, tip, ok := chain.DiscoverLocalBHeaderd(context.Background(), netName, safeClient); ok {

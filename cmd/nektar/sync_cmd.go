@@ -13,9 +13,10 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func cmdSync(args []string) error {
@@ -103,7 +104,7 @@ func readRunningDaemonForSync(dataDir string) (server.DaemonInfo, bool) {
 }
 
 func callLocalSyncAPI(ctx context.Context, info server.DaemonInfo, method, path string, body any) ([]byte, int, error) {
-	cli := core.SafeHTTPClientForNetwork("memory", 30*time.Second)
+	cli := sysutil.SafeHTTPClientForNetwork("memory", 30*time.Second)
 	var rdr io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -326,8 +327,8 @@ func runSyncDirect(ctx context.Context, req syncCLIReq) error {
 func printSyncHuman(sub string, raw []byte) {
 	var env struct {
 		Token    string                    `json:"token"`
-		Status   judge.SyncStatus         `json:"status"`
-		Result   *judge.SyncNowResult     `json:"result"`
+		Status   judge.SyncStatus          `json:"status"`
+		Result   *judge.SyncNowResult      `json:"result"`
 		Rotation *bstack.SyncEpochRotation `json:"rotation"`
 	}
 	if json.Unmarshal(raw, &env) != nil {

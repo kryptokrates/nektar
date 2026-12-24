@@ -22,11 +22,12 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 type callMetric struct {
@@ -172,7 +173,7 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		t.Fatalf("%s store.Open: %v", opts.name, err)
 	}
 
-	sg := core.SpendGuardOpts{
+	sg := spendguard.SpendGuardOpts{
 		MaxFeeSatsPerTx: 50_000,
 		MaxSpendSatsDay: 5_000_000,
 	}

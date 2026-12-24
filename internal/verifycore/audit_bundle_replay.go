@@ -12,6 +12,10 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"strings"
 	"sync"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 var cachedBuiltinRuleHashes = sync.OnceValue(func() map[string]bool {
@@ -29,7 +33,7 @@ func verifyAuditABoxTierInclusions(bundle *AuditBundle, out *AuditBundleVerifica
 	}
 	for i := range bundle.ABoxTierInclusions {
 		inc := &bundle.ABoxTierInclusions[i]
-		if err := core.VerifyABoxTierInclusion(inc, bundle.ABoxRoot); err != nil {
+		if err := abox.VerifyABoxTierInclusion(inc, bundle.ABoxRoot); err != nil {
 			return nil, fmt.Errorf("AuditBundle ABox tier %d inclusion failed: %w", inc.Commitment.Tier, err)
 		}
 		verified[inc.Commitment.Tier] = inc.Commitment.TierRootHex
@@ -123,7 +127,7 @@ func verifyAuditABoxAndTierRulesOffline(bundle *AuditBundle, out *AuditBundleVer
 		if tErr != nil {
 			return tErr
 		}
-		if err := core.VerifyABoxNonMembershipProof(p, tr); err != nil {
+		if err := abox.VerifyABoxNonMembershipProof(p, tr); err != nil {
 			return fmt.Errorf("AuditBundle ABox non-membership proof %d failed: %w", i, err)
 		}
 		out.ABoxProofsVerified++
@@ -134,7 +138,7 @@ func verifyAuditABoxAndTierRulesOffline(bundle *AuditBundle, out *AuditBundleVer
 		if tErr != nil {
 			return tErr
 		}
-		if err := core.VerifyNoNewerEpochProof(p, tr); err != nil {
+		if err := abox.VerifyNoNewerEpochProof(p, tr); err != nil {
 			return fmt.Errorf("AuditBundle ABox no-newer-epoch proof %d failed: %w", i, err)
 		}
 		out.ABoxProofsVerified++
@@ -144,7 +148,7 @@ func verifyAuditABoxAndTierRulesOffline(bundle *AuditBundle, out *AuditBundleVer
 		if _, tErr := resolveAuditABoxTierRoot(bundle.ABoxRoot, verifiedTierRoots, p.Tier, p.TierProof.Commitment.TierRootHex); tErr != nil {
 			return tErr
 		}
-		if err := core.VerifyABoxPrefixSliceProof(p, bundle.ABoxRoot); err != nil {
+		if err := abox.VerifyABoxPrefixSliceProof(p, bundle.ABoxRoot); err != nil {
 			return fmt.Errorf("AuditBundle ABox prefix-slice proof %d (%s) failed: %w", i, p.Predicate, err)
 		}
 		out.ABoxProofsVerified++
@@ -155,7 +159,7 @@ func verifyAuditABoxAndTierRulesOffline(bundle *AuditBundle, out *AuditBundleVer
 		if tErr != nil {
 			return tErr
 		}
-		if err := core.VerifyPredicatePartitionProof(p, tr); err != nil {
+		if err := abox.VerifyPredicatePartitionProof(p, tr); err != nil {
 			return fmt.Errorf("AuditBundle predicate partition proof %d (%s) failed: %w", i, p.Predicate, err)
 		}
 		out.ABoxProofsVerified++
@@ -292,7 +296,7 @@ func extractOfflineAuditClaimText(ev AuditFragmentEvidence, ref reasoning.Fragme
 			return txt, true
 		}
 	}
-	claims := core.SegmentAtomicClaims(string(ev.Data))
+	claims := protocol.SegmentAtomicClaims(string(ev.Data))
 	if idx < 0 || idx >= len(claims) {
 		return "", false
 	}
@@ -342,7 +346,7 @@ func verifySingleNegationBatch(
 		}
 		leaves[i] = lb
 	}
-	root, rErr := core.MerkleRoot(leaves)
+	root, rErr := merkle.MerkleRoot(leaves)
 	if rErr != nil {
 		return nil, rErr
 	}

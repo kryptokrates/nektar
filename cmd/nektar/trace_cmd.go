@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -254,7 +254,7 @@ func cmdOpsCompactTraces(args []string) error {
 func queryCompanionFailureMatrix(space, netName string, asJSON bool) error {
 	effNet := resolveEffectiveNetworkForDir(netName, "")
 	baseURL := "http://" + companionAddrForNetwork(effNet)
-	if !core.IsLoopbackEndpointURL(baseURL) {
+	if !sysutil.IsLoopbackEndpointURL(baseURL) {
 		return fmt.Errorf("non-loopback companion URL refused: %s", baseURL)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -286,8 +286,8 @@ func queryCompanionFailureMatrix(space, netName string, asJSON bool) error {
 	var wrap struct {
 		OK     bool `json:"ok"`
 		Matrix struct {
-			TotalSessions       int `json:"totalSessions"`
-			SessionsWithFailure int `json:"sessionsWithFailure"`
+			TotalSessions       int    `json:"totalSessions"`
+			SessionsWithFailure int    `json:"sessionsWithFailure"`
 			TopHotspot          string `json:"topHotspot"`
 			Cells               []struct {
 				FromState string `json:"fromState"`

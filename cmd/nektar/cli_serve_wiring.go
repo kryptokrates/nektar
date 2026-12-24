@@ -20,8 +20,10 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/judge"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 func initEmbeddedHub(rt *runtimeBundle, opts serveOptions) (*hub.Node, error) {
@@ -407,7 +409,7 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		// Sponsored Notarization Hubs batch roots across ~20s windows + ARC broadcast + optional failover.
 		anchorTimeout = 45 * time.Second
 	}
-	var flushed []core.SuperBatchEntry
+	var flushed []merkle.SuperBatchEntry
 	for _, sh := range batch {
 		if hCtx.Err() != nil {
 			return
@@ -426,7 +428,7 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		}
 		q.clearBackoff(sh)
 		if anchored != nil && anchored.RootHex != "" {
-			flushed = append(flushed, core.SuperBatchEntry{
+			flushed = append(flushed, merkle.SuperBatchEntry{
 				Shard:   sh,
 				BatchN:  anchored.N,
 				RootHex: anchored.RootHex,
@@ -434,7 +436,7 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		}
 	}
 	if len(flushed) > 0 {
-		if sb, sbErr := core.BuildSuperMerkleBatch(flushed); sbErr == nil && sb != nil {
+		if sb, sbErr := merkle.BuildSuperMerkleBatch(flushed); sbErr == nil && sb != nil {
 			if bus := rt.mem.EventBus(); bus != nil {
 				bus.Publish("anchor:super_batch", "super_batch_anchored", sb)
 			}

@@ -122,14 +122,14 @@ func (a *App) listAccessAudit(limit int) []AccessAuditEntry {
 			outcome = "allowed"
 		}
 		out = append(out, AccessAuditEntry{
-			ID:                fmt.Sprintf("%s#%d", judge.AccessLogShard, frags[i].Seq),
-			At:                frags[i].CreatedAt,
-			Actor:             p.PrincipalID,
-			Action:            p.Action,
-			Shard:             p.Shard,
-			Seq:               p.Seq,
-			CallerClearance:   p.PrincipalLevel,
-			Outcome:           outcome,
+			ID:              fmt.Sprintf("%s#%d", judge.AccessLogShard, frags[i].Seq),
+			At:              frags[i].CreatedAt,
+			Actor:           p.PrincipalID,
+			Action:          p.Action,
+			Shard:           p.Shard,
+			Seq:             p.Seq,
+			CallerClearance: p.PrincipalLevel,
+			Outcome:         outcome,
 		})
 	}
 	return out

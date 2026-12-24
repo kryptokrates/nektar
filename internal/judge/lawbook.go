@@ -12,38 +12,40 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // LawBookFactPayload is the canonical JSON payload stored inside a GGM-encrypted Rules fact record.
 // Annotation is strictly non-executable display metadata and is NEVER fed into Mangle evaluation.
 type LawBookFactPayload struct {
-	Atoms                []string                  `json:"atoms,omitempty"`
-	Assertions           []core.CanonicalAssertion `json:"assertions,omitempty"`
-	Annotation           string                    `json:"annotation,omitempty"`
-	ILangSource          string                    `json:"ilangSource,omitempty"`
-	ILangSourceSHA256    string                    `json:"ilangSourceSha256,omitempty"`
-	ILangCompilerVersion string                    `json:"ilangCompilerVersion,omitempty"`
-	ILangCompiledMGSHA   string                    `json:"ilangCompiledMgSha256,omitempty"`
+	Atoms                []string                      `json:"atoms,omitempty"`
+	Assertions           []protocol.CanonicalAssertion `json:"assertions,omitempty"`
+	Annotation           string                        `json:"annotation,omitempty"`
+	ILangSource          string                        `json:"ilangSource,omitempty"`
+	ILangSourceSHA256    string                        `json:"ilangSourceSha256,omitempty"`
+	ILangCompilerVersion string                        `json:"ilangCompilerVersion,omitempty"`
+	ILangCompiledMGSHA   string                        `json:"ilangCompiledMgSha256,omitempty"`
 }
 
 // AssertFactInput submits strict ground Mangle atoms, typed CanonicalAssertions, and/or canonical iLang v5.0
 // declarations (::FACT, ::STATE, ::DECIDE) into Rules.
 // Raw unstructured prose is rejected deterministically; display notes belong in Annotation only.
 type AssertFactInput struct {
-	Shard           string                    `json:"shard"`
-	Domain          string                    `json:"domain,omitempty"`
-	Tier            int                       `json:"tier,omitempty"`
-	Path            string                    `json:"path,omitempty"`
-	Atoms           []string                  `json:"atoms,omitempty"`
-	Assertions      []core.CanonicalAssertion `json:"assertions,omitempty"`
-	ILangSource     string                    `json:"ilangSource,omitempty"`
-	Annotation      string                    `json:"annotation,omitempty"`
-	Refines         []core.RefinementEdge     `json:"refines,omitempty"`
-	CodePins        []core.CodePinRef         `json:"codePins,omitempty"`
-	Anchor          bool                      `json:"anchor,omitempty"`
-	KeyRing         *lattice.KeyRing          `json:"keyRing,omitempty"`
-	PolicyPrincipal *policy.Principal         `json:"policyPrincipal,omitempty"`
-	ContextAttrs    map[string]string         `json:"contextAttrs,omitempty"`
+	Shard           string                        `json:"shard"`
+	Domain          string                        `json:"domain,omitempty"`
+	Tier            int                           `json:"tier,omitempty"`
+	Path            string                        `json:"path,omitempty"`
+	Atoms           []string                      `json:"atoms,omitempty"`
+	Assertions      []protocol.CanonicalAssertion `json:"assertions,omitempty"`
+	ILangSource     string                        `json:"ilangSource,omitempty"`
+	Annotation      string                        `json:"annotation,omitempty"`
+	Refines         []core.RefinementEdge         `json:"refines,omitempty"`
+	CodePins        []core.CodePinRef             `json:"codePins,omitempty"`
+	Anchor          bool                          `json:"anchor,omitempty"`
+	KeyRing         *lattice.KeyRing              `json:"keyRing,omitempty"`
+	PolicyPrincipal *policy.Principal             `json:"policyPrincipal,omitempty"`
+	ContextAttrs    map[string]string             `json:"contextAttrs,omitempty"`
 }
 
 // CommitRulesInput submits stratified Horn clauses, DL-Lite OntologyAxioms, and/or canonical iLang v5.0
@@ -89,30 +91,30 @@ type LawBookStateSummary struct {
 
 // LawBookCommitResult reports an atomically validated, GGM-sealed, Git-committed Rules mutation.
 type LawBookCommitResult struct {
-	Shard          string                  `json:"shard"`
-	Seq            int64                   `json:"seq"`
-	Path           string                  `json:"path,omitempty"`
-	AORGKind       core.AORGKind           `json:"aorgKind,omitempty"`
-	Tier           int                     `json:"tier"`
-	Domain         string                  `json:"domain"`
-	Epoch          uint64                  `json:"epoch"`
-	Atoms          []string                 `json:"atoms,omitempty"`
-	Rules          []string                 `json:"rules,omitempty"`
-	ExplainedRules []render.RuleExplanation `json:"explainedRules,omitempty"`
-	HDP            string                  `json:"hdp"`
-	Leaf           string                  `json:"leaf"`
-	CommitHash     string                  `json:"commitHash,omitempty"`
-	TransitionHash string                  `json:"transitionHash,omitempty"`
-	DeltaPatchHash string                  `json:"deltaPatchHash,omitempty"`
-	StateQ         string                  `json:"stateQ,omitempty"`
-	ABoxRoot       string                  `json:"aboxRoot"`
-	RulesRoot      string                  `json:"rulesRoot"`
-	AnchorTxID           string                  `json:"anchorTxid,omitempty"`
-	ILangSourceSHA256    string                  `json:"ilangSourceSha256,omitempty"`
-	ILangCompilerVersion string                  `json:"ilangCompilerVersion,omitempty"`
-	ILangCompiledMGSHA   string                  `json:"ilangCompiledMgSha256,omitempty"`
-	PolicyRoot           string                  `json:"policyRoot,omitempty"`
-	AuthzReceipt         *policy.DecisionReceipt `json:"authzReceipt,omitempty"`
+	Shard                string                   `json:"shard"`
+	Seq                  int64                    `json:"seq"`
+	Path                 string                   `json:"path,omitempty"`
+	AORGKind             protocol.AORGKind        `json:"aorgKind,omitempty"`
+	Tier                 int                      `json:"tier"`
+	Domain               string                   `json:"domain"`
+	Epoch                uint64                   `json:"epoch"`
+	Atoms                []string                 `json:"atoms,omitempty"`
+	Rules                []string                 `json:"rules,omitempty"`
+	ExplainedRules       []render.RuleExplanation `json:"explainedRules,omitempty"`
+	HDP                  string                   `json:"hdp"`
+	Leaf                 string                   `json:"leaf"`
+	CommitHash           string                   `json:"commitHash,omitempty"`
+	TransitionHash       string                   `json:"transitionHash,omitempty"`
+	DeltaPatchHash       string                   `json:"deltaPatchHash,omitempty"`
+	StateQ               string                   `json:"stateQ,omitempty"`
+	ABoxRoot             string                   `json:"aboxRoot"`
+	RulesRoot            string                   `json:"rulesRoot"`
+	AnchorTxID           string                   `json:"anchorTxid,omitempty"`
+	ILangSourceSHA256    string                   `json:"ilangSourceSha256,omitempty"`
+	ILangCompilerVersion string                   `json:"ilangCompilerVersion,omitempty"`
+	ILangCompiledMGSHA   string                   `json:"ilangCompiledMgSha256,omitempty"`
+	PolicyRoot           string                   `json:"policyRoot,omitempty"`
+	AuthzReceipt         *policy.DecisionReceipt  `json:"authzReceipt,omitempty"`
 }
 
 func (s *Service) authorizeLawBookWrite(
@@ -310,21 +312,21 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 	}
 	s.logAccessEvent(ctx, "assert_fact", shard, res.Seq, princ, true)
 	return &LawBookCommitResult{
-		Shard:          shard,
-		Seq:            res.Seq,
-		Path:           res.Path,
-		AORGKind:       res.AORGKind,
-		Tier:           in.Tier,
-		Domain:         dom,
-		Epoch:          res.LatticeEpoch,
-		Atoms:             atoms,
-		HDP:               res.HDP,
-		Leaf:              res.Leaf,
-		CommitHash:        res.CommitHash,
-		TransitionHash:    res.TransitionHash,
-		DeltaPatchHash:    res.DeltaPatchHash,
-		StateQ:            res.StateQ,
-		ABoxRoot:          state.ABoxRoot,
+		Shard:                shard,
+		Seq:                  res.Seq,
+		Path:                 res.Path,
+		AORGKind:             res.AORGKind,
+		Tier:                 in.Tier,
+		Domain:               dom,
+		Epoch:                res.LatticeEpoch,
+		Atoms:                atoms,
+		HDP:                  res.HDP,
+		Leaf:                 res.Leaf,
+		CommitHash:           res.CommitHash,
+		TransitionHash:       res.TransitionHash,
+		DeltaPatchHash:       res.DeltaPatchHash,
+		StateQ:               res.StateQ,
+		ABoxRoot:             state.ABoxRoot,
 		RulesRoot:            state.RulesRoot,
 		AnchorTxID:           anchorTxID,
 		ILangSourceSHA256:    ilangSHA,
@@ -490,22 +492,22 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 	}
 	s.logAccessEvent(ctx, "commit_rules", shard, res.Seq, princ, true)
 	return &LawBookCommitResult{
-		Shard:          shard,
-		Seq:            res.Seq,
-		Path:           res.Path,
-		AORGKind:       res.AORGKind,
-		Tier:           in.Tier,
-		Domain:         dom,
-		Epoch:          res.LatticeEpoch,
-		Rules:             normRules,
-		ExplainedRules:    render.ExplainMangleClauses(normRules, "en"),
-		HDP:               res.HDP,
-		Leaf:              res.Leaf,
-		CommitHash:        res.CommitHash,
-		TransitionHash:    res.TransitionHash,
-		DeltaPatchHash:    res.DeltaPatchHash,
-		StateQ:            res.StateQ,
-		ABoxRoot:          state.ABoxRoot,
+		Shard:                shard,
+		Seq:                  res.Seq,
+		Path:                 res.Path,
+		AORGKind:             res.AORGKind,
+		Tier:                 in.Tier,
+		Domain:               dom,
+		Epoch:                res.LatticeEpoch,
+		Rules:                normRules,
+		ExplainedRules:       render.ExplainMangleClauses(normRules, "en"),
+		HDP:                  res.HDP,
+		Leaf:                 res.Leaf,
+		CommitHash:           res.CommitHash,
+		TransitionHash:       res.TransitionHash,
+		DeltaPatchHash:       res.DeltaPatchHash,
+		StateQ:               res.StateQ,
+		ABoxRoot:             state.ABoxRoot,
 		RulesRoot:            state.RulesRoot,
 		PolicyRoot:           polRoot,
 		AnchorTxID:           anchorTxID,

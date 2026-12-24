@@ -3,11 +3,11 @@ package judge
 import (
 	"context"
 	"fmt"
-	"testing"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+	"testing"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func setupBenchLawBook(b *testing.B, factPairs int) *Service {
@@ -63,7 +63,7 @@ func setupBenchLawBook(b *testing.B, factPairs int) *Service {
 		Shard:        "finance",
 		QueryAtom:    `can_spend("agent-1", "eur", 1501)`,
 		ExportBundle: &noBundle,
-	}); err != nil || res.Verdict != core.VerdictProven {
+	}); err != nil || res.Verdict != protocol.VerdictProven {
 		b.Fatalf("warmup Adjudicate failed: res=%+v err=%v", res, err)
 	}
 	return svc
@@ -82,7 +82,7 @@ func BenchmarkAdjudicate_WarmCache_Lightweight(b *testing.B) {
 			ProhibitionQueryAtom: `forbid_spend("agent-1")`,
 			ExportBundle:         &noBundle,
 		})
-		if err != nil || res.Verdict != core.VerdictProven {
+		if err != nil || res.Verdict != protocol.VerdictProven {
 			b.Fatalf("Adjudicate failed: %v", err)
 		}
 	}
@@ -101,7 +101,7 @@ func BenchmarkAdjudicate_WarmCache_FullBundle(b *testing.B) {
 			ProhibitionQueryAtom: `forbid_spend("agent-1")`,
 			ExportBundle:         &withBundle,
 		})
-		if err != nil || res.Verdict != core.VerdictProven || res.Bundle == nil {
+		if err != nil || res.Verdict != protocol.VerdictProven || res.Bundle == nil {
 			b.Fatalf("Adjudicate bundle failed: %v", err)
 		}
 	}

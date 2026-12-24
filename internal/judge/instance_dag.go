@@ -10,10 +10,13 @@ import (
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // InstanceDAGOptions configures predicate, class, and context projection for G(I, Psi) (§17).
@@ -100,7 +103,7 @@ func (s *Service) InstanceDAGWithOptions(
 		}
 		batchRoots = append(batchRoots, rb)
 	}
-	mmr, err := core.NewMMR(batchRoots)
+	mmr, err := merkle.NewMMR(batchRoots)
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +415,7 @@ func (s *Service) buildInstanceDAGVertex(
 	shard string,
 	r store.FragmentRecord,
 	anchorByN map[int64]store.BatchAnchor,
-	mmr *core.MMR,
+	mmr *merkle.MMR,
 	batchLeavesCache map[int64][][]byte,
 	matchedAtoms []string,
 	selected map[int64]bool,
@@ -437,7 +440,7 @@ func (s *Service) buildInstanceDAGVertex(
 		}
 		batchLeavesCache[r.BatchN] = leaves
 	}
-	mp, err := core.ComputeMerkleProof(leaves, r.LeafIndex)
+	mp, err := merkle.ComputeMerkleProof(leaves, r.LeafIndex)
 	if err != nil {
 		return InstanceDAGVertex{}, nil, err
 	}
@@ -472,7 +475,7 @@ func (s *Service) buildInstanceDAGVertex(
 	return InstanceDAGVertex{
 		Shard:         shard,
 		Seq:           r.Seq,
-		AORGKind:      core.ClassifyAORGKind(refines),
+		AORGKind:      protocol.ClassifyAORGKind(refines),
 		HDP:           r.HDP,
 		Leaf:          r.Leaf,
 		BatchN:        r.BatchN,

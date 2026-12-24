@@ -9,17 +9,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar/internal/ilangpack"
+	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/ilangpack"
-	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/verifycore"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // ApplyPackInput installs one of the 5 canonical verified default rule packs with optional
@@ -35,14 +36,14 @@ type ApplyPackInput struct {
 
 // PackSelfTestOutcome records one executed golden verification scenario on the newly installed Rules.
 type PackSelfTestOutcome struct {
-	Label        string                   `json:"label"`
-	QueryAtom    string                   `json:"queryAtom"`
-	Expected     core.AdjudicationVerdict `json:"expected"`
-	Actual       core.AdjudicationVerdict `json:"actual"`
-	Passed       bool                     `json:"passed"`
-	ReceiptToken string                   `json:"receiptToken,omitempty"`
-	VerifyURL    string                   `json:"verifyUrl,omitempty"`
-	Error        string                   `json:"error,omitempty"`
+	Label        string                       `json:"label"`
+	QueryAtom    string                       `json:"queryAtom"`
+	Expected     protocol.AdjudicationVerdict `json:"expected"`
+	Actual       protocol.AdjudicationVerdict `json:"actual"`
+	Passed       bool                         `json:"passed"`
+	ReceiptToken string                       `json:"receiptToken,omitempty"`
+	VerifyURL    string                       `json:"verifyUrl,omitempty"`
+	Error        string                       `json:"error,omitempty"`
 }
 
 // ApplyPackResult summarizes a parameterized pack installation, deterministic plain-language
@@ -74,11 +75,11 @@ type CatalogPackItem struct {
 
 // PublishPackHubResult records a signed default rule pack published to a Nektar Hub.
 type PublishPackHubResult struct {
-	Pack       hub.HubRulebookPack `json:"pack"`
-	HubURL     string              `json:"hubUrl"`
-	ZipBytes   int                 `json:"zipBytes"`
-	Verified   bool                `json:"verified"`
-	SelfTests  int                 `json:"selfTestsPassed"`
+	Pack      hub.HubRulebookPack `json:"pack"`
+	HubURL    string              `json:"hubUrl"`
+	ZipBytes  int                 `json:"zipBytes"`
+	Verified  bool                `json:"verified"`
+	SelfTests int                 `json:"selfTestsPassed"`
 }
 
 // ApplyParameterizedPack installs a canonical pack with validated user parameters, commits its L0/L25
@@ -413,5 +414,5 @@ func (s *Service) hubPackHTTPClient(timeout time.Duration) *http.Client {
 	if strings.TrimSpace(os.Getenv("NEKTAR_ALLOW_LOCAL_OFFER_TEST")) == "1" {
 		netName = "memory"
 	}
-	return core.SafeHTTPClientForNetwork(netName, timeout)
+	return sysutil.SafeHTTPClientForNetwork(netName, timeout)
 }

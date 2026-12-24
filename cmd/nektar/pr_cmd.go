@@ -28,9 +28,9 @@ const (
 )
 
 var (
-	reStandalonePRArchive  = regexp.MustCompile(`<!--\s*nektar-proof-archive:([A-Za-z0-9_-]+)\s*-->`)
-	reStandalonePRVisHash  = regexp.MustCompile(`<!--\s*nektar-pr-visible-sha256:([0-9a-fA-F]{64})\s*-->`)
-	reStandalonePRZipSHA   = regexp.MustCompile("Archive SHA-256:\\*\\*\\s*`([0-9a-fA-F]{64})`")
+	reStandalonePRArchive = regexp.MustCompile(`<!--\s*nektar-proof-archive:([A-Za-z0-9_-]+)\s*-->`)
+	reStandalonePRVisHash = regexp.MustCompile(`<!--\s*nektar-pr-visible-sha256:([0-9a-fA-F]{64})\s*-->`)
+	reStandalonePRZipSHA  = regexp.MustCompile("Archive SHA-256:\\*\\*\\s*`([0-9a-fA-F]{64})`")
 )
 
 type standalonePRVerifyReport struct {

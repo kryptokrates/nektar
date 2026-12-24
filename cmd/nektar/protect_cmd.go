@@ -7,18 +7,19 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/server"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/cli"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -51,7 +52,7 @@ func ensureLocalGateIdentity(idPath string, mainnet bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_ = core.HardenSecretFileACL(idPath)
+	_ = sysutil.HardenSecretFileACL(idPath)
 	return pubHex, nil
 }
 
@@ -198,7 +199,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 			return nil, kErr
 		}
 		kr = issued
-		serverURL = core.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
+		serverURL = protocol.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
 		syncCompanionHermesCredential(ctx, rt.mem, nil, opts.Home, effNet, serverURL, shard)
 	} else {
 		serverURL = strings.TrimRight(info.URL, "/")
@@ -255,7 +256,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 	if err := writeCredentialBundleAtomic(credPath, bundle); err != nil {
 		return nil, fmt.Errorf("write local gate credential: %w", err)
 	}
-	_ = core.HardenSecretFileACL(credPath)
+	_ = sysutil.HardenSecretFileACL(credPath)
 
 	var clients []gateHookClientResult
 	if !opts.NoHooks {
@@ -344,7 +345,7 @@ func syncCompanionHermesCredential(
 		KeyRing:         kr,
 	}
 	if writeCredentialBundleAtomic(hermesCredPath, hBundle) == nil {
-		_ = core.HardenSecretFileACL(hermesCredPath)
+		_ = sysutil.HardenSecretFileACL(hermesCredPath)
 	}
 }
 

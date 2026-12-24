@@ -19,11 +19,13 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"github.com/kryptokrates/nektar/pkg/proofgate"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func newTestJudge(t *testing.T) (*judge.Service, string) {
@@ -247,11 +249,11 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 
 func TestInputDigestNilEmptyEquivalenceAndStripAttack(t *testing.T) {
 	ctx := context.Background()
-	dNil, err := core.ComputeAdjudicationInputDigest(`can_spend("bot-1", "eur", 4500)`, -1, nil)
+	dNil, err := protocol.ComputeAdjudicationInputDigest(`can_spend("bot-1", "eur", 4500)`, -1, nil)
 	if err != nil {
 		t.Fatalf("ComputeAdjudicationInputDigest(nil): %v", err)
 	}
-	dEmpty, err := core.ComputeAdjudicationInputDigest(`can_spend("bot-1", "eur", 4500)`, -1, map[string]string{})
+	dEmpty, err := protocol.ComputeAdjudicationInputDigest(`can_spend("bot-1", "eur", 4500)`, -1, map[string]string{})
 	if err != nil {
 		t.Fatalf("ComputeAdjudicationInputDigest(empty): %v", err)
 	}
@@ -297,7 +299,7 @@ func TestProofHeaderTokenRealAnchoredBundleSizeAndOverflow(t *testing.T) {
 		Shard:  "anchored-fin",
 		Tier:   25,
 		Domain: "general",
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A100",
 			Subject:     "bot-1",
 			SubjectType: "agent",

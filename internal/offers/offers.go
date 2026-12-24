@@ -56,18 +56,18 @@ type PublishedPolicy struct {
 
 // PublishInput configures publishing a pay-per-use Rulebook Service Offer + Capability Manifest on a Hub (zero .zip bytes exported).
 type PublishInput struct {
-	HubURL           string                    `json:"hubUrl"`
-	OfferID          string                    `json:"offerId"`
-	Shard            string                    `json:"shard"`
-	Title            string                    `json:"title"`
-	Summary          string                    `json:"summary"`
-	Category         string                    `json:"category,omitempty"`
-	AdjudicateURL    string                    `json:"adjudicateUrl,omitempty"`
-	Tunnel           bool                      `json:"tunnel,omitempty"`
-	MaxPublicTier    *int                      `json:"maxPublicTier,omitempty"`
-	VerdictPriceSats uint64                    `json:"verdictPriceSats"`
-	ABoxMode         string                    `json:"aboxMode,omitempty"`
-	TTLSeconds       int64                     `json:"ttlSeconds,omitempty"`
+	HubURL            string                    `json:"hubUrl"`
+	OfferID           string                    `json:"offerId"`
+	Shard             string                    `json:"shard"`
+	Title             string                    `json:"title"`
+	Summary           string                    `json:"summary"`
+	Category          string                    `json:"category,omitempty"`
+	AdjudicateURL     string                    `json:"adjudicateUrl,omitempty"`
+	Tunnel            bool                      `json:"tunnel,omitempty"`
+	MaxPublicTier     *int                      `json:"maxPublicTier,omitempty"`
+	VerdictPriceSats  uint64                    `json:"verdictPriceSats"`
+	ABoxMode          string                    `json:"aboxMode,omitempty"`
+	TTLSeconds        int64                     `json:"ttlSeconds,omitempty"`
 	ExpectedOutcomes  []hub.ExpectedVerdictSpec `json:"expectedOutcomes,omitempty"`
 	Lang              string                    `json:"lang,omitempty"`
 	AllowPublicMemory bool                      `json:"allowPublicMemory,omitempty"`

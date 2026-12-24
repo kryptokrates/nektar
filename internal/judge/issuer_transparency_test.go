@@ -16,6 +16,8 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func openTestJudge(t *testing.T) (*judge.Service, *chain.Port) {
@@ -212,8 +214,8 @@ func TestGlobalOracleFraudProofSlashesAcrossBuyers(t *testing.T) {
 
 	// Buyer A records & broadcasts the self-verifying OracleFraudProof to the Hub!
 	rawOffer1, _ := json.Marshal(offer1)
-	if _, err := buyerASvc.RecordOracleFraudProof(ctx, core.OracleFraudProof{
-		Kind:           core.FraudKindOfferRootViolation,
+	if _, err := buyerASvc.RecordOracleFraudProof(ctx, protocol.OracleFraudProof{
+		Kind:           protocol.FraudKindOfferRootViolation,
 		ProviderPubHex: providerPub,
 		OfferID:        offer1.ID,
 		OfferRawJSON:   rawOffer1,

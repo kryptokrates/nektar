@@ -17,6 +17,8 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/abox"
 )
 
 const (
@@ -74,7 +76,7 @@ type LawBookArchiveProof struct {
 	GenesisIssuerPub     string                          `json:"genesisIssuerPub,omitempty"`
 	RotationChain        []contracts.RotationCert        `json:"rotationChain,omitempty"`
 	RevocationProofs     []AuditRevocationProof          `json:"revocationProofs,omitempty"`
-	ABoxTierCommitments  []core.ABoxTierCommitment       `json:"aboxTierCommitments,omitempty"`
+	ABoxTierCommitments  []abox.ABoxTierCommitment       `json:"aboxTierCommitments,omitempty"`
 	TierRulesCommitments []reasoning.TierRulesCommitment `json:"tierRulesCommitments,omitempty"`
 }
 
@@ -108,7 +110,7 @@ type LawBookZipVerifyResult struct {
 	FactsByTier       map[int][]string          `json:"factsByTier"`
 	RulesByTier       map[int][]string          `json:"rulesByTier"`
 	PolicyRules       []string                  `json:"policyRules,omitempty"`
-	ABoxIndex         *core.ShardABoxIndex      `json:"-"`
+	ABoxIndex         *abox.ShardABoxIndex      `json:"-"`
 	RulesDAG          *reasoning.TieredRulesDAG `json:"-"`
 	Reason            string                    `json:"reason,omitempty"`
 	RefusalCode       string                    `json:"refusalCode,omitempty"`
@@ -136,13 +138,13 @@ func ComputeLawBookManifestDigest(m LawBookArchiveManifest) ([]byte, error) {
 
 // BuildABoxEntryFromGroundAtom constructs a canonical core.ABoxEntry for any ground Mangle atom,
 // encoding fixed-width 8-byte big-endian epochs for `asserted_fact/3` and `retracted_key/2`.
-func BuildABoxEntryFromGroundAtom(tier int, atomStr, factHDP string) core.ABoxEntry {
+func BuildABoxEntryFromGroundAtom(tier int, atomStr, factHDP string) abox.ABoxEntry {
 	atom, ok := reasoning.ParseGroundFact(atomStr)
 	if !ok {
-		return core.ABoxEntry{
+		return abox.ABoxEntry{
 			Tier:      tier,
 			Predicate: "unknown",
-			OrderKey:  core.BuildABoxOrderKey("unknown", atomStr),
+			OrderKey:  abox.BuildABoxOrderKey("unknown", atomStr),
 			Atom:      atomStr,
 			FactHDP:   factHDP,
 		}
@@ -154,10 +156,10 @@ func BuildABoxEntryFromGroundAtom(tier int, atomStr, factHDP string) core.ABoxEn
 	}
 	if pred == "asserted_fact" && len(atom.Args) == 3 {
 		if ep, err := strconv.ParseUint(args[2], 10, 64); err == nil {
-			return core.ABoxEntry{
+			return abox.ABoxEntry{
 				Tier:      tier,
 				Predicate: pred,
-				OrderKey:  core.BuildRevisionOrderKey(pred, trimQuotes(args[0]), ep, trimQuotes(args[1])),
+				OrderKey:  abox.BuildRevisionOrderKey(pred, trimQuotes(args[0]), ep, trimQuotes(args[1])),
 				Atom:      atom.String(),
 				FactHDP:   factHDP,
 			}
@@ -165,19 +167,19 @@ func BuildABoxEntryFromGroundAtom(tier int, atomStr, factHDP string) core.ABoxEn
 	}
 	if pred == "retracted_key" && len(atom.Args) == 2 {
 		if ep, err := strconv.ParseUint(args[1], 10, 64); err == nil {
-			return core.ABoxEntry{
+			return abox.ABoxEntry{
 				Tier:      tier,
 				Predicate: pred,
-				OrderKey:  core.BuildRevisionOrderKey(pred, trimQuotes(args[0]), ep, ""),
+				OrderKey:  abox.BuildRevisionOrderKey(pred, trimQuotes(args[0]), ep, ""),
 				Atom:      atom.String(),
 				FactHDP:   factHDP,
 			}
 		}
 	}
-	return core.ABoxEntry{
+	return abox.ABoxEntry{
 		Tier:      tier,
 		Predicate: pred,
-		OrderKey:  core.BuildABoxOrderKey(pred, args...),
+		OrderKey:  abox.BuildABoxOrderKey(pred, args...),
 		Atom:      atom.String(),
 		FactHDP:   factHDP,
 	}
@@ -190,9 +192,9 @@ func trimQuotes(s string) string {
 	return s
 }
 
-func canonicalizeTierFacts(factsByTier map[int][]string) (map[int][]string, map[int][]core.ABoxEntry, int, error) {
+func canonicalizeTierFacts(factsByTier map[int][]string) (map[int][]string, map[int][]abox.ABoxEntry, int, error) {
 	norm := make(map[int][]string, len(factsByTier))
-	entries := make(map[int][]core.ABoxEntry, len(factsByTier))
+	entries := make(map[int][]abox.ABoxEntry, len(factsByTier))
 	total := 0
 	for tier, raw := range factsByTier {
 		var list []string
@@ -248,7 +250,7 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	aboxIdx, err := core.BuildShardABoxIndex(aboxEntries)
+	aboxIdx, err := abox.BuildShardABoxIndex(aboxEntries)
 	if err != nil {
 		return nil, nil, fmt.Errorf("lawbook_zip: build ABoxIndex: %w", err)
 	}
@@ -283,7 +285,7 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 			TierRootHex: core.ToHex(rulesDAG.TierRoots[tier]),
 		})
 	}
-	var aboxTierCommits []core.ABoxTierCommitment
+	var aboxTierCommits []abox.ABoxTierCommitment
 	for _, tier := range aboxIdx.TierOrder {
 		aboxTierCommits = append(aboxTierCommits, aboxIdx.Tiers[tier].Commitment())
 	}

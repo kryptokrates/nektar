@@ -85,7 +85,7 @@ var (
 	ValidateShardName               = memengine.ValidateShardName
 )
 
-func ownerPrincipal() policy.Principal           { return memengine.OwnerPrincipal() }
+func ownerPrincipal() policy.Principal            { return memengine.OwnerPrincipal() }
 func isOperatorPrincipal(p policy.Principal) bool { return memengine.IsOperatorPrincipal(p) }
 func verifyStoredFragmentLeaf(f store.FragmentRecord) bool {
 	return memengine.VerifyStoredFragmentLeaf(f)

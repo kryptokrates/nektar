@@ -85,9 +85,9 @@ func newFakeCompanionSpaceServer(t *testing.T, token string) (*fakeCompanionSpac
 					"ok":         true,
 					"headCommit": fc.heads[req.Space],
 					"result": map[string]any{
-						"importedCommits":  1,
+						"importedCommits":   1,
 						"importedFragments": 1,
-						"quarantineBranch": fc.quarantineOnImport,
+						"quarantineBranch":  fc.quarantineOnImport,
 					},
 				})
 				return

@@ -15,9 +15,10 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 // TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndWirewallet hammers durability & wallet custody on Testnet3:
@@ -169,7 +170,7 @@ func TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndWirewallet(t *testing.
 	guardedNode := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
 		Name:     "s08-guarded",
 		FundSats: 2_500,
-		SpendGuard: core.SpendGuardOpts{
+		SpendGuard: spendguard.SpendGuardOpts{
 			MaxFeeSatsPerTx: 500,
 			MaxSpendSatsDay: 200, // strictly below attempted 1,000 sat send!
 		},

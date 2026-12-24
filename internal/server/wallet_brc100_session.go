@@ -13,8 +13,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
-	"github.com/kryptokrates/nektar/internal/judge"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 const brc100SessionKVKey = "brc100_ui_session_v1"

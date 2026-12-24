@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -16,6 +15,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // BuildAndPublishServiceOffer constructs a signed Pay-Per-Use Capability Manifest for a local shard
@@ -181,7 +182,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		ABoxRoot:                scopedABoxRoot,
 		Version:                 nextVersion,
 		Status:                  "active",
-		SupportedVerdicts:       []string{string(core.VerdictProven), string(core.VerdictDenied), string(core.VerdictUnprovable)},
+		SupportedVerdicts:       []string{string(protocol.VerdictProven), string(protocol.VerdictDenied), string(protocol.VerdictUnprovable)},
 		QueryCapabilities:       caps,
 		RequiredInputs:          reqInputs,
 		ProhibitionPredicates:   prohibs,

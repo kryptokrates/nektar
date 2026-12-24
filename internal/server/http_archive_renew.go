@@ -7,14 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/receipt"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/receipt"
-	"github.com/kryptokrates/nektar/internal/verifycore"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func (a *App) registerArchiveRenewRoutes(mux *http.ServeMux) {
@@ -70,7 +70,7 @@ func (a *App) handleArchiveRenew(w http.ResponseWriter, r *http.Request) {
 	priorSum := sha256.Sum256(priorZip)
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
-		reason = core.ReanchorEvidenceRenewal
+		reason = protocol.ReanchorEvidenceRenewal
 	}
 	rec := verifycore.ArchiveRenewalRecord{
 		Version:            1,

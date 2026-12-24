@@ -14,37 +14,39 @@ import (
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // --- 3 Memory-First Rules MCP Tools (default "judge" profile) ---
 type MCPAssertFactEntry struct {
-	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
-	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
-	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
-	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
-	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms"`
-	Assertions  []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions"`
-	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Optional canonical iLang v5.0 source"`
-	Annotation  string                    `json:"annotation,omitempty" jsonschema:"Non-executable human display note"`
-	Refines     []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
-	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
+	Zone        string                        `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
+	Tier        int                           `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
+	Domain      string                        `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
+	Path        string                        `json:"path,omitempty" jsonschema:"Optional logical Git path"`
+	Atoms       []string                      `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms"`
+	Assertions  []protocol.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions"`
+	ILangSource string                        `json:"ilangSource,omitempty" jsonschema:"Optional canonical iLang v5.0 source"`
+	Annotation  string                        `json:"annotation,omitempty" jsonschema:"Non-executable human display note"`
+	Refines     []core.RefinementEdge         `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
+	CodePins    []core.CodePinRef             `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 }
 type MCPAssertFactInput struct {
-	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
-	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
-	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
-	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
-	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
-	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
-	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
-	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"PRIMARY: strict ground Mangle Datalog atoms, e.g. [\"allergy(\\\"maya\\\", \\\"penicillin\\\")\", \"med_request(\\\"maya\\\", \\\"ibuprofen\\\", 400)\"] (raw prose rejected)"`
-	Assertions  []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
-	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Advanced/optional: strict iLang v5.0 ::FACT blocks; prefer atoms[] or entries[] for domain facts"`
-	Annotation  string                    `json:"annotation,omitempty" jsonschema:"Non-executable human display note (never fed to Mangle)"`
-	Refines     []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement/premise edges"`
-	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
-	Entries     []MCPAssertFactEntry      `json:"entries,omitempty" jsonschema:"Optional multi-tier batch of fact groups committed in a single call"`
-	Anchor      bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV NektarAnchor"`
+	Space       string                        `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
+	Ledger      string                        `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard       string                        `json:"shard,omitempty" jsonschema:"Alias for space"`
+	Zone        string                        `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
+	Tier        int                           `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
+	Domain      string                        `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
+	Path        string                        `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
+	Atoms       []string                      `json:"atoms,omitempty" jsonschema:"PRIMARY: strict ground Mangle Datalog atoms, e.g. [\"allergy(\\\"maya\\\", \\\"penicillin\\\")\", \"med_request(\\\"maya\\\", \\\"ibuprofen\\\", 400)\"] (raw prose rejected)"`
+	Assertions  []protocol.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
+	ILangSource string                        `json:"ilangSource,omitempty" jsonschema:"Advanced/optional: strict iLang v5.0 ::FACT blocks; prefer atoms[] or entries[] for domain facts"`
+	Annotation  string                        `json:"annotation,omitempty" jsonschema:"Non-executable human display note (never fed to Mangle)"`
+	Refines     []core.RefinementEdge         `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement/premise edges"`
+	CodePins    []core.CodePinRef             `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
+	Entries     []MCPAssertFactEntry          `json:"entries,omitempty" jsonschema:"Optional multi-tier batch of fact groups committed in a single call"`
+	Anchor      bool                          `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV NektarAnchor"`
 }
 type MCPCommitRuleEntry struct {
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default) | policy"`
@@ -120,42 +122,42 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|list_mounts|ask_mounted_oracle"`
-	Space              string                       `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
-	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Alias for space"`
-	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for space"`
-	MaxTier            *int                         `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
-	IncludeRules       bool                         `json:"includeRules,omitempty" jsonschema:"For action=state: include tier-bounded predicates, requiredInputs, and visible rules inline"`
-	HubURL             string                       `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
-	OfferID            string                       `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, revoke_offer, or deploy_rulebook"`
-	Title              string                       `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer or deploy_rulebook"`
-	Summary            string                       `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rules validate (publish_offer or deploy_rulebook)"`
-	Category           string                       `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
-	AdjudicateURL      string                       `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
-	Tunnel             bool                         `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
-	MaxPublicTier      *int                         `json:"maxPublicTier,omitempty" jsonschema:"Highest Access Zone reachable by external paid callers (default: 0 Public; 25 Working Memory; Locked Vault >= 80 rejected)"`
-	VerdictPriceSats   uint64                       `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer or deploy_rulebook)"`
-	ABoxMode           string                       `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer or deploy_rulebook"`
-	TTLSeconds         int64                        `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer or deploy_rulebook)"`
-	ExpectedOutcomes   []hub.ExpectedVerdictSpec    `json:"expectedOutcomes,omitempty" jsonschema:"Optional documented example queries and expected verdicts in the signed Capability Manifest"`
-	Lang               string                       `json:"lang,omitempty" jsonschema:"Optional language for plain-language capability summaries (en|de)"`
-	FactEntries        []MCPAssertFactEntry         `json:"factEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier ground fact groups pre-validated and committed atomically"`
-	RuleEntries        []MCPCommitRuleEntry         `json:"ruleEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier stratified Horn clauses pre-validated and committed atomically"`
-	PublishOffer       bool                         `json:"publishOffer,omitempty" jsonschema:"For action=deploy_rulebook: also sign and publish Hub Capability Manifest in the same call"`
-	AnchorAfter        bool                         `json:"anchorAfter,omitempty" jsonschema:"For action=deploy_rulebook: anchor shard on BSV after committing facts and rules"`
-	Async              bool                         `json:"async,omitempty" jsonschema:"For action=anchor: start anchoring asynchronously and return immediately"`
-	IncludeTransitions bool                         `json:"includeTransitions,omitempty" jsonschema:"For action=anchor or action=state: include decision transition history inline"`
-	Predicates         []string                     `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
-	KeyRingReq         *lattice.KeyRingRequest      `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
-	KeyRing            map[string]any               `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
-	DomainEdges        []lattice.DomainEdge         `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
-	CounterpartyPubHex string                       `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
-	Query              string                       `json:"query,omitempty" jsonschema:"For action=ask_mounted_oracle: plain-English question for Public memory recall"`
-	QueryAtom          string                       `json:"queryAtom,omitempty" jsonschema:"For action=ask_mounted_oracle: optional formal ground query atom"`
-	QueryFacts         []string                     `json:"queryFacts,omitempty" jsonschema:"For action=ask_mounted_oracle: optional ephemeral input_*/req_*/case_* facts"`
-	MaxPriceSats       uint64                       `json:"maxPriceSats,omitempty" jsonschema:"For action=ask_mounted_oracle: optional per-call cap (clamped to owner's Trusted Mount maxPriceSats)"`
-	AllowPublicMemory  bool                         `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Public Markdown recall alongside Rules checks"`
-	MemorySpace        string                       `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Memory Space name for Public recall"`
+	Action             string                    `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|list_mounts|ask_mounted_oracle"`
+	Space              string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
+	Ledger             string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard              string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
+	MaxTier            *int                      `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
+	IncludeRules       bool                      `json:"includeRules,omitempty" jsonschema:"For action=state: include tier-bounded predicates, requiredInputs, and visible rules inline"`
+	HubURL             string                    `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
+	OfferID            string                    `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, revoke_offer, or deploy_rulebook"`
+	Title              string                    `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer or deploy_rulebook"`
+	Summary            string                    `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rules validate (publish_offer or deploy_rulebook)"`
+	Category           string                    `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
+	AdjudicateURL      string                    `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
+	Tunnel             bool                      `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
+	MaxPublicTier      *int                      `json:"maxPublicTier,omitempty" jsonschema:"Highest Access Zone reachable by external paid callers (default: 0 Public; 25 Working Memory; Locked Vault >= 80 rejected)"`
+	VerdictPriceSats   uint64                    `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer or deploy_rulebook)"`
+	ABoxMode           string                    `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer or deploy_rulebook"`
+	TTLSeconds         int64                     `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer or deploy_rulebook)"`
+	ExpectedOutcomes   []hub.ExpectedVerdictSpec `json:"expectedOutcomes,omitempty" jsonschema:"Optional documented example queries and expected verdicts in the signed Capability Manifest"`
+	Lang               string                    `json:"lang,omitempty" jsonschema:"Optional language for plain-language capability summaries (en|de)"`
+	FactEntries        []MCPAssertFactEntry      `json:"factEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier ground fact groups pre-validated and committed atomically"`
+	RuleEntries        []MCPCommitRuleEntry      `json:"ruleEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier stratified Horn clauses pre-validated and committed atomically"`
+	PublishOffer       bool                      `json:"publishOffer,omitempty" jsonschema:"For action=deploy_rulebook: also sign and publish Hub Capability Manifest in the same call"`
+	AnchorAfter        bool                      `json:"anchorAfter,omitempty" jsonschema:"For action=deploy_rulebook: anchor shard on BSV after committing facts and rules"`
+	Async              bool                      `json:"async,omitempty" jsonschema:"For action=anchor: start anchoring asynchronously and return immediately"`
+	IncludeTransitions bool                      `json:"includeTransitions,omitempty" jsonschema:"For action=anchor or action=state: include decision transition history inline"`
+	Predicates         []string                  `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
+	KeyRingReq         *lattice.KeyRingRequest   `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
+	KeyRing            map[string]any            `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
+	DomainEdges        []lattice.DomainEdge      `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
+	CounterpartyPubHex string                    `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
+	Query              string                    `json:"query,omitempty" jsonschema:"For action=ask_mounted_oracle: plain-English question for Public memory recall"`
+	QueryAtom          string                    `json:"queryAtom,omitempty" jsonschema:"For action=ask_mounted_oracle: optional formal ground query atom"`
+	QueryFacts         []string                  `json:"queryFacts,omitempty" jsonschema:"For action=ask_mounted_oracle: optional ephemeral input_*/req_*/case_* facts"`
+	MaxPriceSats       uint64                    `json:"maxPriceSats,omitempty" jsonschema:"For action=ask_mounted_oracle: optional per-call cap (clamped to owner's Trusted Mount maxPriceSats)"`
+	AllowPublicMemory  bool                      `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Public Markdown recall alongside Rules checks"`
+	MemorySpace        string                    `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Memory Space name for Public recall"`
 }
 
 type MCPVerifyJudgeInput struct {
@@ -423,38 +425,38 @@ func decodeOptionalKeyRingMap(raw map[string]any) (*lattice.KeyRing, error) {
 }
 
 type MCPAdjudicateCompactResult struct {
-	Verdict              core.AdjudicationVerdict  `json:"verdict"`
-	QueryAtom            string                    `json:"queryAtom"`
-	Space                string                    `json:"space,omitempty"`
-	Shard                string                    `json:"shard"`
-	ReceiptToken         string                    `json:"receiptToken"`
-	VerifyURL            string                    `json:"verifyUrl,omitempty"`
-	ReceiptVerifiedLocal bool                      `json:"receiptVerifiedLocal,omitempty"`
-	AnchorStatus         string                    `json:"anchorStatus,omitempty"`
-	Finality             string                    `json:"finality,omitempty"`
-	DerivedAtom          string                    `json:"derivedAtom,omitempty"`
-	RuleText             string                    `json:"ruleText,omitempty"`
-	DerivedTier          int                       `json:"derivedTier"`
-	Zone                 string                    `json:"zone,omitempty"`
-	TransitionID         string                    `json:"transitionId,omitempty"`
-	AnchorTxID           string                    `json:"anchorTxid,omitempty"`
-	ABoxRoot             string                    `json:"aboxRoot,omitempty"`
-	RulesRoot            string                    `json:"rulesRoot,omitempty"`
-	ClearanceRoot        string                    `json:"clearanceRoot,omitempty"`
-	DenialSource         string                    `json:"denialSource,omitempty"`
-	DiagnosticHint       string                    `json:"diagnosticHint,omitempty"`
-	AttestationOnly      bool                      `json:"attestationOnly,omitempty"`
-	HonestyNote          string                    `json:"honestyNote,omitempty"`
-	TruthNote            string                    `json:"truthNote,omitempty"`
-	CompiledOutput       *render.CompiledOutput    `json:"compiledOutput,omitempty"`
-	ILangEscalated       bool                      `json:"ilangEscalated,omitempty"`
-	EscalationID         string                    `json:"escalationId,omitempty"`
-	Failure              *core.FailurePresentation `json:"failure,omitempty"`
-	OfferID              string                    `json:"offerId,omitempty"`
-	PaidSats             uint64                    `json:"paidSats,omitempty"`
-	PaidTxID             string                    `json:"paidTxid,omitempty"`
-	VerifiedOffline      bool                      `json:"verifiedOffline,omitempty"`
-	RulesRootMatched     bool                      `json:"rulesRootMatched,omitempty"`
+	Verdict              protocol.AdjudicationVerdict  `json:"verdict"`
+	QueryAtom            string                        `json:"queryAtom"`
+	Space                string                        `json:"space,omitempty"`
+	Shard                string                        `json:"shard"`
+	ReceiptToken         string                        `json:"receiptToken"`
+	VerifyURL            string                        `json:"verifyUrl,omitempty"`
+	ReceiptVerifiedLocal bool                          `json:"receiptVerifiedLocal,omitempty"`
+	AnchorStatus         string                        `json:"anchorStatus,omitempty"`
+	Finality             string                        `json:"finality,omitempty"`
+	DerivedAtom          string                        `json:"derivedAtom,omitempty"`
+	RuleText             string                        `json:"ruleText,omitempty"`
+	DerivedTier          int                           `json:"derivedTier"`
+	Zone                 string                        `json:"zone,omitempty"`
+	TransitionID         string                        `json:"transitionId,omitempty"`
+	AnchorTxID           string                        `json:"anchorTxid,omitempty"`
+	ABoxRoot             string                        `json:"aboxRoot,omitempty"`
+	RulesRoot            string                        `json:"rulesRoot,omitempty"`
+	ClearanceRoot        string                        `json:"clearanceRoot,omitempty"`
+	DenialSource         string                        `json:"denialSource,omitempty"`
+	DiagnosticHint       string                        `json:"diagnosticHint,omitempty"`
+	AttestationOnly      bool                          `json:"attestationOnly,omitempty"`
+	HonestyNote          string                        `json:"honestyNote,omitempty"`
+	TruthNote            string                        `json:"truthNote,omitempty"`
+	CompiledOutput       *render.CompiledOutput        `json:"compiledOutput,omitempty"`
+	ILangEscalated       bool                          `json:"ilangEscalated,omitempty"`
+	EscalationID         string                        `json:"escalationId,omitempty"`
+	Failure              *protocol.FailurePresentation `json:"failure,omitempty"`
+	OfferID              string                        `json:"offerId,omitempty"`
+	PaidSats             uint64                        `json:"paidSats,omitempty"`
+	PaidTxID             string                        `json:"paidTxid,omitempty"`
+	VerifiedOffline      bool                          `json:"verifiedOffline,omitempty"`
+	RulesRootMatched     bool                          `json:"rulesRootMatched,omitempty"`
 }
 
 type MCPAdjudicateBatchCompactResult struct {

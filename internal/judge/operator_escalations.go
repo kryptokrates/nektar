@@ -6,11 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/kryptokrates/nektar-core/store"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const defaultBRC181EscalationTTLSec = 15 * 60 // 15 minutes fail-closed hold
@@ -57,12 +57,12 @@ func (s *Service) PendingBRC181EscalationCount() int {
 // EscalationDecisionResult summarizes the attended operator's decision and re-check outcome
 // for held Secret Door (`door_unlock`) and iLang (`ilang_judge`) escalations.
 type EscalationDecisionResult struct {
-	Status     string                       `json:"status"` // approved_executed | approved_rejected_on_reentry | denied
-	Escalation store.BRC181EscalationRecord `json:"escalation"`
-	Failure    *core.FailurePresentation    `json:"failure,omitempty"`
+	Status     string                        `json:"status"` // approved_executed | approved_rejected_on_reentry | denied
+	Escalation store.BRC181EscalationRecord  `json:"escalation"`
+	Failure    *protocol.FailurePresentation `json:"failure,omitempty"`
 }
 
-type escalationFinalizer func(status, txid, errMsg string, failure *core.FailurePresentation, _ any, _ any) *EscalationDecisionResult
+type escalationFinalizer func(status, txid, errMsg string, failure *protocol.FailurePresentation, _ any, _ any) *EscalationDecisionResult
 
 // DecideBRC181Escalation atomically claims a pending escalation (`status='deciding'`), scrubs raw
 // payload data on every terminal transition, and on approval re-checks drift guards for
@@ -84,7 +84,7 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 	}
 	cleanNote := strings.TrimSpace(note)
 
-	finalize := func(status, txid, errMsg string, failure *core.FailurePresentation, _ any, _ any) *EscalationDecisionResult {
+	finalize := func(status, txid, errMsg string, failure *protocol.FailurePresentation, _ any, _ any) *EscalationDecisionResult {
 		decidedAt := time.Now().Unix()
 		_ = s.db.FinalizeBRC181Escalation(rec.ID, status, txid, errMsg, cleanNote, decidedAt)
 		rec.Status = status
@@ -116,7 +116,7 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 		case "gate_strict":
 			detail = "An operator explicitly declined this strict Glass Wall tool request. No PROVEN receipt was issued."
 		}
-		fail := core.NewPermissionDeniedFailure("ERR_OPERATOR_DECLINED", "Declined by Operator", detail)
+		fail := protocol.NewPermissionDeniedFailure("ERR_OPERATOR_DECLINED", "Declined by Operator", detail)
 		fail.EscalationID = rec.ID
 		fail.VaultID = rec.VaultID
 		return finalize("denied", "", "operator declined", &fail, nil, nil), nil
@@ -124,7 +124,7 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 
 	sum := sha256.Sum256(rec.RequestJSON)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), rec.RequestSHA256) {
-		fail := core.NewInvalidRequestFailure("ERR_ESCALATION_INTEGRITY", "Held Request Integrity Mismatch", "The held payload failed integrity validation and was discarded.")
+		fail := protocol.NewInvalidRequestFailure("ERR_ESCALATION_INTEGRITY", "Held Request Integrity Mismatch", "The held payload failed integrity validation and was discarded.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "held payload sha256 mismatch", &fail, nil, nil), nil
 	}
@@ -137,7 +137,7 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 	case "gate_strict":
 		return s.reenterGateStrictEscalation(ctx, rec, finalize), nil
 	default:
-		fail := core.NewInvalidRequestFailure("ERR_UNSUPPORTED_ESCALATION_KIND", "Unsupported Escalation Kind", "Only door_unlock, ilang_judge, and gate_strict operator escalations are supported.")
+		fail := protocol.NewInvalidRequestFailure("ERR_UNSUPPORTED_ESCALATION_KIND", "Unsupported Escalation Kind", "Only door_unlock, ilang_judge, and gate_strict operator escalations are supported.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "unsupported escalation kind: "+rec.Kind, &fail, nil, nil), nil
 	}

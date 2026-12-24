@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
@@ -19,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
@@ -213,9 +214,9 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleRenderCompile(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ProvenAssertions []core.CanonicalAssertion `json:"provenAssertions"`
-		Plan             *render.PresentationPlan  `json:"plan,omitempty"`
-		ConsensusTimeMS  int64                     `json:"consensusTimeMs,omitempty"`
+		ProvenAssertions []protocol.CanonicalAssertion `json:"provenAssertions"`
+		Plan             *render.PresentationPlan      `json:"plan,omitempty"`
+		ConsensusTimeMS  int64                         `json:"consensusTimeMs,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -539,7 +540,7 @@ func writeErr(w http.ResponseWriter, code int, err error) {
 	if err != nil {
 		msg = err.Error()
 		if nwallet.IsWalletUserDeclinedError(err) {
-			failure := core.NewWalletDeclinedFailure("")
+			failure := protocol.NewWalletDeclinedFailure("")
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error":   msg,
 				"code":    failure.Code,
@@ -548,7 +549,7 @@ func writeErr(w http.ResponseWriter, code int, err error) {
 			return
 		}
 		if errors.Is(err, nwallet.ErrBroadcastUnknown) {
-			failure := core.NewDesktopUncertainDeliveryFailure("")
+			failure := protocol.NewDesktopUncertainDeliveryFailure("")
 			writeJSON(w, http.StatusBadGateway, map[string]any{
 				"error":   msg,
 				"code":    failure.Code,

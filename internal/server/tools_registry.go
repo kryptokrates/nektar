@@ -12,12 +12,13 @@ import (
 	"github.com/kryptokrates/nektar-core/autonomy"
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // isValidToolProfile reports whether profile is a recognized server tool profile.
@@ -49,12 +50,12 @@ type ToolSpec struct {
 
 // Toolbox is the single source of truth backing MCP stdio/HTTP and REST /v1/tools/{name}.
 type Toolbox struct {
-	mem           *judge.Service
-	disc          *discovery.Service
-	hubNode       *hub.Node
-	verdictStore  *verdictstore.Store
-	watchdog      *autonomy.Watchdog
-	backupMgr     *backup.Manager
+	mem               *judge.Service
+	disc              *discovery.Service
+	hubNode           *hub.Node
+	verdictStore      *verdictstore.Store
+	watchdog          *autonomy.Watchdog
+	backupMgr         *backup.Manager
 	profile           string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
 	httpClient        *http.Client
 	dataDir           string
@@ -78,7 +79,7 @@ func NewToolbox(mem *judge.Service, disc *discovery.Service, hubNode *hub.Node, 
 		disc:       disc,
 		hubNode:    hubNode,
 		profile:    prof,
-		httpClient: core.SafeHTTPClientForNetwork(netName, 15*time.Second),
+		httpClient: sysutil.SafeHTTPClientForNetwork(netName, 15*time.Second),
 	}
 }
 
@@ -295,12 +296,20 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		// 3 Rules core tools (`judge` default profile):
 		"rules":      tb.callRulesTool,
 		"adjudicate": tb.callAdjudicateTool,
-		"verify":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyJudge) },
+		"verify": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return callTypedTool(ctx, raw, tb.ExecVerifyJudge)
+		},
 		// Extended operator tools (`NEKTAR_TOOL_PROFILE=operator`):
-		"network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNetworkMECE) },
-		"node":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },
-		"security": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSecurityMECE) },
-		"store":    tb.callStoreTool,
+		"network": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return callTypedTool(ctx, raw, tb.ExecNetworkMECE)
+		},
+		"node": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return callTypedTool(ctx, raw, tb.ExecNodeMECE)
+		},
+		"security": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return callTypedTool(ctx, raw, tb.ExecSecurityMECE)
+		},
+		"store": tb.callStoreTool,
 	}
 }
 

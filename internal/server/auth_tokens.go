@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // IsContainerEnv reports whether Nektar is running inside a Docker/OCI container.
@@ -62,7 +63,7 @@ func ShouldRequireAuth(listenAddr, publicURL, network string) bool {
 	if os.Getenv("NEKTAR_TRUST_PROXY") == "1" {
 		return true
 	}
-	if core.NormalizeNetwork(network) == "main" {
+	if protocol.NormalizeNetwork(network) == "main" {
 		return true
 	}
 	return os.Getenv("NEKTAR_INSECURE_LOOPBACK") != "1"
@@ -163,7 +164,7 @@ func ResolveOrGenerateTokens(dataDir, apiTok, opTok string, requireAuth bool) (h
 func ReadOrCreateTokenFile(path string) (string, bool, error) {
 	if raw, err := os.ReadFile(path); err == nil {
 		if s := strings.TrimSpace(string(raw)); len(s) >= 16 {
-			_ = core.HardenSecretFileACL(path)
+			_ = sysutil.HardenSecretFileACL(path)
 			return s, false, nil
 		}
 	} else if !os.IsNotExist(err) {
@@ -199,7 +200,7 @@ func ReadOrCreateTokenFile(path string) (string, bool, error) {
 		_ = os.Remove(path)
 		return "", false, fmt.Errorf("close token %s: %w", path, cErr)
 	}
-	_ = core.HardenSecretFileACL(path)
+	_ = sysutil.HardenSecretFileACL(path)
 	return tok, true, nil
 }
 
@@ -215,7 +216,7 @@ func readExistingTokenOnRace(path string, openErr error) (string, error) {
 	if len(s) < 16 {
 		return "", fmt.Errorf("existing token %s is invalid", path)
 	}
-	_ = core.HardenSecretFileACL(path)
+	_ = sysutil.HardenSecretFileACL(path)
 	return s, nil
 }
 
@@ -242,7 +243,7 @@ func HardenDataDirSecretACLs(dataDir string) {
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}
-		_ = core.HardenSecretFileACL(p)
+		_ = sysutil.HardenSecretFileACL(p)
 	}
 }
 

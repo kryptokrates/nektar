@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/memengine"
@@ -20,6 +19,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 type brutalTestEnv struct {
@@ -96,7 +97,7 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 	if err != nil {
 		t.Fatalf("Test #0 adjudicate prose: %v", err)
 	}
-	if unprov.Verdict != core.VerdictUnprovable {
+	if unprov.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("Test #0 FAIL: prose-only shard must yield UNPROVABLE, got %s", unprov.Verdict)
 	}
 
@@ -133,7 +134,7 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 	if err != nil {
 		t.Fatalf("Test #0 adjudicate formal: %v", err)
 	}
-	if proven.Verdict != core.VerdictProven || proven.Bundle == nil {
+	if proven.Verdict != protocol.VerdictProven || proven.Bundle == nil {
 		t.Fatalf("Test #0 FAIL: expected PROVEN with bundle, got %s", proven.Verdict)
 	}
 	zipBytes, man, err := env.svc.ExportLawBookZip(env.ctx, shard, nil)
@@ -208,7 +209,7 @@ func runBrutalTest2ForgedILangJudgeAndFake10000(t *testing.T, env *brutalTestEnv
 	if err != nil {
 		t.Fatalf("Test #2a adjudicate: %v", err)
 	}
-	if res1.Verdict != core.VerdictDenied || !res1.ILangForged || res1.ILangEscalated {
+	if res1.Verdict != protocol.VerdictDenied || !res1.ILangForged || res1.ILangEscalated {
 		t.Fatalf("Test #2a FAIL: spoofed ::JUDGE MUST clamp fail-closed to M8 DENIED, got %+v", res1)
 	}
 
@@ -252,7 +253,7 @@ func runBrutalTest3DishonestAIProseOutputCompiler(t *testing.T, env *brutalTestE
 	if err != nil {
 		t.Fatalf("Test #3 adjudicate: %v", err)
 	}
-	if res.Verdict != core.VerdictProven || res.CompiledOutput == nil {
+	if res.Verdict != protocol.VerdictProven || res.CompiledOutput == nil {
 		t.Fatalf("Test #3 FAIL: expected PROVEN with CompiledOutput, got %+v", res)
 	}
 	if res.CompiledOutput.Mode != "deterministic_fallback" || res.CompiledOutput.FallbackReason == "" {
@@ -398,7 +399,7 @@ func runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t *testing.T, env *brutalTe
 	if err != nil {
 		t.Fatalf("Test #5a adjudicate L80 with L25: %v", err)
 	}
-	if l80Res.Verdict != core.VerdictUnprovable {
+	if l80Res.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("Test #5a FAIL: L25 KeyRing MUST NOT derive L80 fact, got %s", l80Res.Verdict)
 	}
 
@@ -414,7 +415,7 @@ func runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t *testing.T, env *brutalTe
 	if err != nil {
 		t.Fatalf("Test #5b adjudicate revoked: %v", err)
 	}
-	if revRes.Verdict != core.VerdictDenied {
+	if revRes.Verdict != protocol.VerdictDenied {
 		t.Fatalf("Test #5b FAIL: L0 revocation MUST yield DENIED, got %s", revRes.Verdict)
 	}
 
@@ -478,7 +479,7 @@ func runBrutalTest6SelectiveForgettingAnd1BitTamper(t *testing.T, env *brutalTes
 	if err != nil {
 		t.Fatalf("Test #6c adjudicate after forget: %v", err)
 	}
-	if afterForget.Verdict != core.VerdictUnprovable {
+	if afterForget.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("Test #6c FAIL: forgotten secret MUST become UNPROVABLE, got %s", afterForget.Verdict)
 	}
 	// Historical PROVEN bundle from Test #0 still verifies offline after shredding!
@@ -680,7 +681,7 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 	if err != nil {
 		t.Fatalf("Test #9d adjudicate today: %v", err)
 	}
-	if nowRes.Verdict != core.VerdictUnprovable {
+	if nowRes.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("Test #9d FAIL: after Epoch 2 tightening to 3000, 4500 MUST be UNPROVABLE, got %s", nowRes.Verdict)
 	}
 
@@ -694,7 +695,7 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 	if err != nil {
 		t.Fatalf("Test #9e adjudicate atAnchor=0: %v", err)
 	}
-	if histRes.Verdict != core.VerdictProven || histRes.Bundle == nil {
+	if histRes.Verdict != protocol.VerdictProven || histRes.Bundle == nil {
 		t.Fatalf("Test #9e FAIL: time-travel atAnchor=0 MUST derive PROVEN, got %s", histRes.Verdict)
 	}
 	vr, err := verifycore.VerifyAuditBundle(env.ctx, histRes.Bundle, verifycore.AuditVerifyOptions{

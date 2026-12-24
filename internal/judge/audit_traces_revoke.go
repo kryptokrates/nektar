@@ -9,6 +9,8 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // RevokeBorgMemberAndRotateEpoch removes memberPubHex from groupID, records SMT revocation,
@@ -56,7 +58,7 @@ func (s *Service) collectCleanAuditSessionSteps(
 	ctx context.Context,
 	space, sessID string,
 	acc *auditTraceAccumulator,
-) ([]core.CanonicalTransition, error) {
+) ([]protocol.CanonicalTransition, error) {
 	sessRecs, sErr := s.db.ListSessionTraces(space, sessID, 256)
 	if sErr != nil {
 		return nil, sErr
@@ -69,7 +71,7 @@ func (s *Service) collectCleanAuditSessionSteps(
 			return nil, nil
 		}
 	}
-	steps := make([]core.CanonicalTransition, 0, len(sessRecs))
+	steps := make([]protocol.CanonicalTransition, 0, len(sessRecs))
 	for _, sr := range sessRecs {
 		evKey := fmt.Sprintf("%s#%d", sr.Shard, sr.Seq)
 		if !acc.seenTraceKeys[evKey] {
@@ -100,7 +102,7 @@ func (s *Service) populateAuditExecutionTraces(ctx context.Context, bundle *Audi
 		seenTraceKeys:   make(map[string]bool),
 		traceEv:         make(map[string]AuditFragmentEvidence),
 	}
-	bySession := make(map[string][]core.CanonicalTransition)
+	bySession := make(map[string][]protocol.CanonicalTransition)
 	sessionsToLoad := make(map[string]string)
 
 	for _, citeRef := range bundle.Receipt.FragmentRefs {

@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/backup"
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func (tb *Toolbox) doctorMainnetAndHubChecks(ctx context.Context, in DoctorToolInput) ([]DoctorCheck, []string) {
@@ -52,7 +53,7 @@ func (tb *Toolbox) doctorMainnetAndHubChecks(ctx context.Context, in DoctorToolI
 				continue
 			}
 			checked++
-			if err := core.VerifySecretFileACL(p); err != nil {
+			if err := sysutil.VerifySecretFileACL(p); err != nil {
 				bad = append(bad, filepath.Base(p)+": "+err.Error())
 			}
 		}
@@ -76,7 +77,7 @@ func (tb *Toolbox) doctorMainnetAndHubChecks(ctx context.Context, in DoctorToolI
 		}
 
 		// 2. Disk free capacity (>= 5 GiB & >= 8% recommended, < 1 GiB or < 3% critical).
-		if ds, err := core.DiskUsage(dataDir); err == nil {
+		if ds, err := sysutil.DiskUsage(dataDir); err == nil {
 			st := "green"
 			switch {
 			case ds.FreeBytes < (1<<30) || (ds.TotalBytes > 0 && ds.AvailRatio < 0.03):

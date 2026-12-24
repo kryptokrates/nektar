@@ -10,10 +10,11 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func runMCPBridgeWithCredential(ctx context.Context, credPath, identityPath, serverURL, dataDir, netName string) error {
@@ -53,7 +54,7 @@ func cmdMCP(args []string) error {
 	serverFlag := fs.String("server", os.Getenv("NEKTAR_SERVER_URL"), "Target Judge server URL when using -credential")
 	direct := fs.Bool("direct", false, "Force in-process stdio MCP instead of bridging to a running daemon")
 	_ = fs.Parse(args)
-	normClient := core.NormalizeDockClientID(*clientFlag)
+	normClient := sysutil.NormalizeDockClientID(*clientFlag)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -65,7 +66,7 @@ func cmdMCP(args []string) error {
 	effNet := *netName
 	effDir := *dataDir
 	if effNet == "" && os.Getenv("NEKTAR_NETWORK") == "" {
-		if prof, ok := core.ReadActiveProfile(""); ok && prof.Network != "" {
+		if prof, ok := protocol.ReadActiveProfile(""); ok && prof.Network != "" {
 			effNet = prof.Network
 		}
 	}
@@ -88,7 +89,7 @@ func cmdMCP(args []string) error {
 		}
 		baseTok := info.EffectiveDockToken()
 		if normClient != "" && info != nil && info.DockToken != "" {
-			return core.DeriveClientDockToken(info.DockToken, normClient)
+			return sysutil.DeriveClientDockToken(info.DockToken, normClient)
 		}
 		return baseTok
 	}

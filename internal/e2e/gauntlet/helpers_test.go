@@ -14,13 +14,14 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 type gauntletNode struct {
@@ -43,7 +44,7 @@ type gauntletNodeOpts struct {
 	withHub       bool
 	gaspPeers     []string
 	denyList      *policy.DenyList
-	spendGuard    core.SpendGuardOpts
+	spendGuard    spendguard.SpendGuardOpts
 	apiToken      string
 	operatorToken string
 	withHTTP      bool
@@ -58,7 +59,7 @@ func openGauntletNode(t *testing.T, ctx context.Context, opts gauntletNodeOpts) 
 
 	sg := opts.spendGuard
 	if sg.MaxFeeSatsPerTx == 0 && sg.MaxSpendSatsDay == 0 {
-		sg = core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 5_000_000}
+		sg = spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 5_000_000}
 	}
 	port, err := chain.Open(ctx, chain.Config{
 		Network:           "memory",

@@ -17,6 +17,9 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 func readLawBookZipEntries(zipBytes []byte) (map[string][]byte, error) {
@@ -146,7 +149,7 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 	if err != nil {
 		return nil, err
 	}
-	aboxIdx, err := core.BuildShardABoxIndex(aboxEntries)
+	aboxIdx, err := abox.BuildShardABoxIndex(aboxEntries)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +223,7 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 
 func validateLawBookZipSemantics(
 	normFacts map[int][]string,
-	aboxIdx *core.ShardABoxIndex,
+	aboxIdx *abox.ShardABoxIndex,
 	normRules map[int][]string,
 	rulesDAG *reasoning.TieredRulesDAG,
 ) error {
@@ -328,7 +331,7 @@ func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBo
 		if !strings.EqualFold(rp.SMTProof.KeyHex, hex.EncodeToString(kd[:])) {
 			return false, fmt.Errorf("lawbook_zip: SMT proof key mismatch for %s", rp.KeyID)
 		}
-		if err := core.VerifySMTProof(rp.SMTProof, strings.TrimSpace(rp.SMTRootHex)); err != nil {
+		if err := merkle.VerifySMTProof(rp.SMTProof, strings.TrimSpace(rp.SMTRootHex)); err != nil {
 			return false, fmt.Errorf("lawbook_zip: invalid SMT non-revocation proof for %s: %w", rp.KeyID, err)
 		}
 	}

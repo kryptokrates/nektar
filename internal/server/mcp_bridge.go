@@ -15,8 +15,10 @@ import (
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // DaemonInfo is written atomically to <dataDir>/daemon.json while `nektar serve` is running,
@@ -172,7 +174,7 @@ func detectLiveDaemonAtFile(path string) (*DaemonInfo, bool) {
 	if err := json.Unmarshal(b, &info); err != nil || info.URL == "" {
 		return nil, false
 	}
-	if !core.IsLoopbackEndpointURL(info.URL) {
+	if !sysutil.IsLoopbackEndpointURL(info.URL) {
 		return nil, false
 	}
 	if info.AuthToken == "" && info.Token != "" {
@@ -241,8 +243,8 @@ func DetectAnyLiveDaemonInHome(home, preferredDir string) (*DaemonInfo, bool) {
 		add(DaemonInfoPath(preferredDir))
 	}
 	if strings.TrimSpace(home) != "" {
-		if prof, ok := core.ReadActiveProfile(filepath.Join(home, ".nektar")); ok && prof.Network != "" {
-			add(DaemonInfoPath(core.ProfileDataDir(filepath.Join(home, ".nektar"), prof.Network)))
+		if prof, ok := protocol.ReadActiveProfile(filepath.Join(home, ".nektar")); ok && prof.Network != "" {
+			add(DaemonInfoPath(protocol.ProfileDataDir(filepath.Join(home, ".nektar"), prof.Network)))
 		}
 		add(ActiveDaemonPointerPath(home))
 		add(filepath.Join(home, ".nektar", "test", "daemon.json"))
@@ -431,7 +433,7 @@ func verifyDaemonNetworkMatch(hc *http.Client, daemonURL, expectedNet string) er
 	if want == "" {
 		return nil
 	}
-	want = core.NormalizeNetwork(want)
+	want = protocol.NormalizeNetwork(want)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, strings.TrimRight(daemonURL, "/")+"/v1/health", nil)
 	if err != nil {
 		return err
@@ -448,9 +450,9 @@ func verifyDaemonNetworkMatch(hc *http.Client, daemonURL, expectedNet string) er
 		Network string `json:"network"`
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&h) == nil && strings.TrimSpace(h.Network) != "" {
-		got := core.NormalizeNetwork(h.Network)
+		got := protocol.NormalizeNetwork(h.Network)
 		if got != want {
-			return fmt.Errorf("%w: mcp bridge expected network %q, live daemon at %s is on %q", core.ErrCrossNetworkArtifact, want, daemonURL, got)
+			return fmt.Errorf("%w: mcp bridge expected network %q, live daemon at %s is on %q", protocol.ErrCrossNetworkArtifact, want, daemonURL, got)
 		}
 	}
 	return nil

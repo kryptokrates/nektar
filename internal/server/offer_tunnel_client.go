@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/hub"
 	"io"
 	"log"
 	"net/http"
@@ -19,8 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -114,7 +114,7 @@ func (a *App) offerTunnelHTTPClient(timeout time.Duration) *http.Client {
 	if allowLocal {
 		return &http.Client{Timeout: timeout}
 	}
-	return core.SafeHTTPClientForNetwork(netName, timeout)
+	return sysutil.SafeHTTPClientForNetwork(netName, timeout)
 }
 
 func (a *App) runOfferTunnelLoop(ctx context.Context, hubURL string) {

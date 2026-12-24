@@ -12,9 +12,10 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
@@ -71,7 +72,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 			`asserted_fact("tx_limit:eur", 5000, 1)`,
 			`request_spend("agent-1", "eur", 4500)`,
 		},
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A1",
 			Subject:     "Alice",
 			SubjectType: "person",
@@ -167,7 +168,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	var passList struct {
-		Count  int                       `json:"count"`
+		Count  int                      `json:"count"`
 		Passes []judge.AccessPassRecord `json:"passes"`
 	}
 	_ = json.NewDecoder(listResp.Body).Decode(&passList)

@@ -21,8 +21,10 @@ import (
 	bstoreprovider "github.com/lightwebinc/bstore/provider"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 const (
@@ -136,7 +138,7 @@ func runBstoreProvider(ctx context.Context, cfgPath string) error {
 		// 2. OS Disk-Free Circuit Breaker (`statfs`) on write/upload paths before ENOSPC wedges SQLite/state.log.
 		isWrite := r.Method == http.MethodPost || r.Method == http.MethodPut
 		if isWrite && (strings.HasPrefix(r.URL.Path, "/chirp/v1/uploads") || r.URL.Path == "/submit") {
-			if dErr := core.CheckDiskCircuitBreaker(cfg.Data, defaultBstoreMinFreeDiskBytes, defaultBstoreMinFreeDiskRatio); dErr != nil {
+			if dErr := sysutil.CheckDiskCircuitBreaker(cfg.Data, defaultBstoreMinFreeDiskBytes, defaultBstoreMinFreeDiskRatio); dErr != nil {
 				http.Error(w, dErr.Error(), http.StatusInsufficientStorage)
 				return
 			}
@@ -145,8 +147,8 @@ func runBstoreProvider(ctx context.Context, cfgPath string) error {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/chirp/v1/uploads") {
 			if powBits > 0 && strings.TrimSpace(r.Header.Get("X-BSV-Payment")) == "" {
 				now := time.Now().UTC()
-				if pErr := core.VerifyPoWSolution(core.ProcessHMACSalt(), "bstore-upload", powBits, r.Header.Get("X-Nektar-PoW"), now); pErr != nil {
-					chal := core.IssuePoWChallenge(core.ProcessHMACSalt(), "bstore-upload", powBits, now)
+				if pErr := protocol.VerifyPoWSolution(sysutil.ProcessHMACSalt(), "bstore-upload", powBits, r.Header.Get("X-Nektar-PoW"), now); pErr != nil {
+					chal := protocol.IssuePoWChallenge(sysutil.ProcessHMACSalt(), "bstore-upload", powBits, now)
 					w.Header().Set("X-Nektar-PoW-Challenge", chal)
 					http.Error(w, "solve X-Nektar-PoW-Challenge in X-Nektar-PoW header", http.StatusTooManyRequests)
 					return

@@ -3,13 +3,13 @@ package judge
 import (
 	"context"
 	"encoding/hex"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/verifycore"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
@@ -50,7 +50,7 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 		Shard:      "compliance",
 		Tier:       25,
 		Annotation: "Recorded from verified customer preference form (non-executable display note).",
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A042",
 			Subject:     "Alice",
 			SubjectType: "person",
@@ -72,7 +72,7 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 	if _, err := svc.AssertFact(ctx, AssertFactInput{
 		Shard: "compliance",
 		Tier:  25,
-		Assertions: []core.CanonicalAssertion{{
+		Assertions: []protocol.CanonicalAssertion{{
 			ID:          "A043",
 			Subject:     "Alice",
 			SubjectType: "person",

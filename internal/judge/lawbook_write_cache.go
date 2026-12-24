@@ -3,11 +3,11 @@ package judge
 import (
 	"context"
 	"fmt"
-	"strings"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"strings"
+
+	"github.com/kryptokrates/nektar-core/abox"
 )
 
 // activeShardWriteState memoizes a shard's unlocked owner ABox + TBox state between sequential
@@ -21,12 +21,12 @@ type activeShardWriteState struct {
 	ontologyHead    string
 	factsByTier     map[int][]string
 	rulesByTier     map[int][]string
-	entriesByTier   map[int][]core.ABoxEntry
+	entriesByTier   map[int][]abox.ABoxEntry
 	preparsedFacts  []reasoning.PreparsedFact
 	seenFactSet     map[string]struct{}
 	rulesDAG        *reasoning.TieredRulesDAG
 	consistencyProg *reasoning.CompiledProgram
-	aboxIdx         *core.ShardABoxIndex
+	aboxIdx         *abox.ShardABoxIndex
 	factCount       int
 	ruleCount       int
 }
@@ -110,7 +110,7 @@ func (s *Service) loadOrReuseWriteStateLocked(
 	if err != nil {
 		return nil, fmt.Errorf("memory: compile consistency program: %w", err)
 	}
-	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
+	aboxIdx, err := abox.BuildShardABoxIndex(entriesByTier)
 	if err != nil {
 		return nil, err
 	}
@@ -383,12 +383,12 @@ func (s *Service) commitLawBookIncrementalLocked(
 	nextABoxIdx := ws.aboxIdx
 	if len(newAtoms) > 0 {
 		baseEntries := ws.entriesByTier[tier]
-		tierEntries := make([]core.ABoxEntry, len(baseEntries), len(baseEntries)+len(newAtoms))
+		tierEntries := make([]abox.ABoxEntry, len(baseEntries), len(baseEntries)+len(newAtoms))
 		copy(tierEntries, baseEntries)
 		for _, a := range newAtoms {
 			tierEntries = append(tierEntries, buildABoxEntryForAtom(tier, a, res.HDP))
 		}
-		nextABoxIdx, err = core.OverlayTierABoxIndex(ws.aboxIdx, tier, tierEntries)
+		nextABoxIdx, err = abox.OverlayTierABoxIndex(ws.aboxIdx, tier, tierEntries)
 		if err != nil {
 			return nil, nil, err
 		}

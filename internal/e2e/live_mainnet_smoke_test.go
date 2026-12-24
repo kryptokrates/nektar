@@ -22,7 +22,8 @@ import (
 //     answer live `POST /lookup` queries without error, AND block public `GET /metrics` (401/403/404).
 //
 // Run explicitly:
-//   go test -mod=readonly -tags=live_smoke -v -run TestLiveMainnetOverlayAndQuorumSmoke ./internal/e2e
+//
+//	go test -mod=readonly -tags=live_smoke -v -run TestLiveMainnetOverlayAndQuorumSmoke ./internal/e2e
 func TestLiveMainnetOverlayAndQuorumSmoke(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

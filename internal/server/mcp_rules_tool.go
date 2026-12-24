@@ -30,43 +30,43 @@ type MCPRulesEntry struct {
 // It consolidates Rules inspection (`list|schema|state|transitions|export_zip`) and authoring
 // (`add_facts|add_rules`) under plain-English `zone` ("public" | "working_memory" | "locked_vault").
 type MCPRulesInput struct {
-	Action             string            `json:"action"`
-	Space              string            `json:"space,omitempty"`
-	Ledger             string            `json:"ledger,omitempty"`
-	Shard              string            `json:"shard,omitempty"`
-	Zone               string            `json:"zone,omitempty"`
-	MaxZone            string            `json:"maxZone,omitempty"`
-	Tier               int               `json:"tier,omitempty"`
-	MaxTier            *int              `json:"maxTier,omitempty"`
-	Kind               string            `json:"kind,omitempty"`
-	Domain             string            `json:"domain,omitempty"`
-	Path               string            `json:"path,omitempty"`
-	Atoms              []string          `json:"atoms,omitempty"`
-	Rules              []string          `json:"rules,omitempty"`
+	Action             string               `json:"action"`
+	Space              string               `json:"space,omitempty"`
+	Ledger             string               `json:"ledger,omitempty"`
+	Shard              string               `json:"shard,omitempty"`
+	Zone               string               `json:"zone,omitempty"`
+	MaxZone            string               `json:"maxZone,omitempty"`
+	Tier               int                  `json:"tier,omitempty"`
+	MaxTier            *int                 `json:"maxTier,omitempty"`
+	Kind               string               `json:"kind,omitempty"`
+	Domain             string               `json:"domain,omitempty"`
+	Path               string               `json:"path,omitempty"`
+	Atoms              []string             `json:"atoms,omitempty"`
+	Rules              []string             `json:"rules,omitempty"`
 	Annotation         string               `json:"annotation,omitempty"`
 	Entries            []MCPRulesEntry      `json:"entries,omitempty"`
 	FactEntries        []MCPAssertFactEntry `json:"factEntries,omitempty"`
 	RuleEntries        []MCPCommitRuleEntry `json:"ruleEntries,omitempty"`
 	IncludeRules       bool                 `json:"includeRules,omitempty"`
-	IncludeTransitions bool              `json:"includeTransitions,omitempty"`
-	KeyRing            map[string]any    `json:"keyRing,omitempty"`
-	Anchor             bool              `json:"anchor,omitempty"`
-	Async              bool              `json:"async,omitempty"`
-	HubURL             string            `json:"hubUrl,omitempty"`
-	OfferID            string            `json:"offerId,omitempty"`
-	Title              string            `json:"title,omitempty"`
-	Summary            string            `json:"summary,omitempty"`
-	ILangSource        string            `json:"ilangSource,omitempty"`
-	Prose              string            `json:"prose,omitempty"`
-	Scope              string            `json:"scope,omitempty"`
-	Tunnel             bool              `json:"tunnel,omitempty"`
-	VerdictPriceSats   uint64            `json:"verdictPriceSats,omitempty"`
-	Query              string            `json:"query,omitempty"`
-	QueryAtom          string            `json:"queryAtom,omitempty"`
-	QueryFacts         []string          `json:"queryFacts,omitempty"`
-	MaxPriceSats       uint64            `json:"maxPriceSats,omitempty"`
-	AllowPublicMemory  bool              `json:"allowPublicMemory,omitempty"`
-	MemorySpace        string            `json:"memorySpace,omitempty"`
+	IncludeTransitions bool                 `json:"includeTransitions,omitempty"`
+	KeyRing            map[string]any       `json:"keyRing,omitempty"`
+	Anchor             bool                 `json:"anchor,omitempty"`
+	Async              bool                 `json:"async,omitempty"`
+	HubURL             string               `json:"hubUrl,omitempty"`
+	OfferID            string               `json:"offerId,omitempty"`
+	Title              string               `json:"title,omitempty"`
+	Summary            string               `json:"summary,omitempty"`
+	ILangSource        string               `json:"ilangSource,omitempty"`
+	Prose              string               `json:"prose,omitempty"`
+	Scope              string               `json:"scope,omitempty"`
+	Tunnel             bool                 `json:"tunnel,omitempty"`
+	VerdictPriceSats   uint64               `json:"verdictPriceSats,omitempty"`
+	Query              string               `json:"query,omitempty"`
+	QueryAtom          string               `json:"queryAtom,omitempty"`
+	QueryFacts         []string             `json:"queryFacts,omitempty"`
+	MaxPriceSats       uint64               `json:"maxPriceSats,omitempty"`
+	AllowPublicMemory  bool                 `json:"allowPublicMemory,omitempty"`
+	MemorySpace        string               `json:"memorySpace,omitempty"`
 }
 
 // isExternalCapabilityOnlyCaller returns true for external BRC-104 capability bearers or

@@ -2,11 +2,11 @@
 // LightBSV bbr\x01 (boxrec.Receipt) delivery secret reveal, with consensus locktime RefundAfter.
 //   - Claim(hopSig, hopPub, deliverySecret):
 //     1. Verifies Hash160(hopPub) == HopPkh and CheckSig(hopSig, hopPub) so only the designated
-//        relay Hub (or wildcard slot key holder) can claim this hop output (and can batch-sweep
-//        multiple matured NektarRelayBounty inputs in a single transaction).
+//     relay Hub (or wildcard slot key holder) can claim this hop output (and can batch-sweep
+//     multiple matured NektarRelayBounty inputs in a single transaction).
 //     2. Verifies len(deliverySecret) == 32 and
-//        SHA256("nektar:relay-bounty:v1" || EnvelopeCommit || deliverySecret) == DeliveryCommit,
-//        which only the end recipient can reveal in bbr\x01 after decrypting the BRC-78 bbe\x01 envelope.
+//     SHA256("nektar:relay-bounty:v1" || EnvelopeCommit || deliverySecret) == DeliveryCommit,
+//     which only the end recipient can reveal in bbr\x01 after decrypting the BRC-78 bbe\x01 envelope.
 //   - Refund(sig, pubKey, txPreimage):
 //     Enforces BIP-143 preimage, non-final sequence (< 0xffffffff), matching locktime domain
 //     (< or >= 500_000_000) >= RefundAfter, Hash160(pubKey) == DepositorPkh, and CheckSig(sig, pubKey).

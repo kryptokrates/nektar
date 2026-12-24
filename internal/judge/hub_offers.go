@@ -2,10 +2,10 @@ package judge
 
 import (
 	"context"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 var (
@@ -34,7 +34,7 @@ type QueryPaidOfferResult struct {
 	ProviderPubHex     string                              `json:"providerPubHex"`
 	Shard              string                              `json:"shard"`
 	QueryAtom          string                              `json:"queryAtom"`
-	Verdict            core.AdjudicationVerdict            `json:"verdict"`
+	Verdict            protocol.AdjudicationVerdict        `json:"verdict"`
 	ReceiptToken       string                              `json:"receiptToken,omitempty"`
 	VerifyURL          string                              `json:"verifyUrl,omitempty"`
 	PaidSats           uint64                              `json:"paidSats"`

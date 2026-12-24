@@ -16,6 +16,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const (
@@ -62,18 +64,18 @@ type DoorAdjudicateInput struct {
 
 // DoorAdjudicateResult reports the Rules' formal Secret Door authorization outcome.
 type DoorAdjudicateResult struct {
-	Verdict        string                    `json:"verdict"` // PROVEN | DENIED | ESCALATED_PENDING_APPROVAL
-	Status         string                    `json:"status,omitempty"`
-	Code           string                    `json:"code,omitempty"`
-	ReceiptToken   string                    `json:"receiptToken,omitempty"`
-	VerifyURL      string                    `json:"verifyUrl,omitempty"`
-	Reason         string                    `json:"reason,omitempty"`
-	EscalationID   string                    `json:"escalationId,omitempty"`
-	EscalationKind string                    `json:"escalationKind,omitempty"`
-	ExpiresAt      int64                     `json:"expiresAt,omitempty"`
-	HandoffSeq     uint64                    `json:"handoffSeq,omitempty"`
-	Adjudication   *AdjudicateResult         `json:"adjudication,omitempty"`
-	Failure        *core.FailurePresentation `json:"failure,omitempty"`
+	Verdict        string                        `json:"verdict"` // PROVEN | DENIED | ESCALATED_PENDING_APPROVAL
+	Status         string                        `json:"status,omitempty"`
+	Code           string                        `json:"code,omitempty"`
+	ReceiptToken   string                        `json:"receiptToken,omitempty"`
+	VerifyURL      string                        `json:"verifyUrl,omitempty"`
+	Reason         string                        `json:"reason,omitempty"`
+	EscalationID   string                        `json:"escalationId,omitempty"`
+	EscalationKind string                        `json:"escalationKind,omitempty"`
+	ExpiresAt      int64                         `json:"expiresAt,omitempty"`
+	HandoffSeq     uint64                        `json:"handoffSeq,omitempty"`
+	Adjudication   *AdjudicateResult             `json:"adjudication,omitempty"`
+	Failure        *protocol.FailurePresentation `json:"failure,omitempty"`
 }
 
 type doorEscalationPayload struct {
@@ -244,7 +246,7 @@ func (s *Service) checkDoorProhibitionEntailed(ctx context.Context, shard, calle
 			Shard:     shard,
 			QueryAtom: q,
 		})
-		if err == nil && res != nil && res.Verdict == core.VerdictProven {
+		if err == nil && res != nil && res.Verdict == protocol.VerdictProven {
 			return true, q
 		}
 	}
@@ -350,23 +352,23 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	}
 	doorIdent := core.NormalizeDoorIdentifier(in.DoorName)
 	if doorIdent == "" {
-		fail := core.NewInvalidRequestFailure("ERR_INVALID_DOOR_NAME", "Invalid Door Name", "Door identifier is empty.")
+		fail := protocol.NewInvalidRequestFailure("ERR_INVALID_DOOR_NAME", "Invalid Door Name", "Door identifier is empty.")
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_INVALID_DOOR_NAME", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
 	}
 	callerPub := strings.ToLower(strings.TrimSpace(in.CallerPubHex))
 	if _, _, err := core.ParseFastStrictPubKey(callerPub); err != nil {
-		fail := core.NewInvalidRequestFailure("ERR_INVALID_CALLER_PUBKEY", "Invalid Device Key", "Caller device public key must be 33-byte compressed hex.")
+		fail := protocol.NewInvalidRequestFailure("ERR_INVALID_CALLER_PUBKEY", "Invalid Device Key", "Caller device public key must be 33-byte compressed hex.")
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_INVALID_CALLER_PUBKEY", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
 	}
 	authPub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex))
 	if authPub != "" && !in.CallerIsOperator && !strings.EqualFold(authPub, callerPub) {
-		fail := core.NewInvalidRequestFailure("ERR_HOLDER_MISMATCH", "Device Identity Mismatch", "Authenticated BRC-104 peer key does not match callerPubHex.")
+		fail := protocol.NewInvalidRequestFailure("ERR_HOLDER_MISMATCH", "Device Identity Mismatch", "Authenticated BRC-104 peer key does not match callerPubHex.")
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_HOLDER_MISMATCH", Reason: fail.Guidance, Failure: &fail}, ErrHolderMismatch
 	}
 
 	pinnedOwnerPub, err := s.ResolveOrPinDoorOwnerPub(ctx, space, in.OwnerPubHex, in.CallerIsOperator)
 	if err != nil {
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_OWNER_MISMATCH", "door-provenance", "Blocked — Owner Identity Mismatch", err.Error())
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_OWNER_MISMATCH", "door-provenance", "Blocked — Owner Identity Mismatch", err.Error())
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_OWNER_MISMATCH", Reason: err.Error(), Failure: &fail}, err
 	}
 	if in.CallerIsOperator || (authPub != "" && strings.EqualFold(authPub, pinnedOwnerPub)) {
@@ -379,7 +381,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 
 	// Step 1: Hard L0 Mangle Prohibition Check (`forbid_door` / `revoked_device`) — NEVER escalates if forbidden!
 	if forbidden, matchedAtom := s.checkDoorProhibitionEntailed(ctx, shard, callerPub, vault, doorIdent); forbidden {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_FORBIDDEN_L0",
 			"mangle-rulebook",
 			"Blocked by L0 Rule Prohibition",
@@ -415,7 +417,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 
 	// Step 3: Server-side parsing of `RawProgressBlock` for Just-in-Time `next:` + `scope:` checks (Zero Trusted Booleans!).
 	if strings.TrimSpace(in.RawProgressBlock) == "" {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_NO_ACTIVE_HANDOFF",
 			"jit-door-gate",
 			"Blocked — No Active Handoff Task",
@@ -425,11 +427,11 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	}
 	prog, pErr := core.ParseHandoffProgressBlock(in.RawProgressBlock)
 	if pErr != nil {
-		fail := core.NewInvalidRequestFailure("ERR_DOOR_INVALID_PROGRESS", "Malformed Handoff Progress", pErr.Error())
+		fail := protocol.NewInvalidRequestFailure("ERR_DOOR_INVALID_PROGRESS", "Malformed Handoff Progress", pErr.Error())
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_INVALID_PROGRESS", Reason: pErr.Error(), Failure: &fail}, ErrDoorUnlockDenied
 	}
 	if !core.ProgressNextNamesDoor(prog.NextItems, doorIdent) {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_NOT_IN_NEXT",
 			"jit-door-gate",
 			"Blocked — Door Not Named in Current Step",
@@ -438,7 +440,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_NOT_IN_NEXT", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
 	}
 	if !core.DoorScopeSatisfied(in.DoorScope, in.RequestedScope, prog.Scope) {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_OUT_OF_SCOPE",
 			"jit-door-gate",
 			"Blocked — Door Outside Declared Task Scope",
@@ -470,7 +472,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	// Step 6: Top Door OR unsigned / agent-edited / replayed ::PROGRESS -> Attended ESCALATE (or fail-closed DENIED if unattended)!
 	escKind, escReason := classifyDoorEscalation(doorIdent, in.DoorKind, effectiveTop, sigErr)
 	if s.unattendedMode || strings.TrimSpace(os.Getenv("NEKTAR_UNATTENDED")) == "1" {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_ESCALATION_UNATTENDED",
 			"jit-door-gate",
 			"Blocked — Attended Approval Required (Unattended Node)",
@@ -599,8 +601,8 @@ func (s *Service) proveAndEmitDoorVerdict(
 	if err != nil {
 		return nil, err
 	}
-	if adjRes.Verdict != core.VerdictProven {
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rules", fmt.Sprintf("Rules (:18420) verdict: %s", adjRes.Verdict))
+	if adjRes.Verdict != protocol.VerdictProven {
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rules", fmt.Sprintf("Rules (:18420) verdict: %s", adjRes.Verdict))
 		return &DoorAdjudicateResult{
 			Verdict:      string(adjRes.Verdict),
 			Code:         "ERR_DOOR_NOT_PROVEN",
@@ -626,14 +628,14 @@ func (s *Service) reenterDoorUnlockEscalation(
 ) *EscalationDecisionResult {
 	var payload doorEscalationPayload
 	if err := json.Unmarshal(rec.RequestJSON, &payload); err != nil {
-		fail := core.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held Door Request", "Could not decode held door unlock payload.")
+		fail := protocol.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held Door Request", "Could not decode held door unlock payload.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", err.Error(), &fail, nil, nil)
 	}
 
 	// Drift guard: if the vault's 256-bit device RevocationSMTRoot changed while waiting (e.g. device revoked!), fail closed!
 	if curSMT := s.latestDoorSMTRoot(payload.Space, payload.Vault); rec.PolicyDigestHex != "" && (curSMT == "" || !strings.EqualFold(curSMT, rec.PolicyDigestHex)) {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_SMT_DRIFTED",
 			"borg-revocation-smt",
 			"Blocked — Device Revocation State Changed While Waiting",
@@ -644,12 +646,12 @@ func (s *Service) reenterDoorUnlockEscalation(
 	}
 
 	if err := s.ensureDefaultDoorGovernanceRule(ctx, payload.Shard); err != nil {
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_RECHECK_FAILED", "mangle-rulebook", "Blocked on Re-Check", err.Error())
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_RECHECK_FAILED", "mangle-rulebook", "Blocked on Re-Check", err.Error())
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", err.Error(), &fail, nil, nil)
 	}
 	if forbidden, matchedAtom := s.checkDoorProhibitionEntailed(ctx, payload.Shard, payload.CallerPubHex, payload.Vault, payload.DoorIdent); forbidden {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_FORBIDDEN_L0",
 			"mangle-rulebook",
 			"Blocked by Rules on Re-Check",
@@ -665,7 +667,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 		if dErr != nil {
 			errStr = dErr.Error()
 		}
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rules on Re-Check", errStr)
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_NOT_PROVEN", "mangle-rulebook", "Blocked by Rules on Re-Check", errStr)
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", errStr, &fail, nil, nil)
 	}
@@ -685,7 +687,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 	}
 	if gErr := s.appendKeyedStateFrag(ctx, AccessLogShard, kindDoorActiveGrant, doorActiveGrantKey(payload.Space, payload.Vault, payload.CallerPubHex, payload.DoorIdent), grant); gErr != nil {
 		doorGrantMu.Unlock()
-		fail := core.NewPolicyBlockedFailure("ERR_DOOR_GRANT_PERSIST_FAILED", "door-grant", "Blocked — Could Not Persist Grant", gErr.Error())
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_GRANT_PERSIST_FAILED", "door-grant", "Blocked — Could Not Persist Grant", gErr.Error())
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", gErr.Error(), &fail, nil, nil)
 	}

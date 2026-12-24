@@ -12,10 +12,12 @@ import (
 	"codeberg.org/TauCeti/mangle-go/parse"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // RebuildLawBookIndex re-validates a shard's active facts and rules after a multi-device sync import
@@ -63,7 +65,7 @@ func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBo
 		return nil, fmt.Errorf("memory: synced shard %s consistency conflict: %s", sh, strings.Join(reasons, "; "))
 	}
 
-	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
+	aboxIdx, err := abox.BuildShardABoxIndex(entriesByTier)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +135,7 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
+	aboxIdx, err := abox.BuildShardABoxIndex(entriesByTier)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +276,7 @@ func normalizeLawBookTarget(shard, domain string, tier int) (string, string, err
 	return sh, dom, nil
 }
 
-func validateLawBookFactInputs(rawAtoms []string, rawAssertions []core.CanonicalAssertion) ([]string, []core.CanonicalAssertion, error) {
+func validateLawBookFactInputs(rawAtoms []string, rawAssertions []protocol.CanonicalAssertion) ([]string, []protocol.CanonicalAssertion, error) {
 	var atoms []string
 	for _, raw := range rawAtoms {
 		clean := strings.TrimSpace(raw)
@@ -287,13 +289,13 @@ func validateLawBookFactInputs(rawAtoms []string, rawAssertions []core.Canonical
 		}
 		atoms = append(atoms, parsed.String())
 	}
-	normAssertions := make([]core.CanonicalAssertion, 0, len(rawAssertions))
+	normAssertions := make([]protocol.CanonicalAssertion, 0, len(rawAssertions))
 	for i, a := range rawAssertions {
 		if strings.TrimSpace(a.Subject) == "" || strings.TrimSpace(a.Predicate) == "" || strings.TrimSpace(a.Object) == "" {
 			return nil, nil, fmt.Errorf("memory: assertion[%d] requires non-empty subject, predicate, and object", i)
 		}
 		a.Index = i
-		norm := core.NormalizeAssertion(a)
+		norm := protocol.NormalizeAssertion(a)
 		normAssertions = append(normAssertions, norm)
 		for _, ma := range norm.ToMangleAtoms() {
 			parsed, ok := reasoning.ParseGroundFact(ma)
@@ -365,7 +367,7 @@ func mangleSyntaxHint(src string) string {
 	return " (Mangle hint: " + strings.Join(hints, "; ") + ")"
 }
 
-func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard string) (map[int][]string, map[int][]string, map[int][]core.ABoxEntry, error) {
+func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard string) (map[int][]string, map[int][]string, map[int][]abox.ABoxEntry, error) {
 	records, err := s.db.ListFragments(shard)
 	if err != nil {
 		return nil, nil, nil, err
@@ -373,7 +375,7 @@ func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard s
 	factsByTier := make(map[int][]string)
 	rulesByTier := make(map[int][]string)
 	seenRulesByTier := make(map[int]map[string]struct{})
-	entriesByTier := make(map[int][]core.ABoxEntry)
+	entriesByTier := make(map[int][]abox.ABoxEntry)
 	openOpts := openPlaintextOpts{principal: ownerPrincipal(), callerPub: s.port.IdentityPubHex()}
 
 	for _, r := range records {

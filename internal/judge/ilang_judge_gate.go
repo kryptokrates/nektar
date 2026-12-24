@@ -19,6 +19,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const (
@@ -540,7 +542,7 @@ func (s *Service) reenterILangJudgeEscalation(
 ) *EscalationDecisionResult {
 	var payload ilangJudgeEscalationPayload
 	if err := json.Unmarshal(rec.RequestJSON, &payload); err != nil {
-		fail := core.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held iLang Judgment", "Could not decode held iLang escalation payload.")
+		fail := protocol.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held iLang Judgment", "Could not decode held iLang escalation payload.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", err.Error(), &fail, nil, nil)
 	}
@@ -551,7 +553,7 @@ func (s *Service) reenterILangJudgeEscalation(
 	}
 	curSMTRoot := s.RevocationSMTRoot()
 	if payload.PolicyRoot != "" && curPolRoot != "" && !strings.EqualFold(payload.PolicyRoot, curPolRoot) {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_ESCALATION_POLICY_CHANGED",
 			"mangle-policy-dag",
 			"Blocked — PolicyDAG Changed While Waiting",
@@ -561,7 +563,7 @@ func (s *Service) reenterILangJudgeEscalation(
 		return finalize("approved_rejected_on_reentry", "", "PolicyDAG root drifted while pending", &fail, nil, nil)
 	}
 	if payload.RevocationSMTRoot != "" && curSMTRoot != "" && !strings.EqualFold(payload.RevocationSMTRoot, curSMTRoot) {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_ESCALATION_REVOCATION_DRIFTED",
 			"revocation-smt",
 			"Blocked — Revocation State Changed While Waiting",
@@ -579,12 +581,12 @@ func (s *Service) reenterILangJudgeEscalation(
 		skipILangEscalationHold: true,
 		approvedEscalationID:    rec.ID,
 	})
-	if adjErr != nil || adjRes == nil || adjRes.Verdict != core.VerdictProven {
+	if adjErr != nil || adjRes == nil || adjRes.Verdict != protocol.VerdictProven {
 		errStr := "re-adjudication did not derive PROVEN"
 		if adjErr != nil {
 			errStr = adjErr.Error()
 		}
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_ILANG_RECHECK_NOT_PROVEN",
 			"mangle-lawbook",
 			"Blocked by Rules on Re-Check",
@@ -594,7 +596,7 @@ func (s *Service) reenterILangJudgeEscalation(
 		return finalize("approved_rejected_on_reentry", "", errStr, &fail, nil, nil)
 	}
 	if payload.RulesRoot != "" && adjRes.RulesRoot != "" && !strings.EqualFold(payload.RulesRoot, adjRes.RulesRoot) {
-		fail := core.NewPolicyBlockedFailure(
+		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_ESCALATION_RULES_CHANGED",
 			"mangle-lawbook",
 			"Blocked — Rules Changed While Waiting",

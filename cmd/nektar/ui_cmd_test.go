@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar-frontend/localapp"
+	"github.com/kryptokrates/nektar/internal/cli"
 )
 
 func TestInteractiveHomeRefusesNonTTYWithoutHanging(t *testing.T) {

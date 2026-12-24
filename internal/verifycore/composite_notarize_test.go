@@ -14,6 +14,9 @@ import (
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) (contracts.ProofBundle, *contracts.AnchorAuthorship) {
@@ -26,16 +29,16 @@ func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) (con
 	pkh := core.Hash160(priv.PubKey().SerializeCompressed())
 	shardID := hex.EncodeToString(pkh)
 
-	tree, err := core.BuildTree(hubLeaves)
+	tree, err := merkle.BuildTree(hubLeaves)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mp, err := core.ComputeMerkleProof(hubLeaves, leafIdx)
+	mp, err := merkle.ComputeMerkleProof(hubLeaves, leafIdx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rp := core.ChainRp(core.Zero32Bytes(), tree.Root, uint64(len(hubLeaves)))
-	mmr, _ := core.NewMMR(nil)
+	mmr, _ := merkle.NewMMR(nil)
 	_, _ = mmr.Append(tree.Root)
 	mmrRoot := mmr.Root()
 	stateQ := core.ChainStateQ(core.Zero32Bytes(), tree.Root, core.Zero32Bytes(), mmrRoot)
@@ -136,12 +139,12 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		core.DSHA256([]byte("trace-leaf-1")),
 		core.DSHA256([]byte("note-leaf-2")),
 	}
-	spaceTree, err := core.BuildTree(spaceLeaves)
+	spaceTree, err := merkle.BuildTree(spaceLeaves)
 	if err != nil {
 		t.Fatal(err)
 	}
 	spaceRootHex := core.ToHex(spaceTree.Root)
-	spaceMP, err := core.ComputeMerkleProof(spaceLeaves, 2)
+	spaceMP, err := merkle.ComputeMerkleProof(spaceLeaves, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +153,7 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		spacePathHex[i] = core.ToHex(s)
 	}
 
-	batchDigest, err := core.SponsoredSpaceBatchDigest(spaceRootHex, uint64(len(spaceLeaves)))
+	batchDigest, err := protocol.SponsoredSpaceBatchDigest(spaceRootHex, uint64(len(spaceLeaves)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +162,7 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hubLeaf0, err := core.ComputeHubNotarizeLeaf(spaceRootHex, submitterPub)
+	hubLeaf0, err := protocol.ComputeHubNotarizeLeaf(spaceRootHex, submitterPub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,8 +213,8 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 	}
 
 	// Attack 4 (crypto-audit catch): ExecutionTraces without matching TraceEvidence MUST fail closed.
-	uuid0, _ := core.NewTraceUUIDv7()
-	fakeStep := core.CanonicalTransition{
+	uuid0, _ := protocol.NewTraceUUIDv7()
+	fakeStep := protocol.CanonicalTransition{
 		Version:       1,
 		Class:         core.RecordClassTrace,
 		ID:            uuid0,
@@ -219,19 +222,19 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		SessionID:     "sess-1",
 		SessionSeq:    1,
 		Client:        "dock:claude-code",
-		EventKind:     core.TraceEventPostTool,
+		EventKind:     protocol.TraceEventPostTool,
 		PrevTraceHash: strings.Repeat("0", 64),
 		InputDigest:   strings.Repeat("a", 64),
 		OutputDigest:  strings.Repeat("b", 64),
 		TimestampMS:   1700000000000,
 		SignerPub:     submitterPub,
 	}
-	uDig, _ := core.UnsignedCanonicalTransitionDigest(fakeStep)
+	uDig, _ := protocol.UnsignedCanonicalTransitionDigest(fakeStep)
 	uSig, _ := core.FastSignWithPriv(submitterPriv, uDig)
 	fakeStep.SignatureHex = hex.EncodeToString(uSig)
 	var outVer AuditBundleVerification
 	if err := verifyAuditExecutionTracesOffline(context.Background(), &AuditBundle{
-		ExecutionTraces: map[string][]core.CanonicalTransition{"personal:sess-1": {fakeStep}},
+		ExecutionTraces: map[string][]protocol.CanonicalTransition{"personal:sess-1": {fakeStep}},
 	}, AuditVerifyOptions{OfflineStructural: true}, &outVer); err == nil || !strings.Contains(err.Error(), "TraceEvidence") {
 		t.Fatalf("expected ExecutionTraces without TraceEvidence to fail closed, got %v", err)
 	}
@@ -246,18 +249,18 @@ func TestSponsoredRevocationAnchorBindingAcceptsMinedUpgradedBEEFAndRejectsForei
 	shardID := hex.EncodeToString(core.Hash160(submitterPriv.PubKey().SerializeCompressed()))
 
 	spaceLeaves := [][]byte{core.DSHA256([]byte("revocation-leaf-0"))}
-	spaceTree, err := core.BuildTree(spaceLeaves)
+	spaceTree, err := merkle.BuildTree(spaceLeaves)
 	if err != nil {
 		t.Fatal(err)
 	}
 	spaceRootHex := core.ToHex(spaceTree.Root)
 	rpBytes := core.ChainRp(core.Zero32Bytes(), spaceTree.Root, 1)
 	rpHex := core.ToHex(rpBytes)
-	mmr, _ := core.NewMMR(nil)
+	mmr, _ := merkle.NewMMR(nil)
 	_, _ = mmr.Append(spaceTree.Root)
 	stateQHex := core.ToHex(core.ChainStateQ(core.Zero32Bytes(), spaceTree.Root, core.Zero32Bytes(), mmr.Root()))
 
-	batchDigest, err := core.SponsoredSpaceBatchDigest(spaceRootHex, 1)
+	batchDigest, err := protocol.SponsoredSpaceBatchDigest(spaceRootHex, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +268,7 @@ func TestSponsoredRevocationAnchorBindingAcceptsMinedUpgradedBEEFAndRejectsForei
 	if err != nil {
 		t.Fatal(err)
 	}
-	hubLeaf, err := core.ComputeHubNotarizeLeaf(spaceRootHex, submitterPub)
+	hubLeaf, err := protocol.ComputeHubNotarizeLeaf(spaceRootHex, submitterPub)
 	if err != nil {
 		t.Fatal(err)
 	}

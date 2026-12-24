@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // TestAORGFormalInvariantsBoundedModelCheck exhaustively verifies the AORG.tla formal invariants
@@ -89,7 +91,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 		if lErr != nil {
 			t.Fatalf("%s: ListFragments: %v", stepLabel, lErr)
 		}
-		kindBySeq := make(map[int64]core.AORGKind, len(all))
+		kindBySeq := make(map[int64]protocol.AORGKind, len(all))
 		edgesBySeq := make(map[int64][]core.RefinementEdge, len(all))
 		for _, r := range all {
 			// AppendOnly & NoDeleteOnRefine: sealed vertices exist and keep identical Leaf!
@@ -103,7 +105,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 				}
 			}
 			edgesBySeq[r.Seq] = edges
-			kindBySeq[r.Seq] = core.ClassifyAORGKind(edges)
+			kindBySeq[r.Seq] = protocol.ClassifyAORGKind(edges)
 			// Acyclic: every premise precedes vertex citing it in single-shard log.
 			for _, e := range edges {
 				if e.TargetSeq >= r.Seq {
@@ -114,7 +116,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 		// Traceable: every derived vertex reaches an episode root.
 		var reachesEpisode func(sq int64, depth int) bool
 		reachesEpisode = func(sq int64, depth int) bool {
-			if kindBySeq[sq] == core.AORGEpisode {
+			if kindBySeq[sq] == protocol.AORGEpisode {
 				return true
 			}
 			if depth <= 0 {
@@ -128,7 +130,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 			return false
 		}
 		for _, r := range all {
-			if kindBySeq[r.Seq] == core.AORGDerived && !reachesEpisode(r.Seq, len(all)+1) {
+			if kindBySeq[r.Seq] == protocol.AORGDerived && !reachesEpisode(r.Seq, len(all)+1) {
 				t.Fatalf("%s: Traceable violated at derived seq %d", stepLabel, r.Seq)
 			}
 			// ViewSound: every active claim in a derived vertex has ONLY active premise claims!

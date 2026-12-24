@@ -16,13 +16,14 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
@@ -211,10 +212,10 @@ func TestGate3_SymlinkEvasionEditAliasesACLsAndMalformedStdin(t *testing.T) {
 	}
 	// 1. OS-aware ACL check: HardenSecretFileACL + VerifySecretFileACL + checkCredentialFileACL
 	// must pass cleanly on both Windows NTFS (SE_DACL_PROTECTED) and Unix (0600) with zero false-fails!
-	if err := core.HardenSecretFileACL(credPath); err != nil {
+	if err := sysutil.HardenSecretFileACL(credPath); err != nil {
 		t.Fatalf("HardenSecretFileACL: %v", err)
 	}
-	if err := core.VerifySecretFileACL(credPath); err != nil {
+	if err := sysutil.VerifySecretFileACL(credPath); err != nil {
 		t.Fatalf("VerifySecretFileACL: %v", err)
 	}
 	if err := checkCredentialFileACL(credPath); err != nil {

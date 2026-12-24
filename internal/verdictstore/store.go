@@ -13,13 +13,13 @@ import (
 )
 
 const (
-	kindBRC105UsedTxMeta    = "brc105-used-txmeta"
-	kindBRC105CheckoutOrder = "brc105-checkout-order"
-	kindBRC105PaymentEx     = "brc105-payment-exception"
-	maxBRC105Exceptions     = 256
-	maxBRC105BodyTTL        = 15 * time.Minute
-	maxBRC105BodyCount      = 64
-	maxBRC105BodyTotalBytes = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
+	kindBRC105UsedTxMeta     = "brc105-used-txmeta"
+	kindBRC105CheckoutOrder  = "brc105-checkout-order"
+	kindBRC105PaymentEx      = "brc105-payment-exception"
+	maxBRC105Exceptions      = 256
+	maxBRC105BodyTTL         = 15 * time.Minute
+	maxBRC105BodyCount       = 64
+	maxBRC105BodyTotalBytes  = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
 	maxBRC105SingleBodyBytes = 1 << 20 // 1 MiB max per cached response body
 )
 
@@ -283,12 +283,12 @@ func (s *Store) ConfigSnapshot() map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return map[string]any{
-		"verdictPriceSats":           s.cfg.VerdictPriceSats,
-		"fiatCheckoutEnabled":        strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
-		"acceptZeroConf":             s.allowZeroConf(),
-		"liveOracleEnabled":          true,
-		"communityPoolMinPayers":     DefaultPoolMinUniquePayers,
+		"verdictPriceSats":            s.cfg.VerdictPriceSats,
+		"fiatCheckoutEnabled":         strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
+		"acceptZeroConf":              s.allowZeroConf(),
+		"liveOracleEnabled":           true,
+		"communityPoolMinPayers":      DefaultPoolMinUniquePayers,
 		"communityPoolMinEndorseSats": minEndorse,
-		"communityPoolMinSats":       minSettled,
+		"communityPoolMinSats":        minSettled,
 	}
 }

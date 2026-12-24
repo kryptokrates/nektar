@@ -6,13 +6,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/kryptokrates/nektar-core/core"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func walletFund(args []string) error {
@@ -336,7 +336,7 @@ func walletRecovery(args []string) error {
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
-		effNet := core.ResolveEffectiveNetwork(getNet(), "")
+		effNet := protocol.ResolveEffectiveNetwork(getNet(), "")
 		dir := strings.TrimSpace(*dataDir)
 		if dir == "" {
 			dir = defaultDataDirForNetwork(effNet)
@@ -364,12 +364,12 @@ func walletRecovery(args []string) error {
 		if fs.NArg() < 2 {
 			return errors.New("usage: nektar wallet recovery combine [--network testnet|main] [--data-dir <dir>] <share1> <share2> [...]")
 		}
-		effNet := core.ResolveEffectiveNetwork(getNet(), "")
+		effNet := protocol.ResolveEffectiveNetwork(getNet(), "")
 		dir := strings.TrimSpace(*dataDir)
 		if dir == "" {
 			dir = defaultDataDirForNetwork(effNet)
 		}
-		if err := core.VerifyOrInitDataDirSentinel(dir, effNet); err != nil {
+		if err := protocol.VerifyOrInitDataDirSentinel(dir, effNet); err != nil {
 			return err
 		}
 		pubHex, err := nwallet.RestoreIdentityFromShares(filepath.Join(dir, "wallet"), effNet, fs.Args(), *overwrite)

@@ -15,6 +15,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 func TestProofHeaderTokenRoundTripDeduplicationAndBounds(t *testing.T) {
@@ -93,19 +95,19 @@ func TestInstanceDAGVerifyCycleSignatureAndTamper(t *testing.T) {
 	leaf1 := core.SHA256([]byte("frag-1"))
 	leaf2 := core.SHA256([]byte("frag-2"))
 	leaves := [][]byte{leaf1, leaf2}
-	batchRoot, err := core.MerkleRoot(leaves)
+	batchRoot, err := merkle.MerkleRoot(leaves)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p1, err := core.ComputeMerkleProof(leaves, 0)
+	p1, err := merkle.ComputeMerkleProof(leaves, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := core.ComputeMerkleProof(leaves, 1)
+	p2, err := merkle.ComputeMerkleProof(leaves, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mmr, err := core.NewMMR([][]byte{batchRoot})
+	mmr, err := merkle.NewMMR([][]byte{batchRoot})
 	if err != nil {
 		t.Fatal(err)
 	}

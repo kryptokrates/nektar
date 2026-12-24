@@ -17,7 +17,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
@@ -26,6 +25,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 type gwTestHarness struct {
@@ -190,7 +191,7 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub)},
 		KeyRing:              h.kr,
 	})
-	if err != nil || res.Verdict != core.VerdictProven || !strings.HasPrefix(res.ReceiptToken, "nektarr1.") {
+	if err != nil || res.Verdict != protocol.VerdictProven || !strings.HasPrefix(res.ReceiptToken, "nektarr1.") {
 		t.Fatalf("expected PROVEN + nektarr1.* receipt, got res=%+v err=%v", res, err)
 	}
 	// Verify receipt offline using verifycore + Rules zip export (zero split-brain!).
@@ -210,7 +211,7 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test -exec=/bin/sh ./...")`, h.agentPub)},
 		KeyRing:              h.kr,
 	})
-	if err != nil || badRes.Verdict == core.VerdictProven {
+	if err != nil || badRes.Verdict == protocol.VerdictProven {
 		t.Fatalf("-exec bypass MUST NOT derive PROVEN, got res=%+v err=%v", badRes, err)
 	}
 
@@ -229,7 +230,7 @@ func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub)},
 		KeyRing:              h.kr,
 	})
-	if err != nil || revRes.Verdict != core.VerdictUnprovable {
+	if err != nil || revRes.Verdict != protocol.VerdictUnprovable {
 		t.Fatalf("revoked rule MUST return UNPROVABLE, got res=%+v err=%v", revRes, err)
 	}
 	list, err := h.mem.ListGlassWallAllowRules(h.ctx, "proj-gw")
@@ -326,7 +327,7 @@ func TestGlassWallSelfProtectionAndCannotBypassDeny(t *testing.T) {
 		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "ls -la")`, h.agentPub)},
 		KeyRing:              h.kr,
 	})
-	if err != nil || res.Verdict != core.VerdictDenied {
+	if err != nil || res.Verdict != protocol.VerdictDenied {
 		t.Fatalf("allow_tool MUST NEVER override DENIED/forbid_tool, got res=%+v err=%v", res, err)
 	}
 }
@@ -346,11 +347,11 @@ func TestGlassWallLiveFlipOneShotAndStream(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- runGateStream(gateStreamConfig{
-			ClientFlag: "claude",
-			Mode:       "guardrail",
+			ClientFlag:   "claude",
+			Mode:         "guardrail",
 			ModeExplicit: true,
-			EffCred:    h.credPath,
-			CacheTTL:   60 * time.Second,
+			EffCred:      h.credPath,
+			CacheTTL:     60 * time.Second,
 		}, pr, &streamOut)
 	}()
 

@@ -13,6 +13,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/merkle"
 )
 
 func normalizeAndValidateDAGRule(raw string) (string, *parse.SourceUnit, error) {
@@ -140,7 +142,7 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 			RuleHash: rh,
 		}
 	}
-	tree, err := core.BuildTree(leaves)
+	tree, err := merkle.BuildTree(leaves)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +262,7 @@ func buildForbidStratumInclusions(normRules []string) ([]PolicyRuleInclusion, []
 	for i, rt := range forbidTexts {
 		leaves[i] = computePolicyRuleLeaf(i, reasoning.ComputeRuleHash(rt))
 	}
-	tree, err := core.BuildTree(leaves)
+	tree, err := merkle.BuildTree(leaves)
 	if err != nil {
 		return nil, nil, err
 	}

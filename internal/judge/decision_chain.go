@@ -9,6 +9,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // DecisionInput specifies one auditable agent decision appended to the __decisions__ system shard (Paper §13).
@@ -18,7 +20,7 @@ type DecisionInput struct {
 	InputBytes    []byte
 	InputHashHex  string
 	ConsensusTime int64
-	CausalLinks   []core.CausalLink
+	CausalLinks   []protocol.CausalLink
 	AutoAnchor    bool
 }
 
@@ -60,7 +62,7 @@ func (s *Service) computeActiveGraphHash() string {
 
 // RecordDecision appends a cryptographically chained DecisionTuple T_i into __decisions__
 // with causal role bindings C(d_i), advancing the unified Decision Merkle Chain (Paper §13).
-func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*core.DecisionTuple, error) {
+func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*protocol.DecisionTuple, error) {
 	if s == nil || s.db == nil || s.port == nil {
 		return nil, nil
 	}
@@ -69,7 +71,7 @@ func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*core.D
 
 	var nextSeq int64 = 1
 	prevHash := strings.Repeat("0", 64)
-	var priorDecisionLink *core.CausalLink
+	var priorDecisionLink *protocol.CausalLink
 	if frags, err := s.db.ListFragments(DecisionsShard); err != nil {
 		return nil, fmt.Errorf("judge: list prior decisions: %w", err)
 	} else if len(frags) > 0 {
@@ -78,13 +80,13 @@ func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*core.D
 			if last.Forgotten || len(last.Data) == 0 || !strictStoredFragmentHDPValid(last) {
 				continue
 			}
-			var prev core.DecisionTuple
+			var prev protocol.DecisionTuple
 			if json.Unmarshal(last.Data, &prev) == nil && prev.DecisionHash != "" {
 				nextSeq = prev.Seq + 1
 				prevHash = prev.DecisionHash
-				priorDecisionLink = &core.CausalLink{
+				priorDecisionLink = &protocol.CausalLink{
 					DecisionHash:  prev.DecisionHash,
-					Role:          core.CausalRolePriorDecision,
+					Role:          protocol.CausalRolePriorDecision,
 					ConsensusTime: prev.ConsensusTime,
 				}
 				break
@@ -97,13 +99,13 @@ func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*core.D
 	if len(inputHash) != 64 {
 		inputHash = core.ToHex(core.DSHA256(in.InputBytes))
 	}
-	links := make([]core.CausalLink, 0, len(in.CausalLinks)+1)
+	links := make([]protocol.CausalLink, 0, len(in.CausalLinks)+1)
 	if priorDecisionLink != nil && (in.ConsensusTime == 0 || priorDecisionLink.ConsensusTime <= in.ConsensusTime) {
 		links = append(links, *priorDecisionLink)
 	}
 	links = append(links, in.CausalLinks...)
 
-	tuple, err := core.FinalizeDecisionTuple(core.DecisionTuple{
+	tuple, err := protocol.FinalizeDecisionTuple(protocol.DecisionTuple{
 		Seq:              nextSeq,
 		Action:           strings.TrimSpace(in.Action),
 		StateHash:        s.computeAggregateDecisionStateHash(in.Shards),
@@ -124,7 +126,7 @@ func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*core.D
 }
 
 // ListDecisions reads all committed DecisionTuple records from __decisions__ in ascending order.
-func (s *Service) ListDecisions() ([]core.DecisionTuple, error) {
+func (s *Service) ListDecisions() ([]protocol.DecisionTuple, error) {
 	if s == nil || s.db == nil {
 		return nil, nil
 	}
@@ -132,12 +134,12 @@ func (s *Service) ListDecisions() ([]core.DecisionTuple, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]core.DecisionTuple, 0, len(frags))
+	out := make([]protocol.DecisionTuple, 0, len(frags))
 	for _, f := range frags {
 		if f.Forgotten || len(f.Data) == 0 {
 			continue
 		}
-		var dt core.DecisionTuple
+		var dt protocol.DecisionTuple
 		if err := json.Unmarshal(f.Data, &dt); err != nil {
 			return nil, fmt.Errorf("memory: decode decision %s#%d: %w", DecisionsShard, f.Seq, err)
 		}
@@ -152,7 +154,7 @@ func (s *Service) VerifyDecisionChain() (merkleRootHex string, count int, err er
 	if err != nil {
 		return "", 0, err
 	}
-	rootHex, err := core.VerifyDecisionChain(tuples)
+	rootHex, err := protocol.VerifyDecisionChain(tuples)
 	if err != nil {
 		return "", 0, err
 	}
@@ -164,22 +166,22 @@ func (s *Service) recordGroundedAnswerDecision(
 	rcp *reasoning.Receipt,
 	refs []reasoning.FragmentRef,
 	autoAnchor bool,
-) *core.DecisionTuple {
+) *protocol.DecisionTuple {
 	if s == nil || rcp == nil {
 		return nil
 	}
 	shards := make([]string, 0, len(refs))
-	links := make([]core.CausalLink, 0, len(refs)+len(rcp.RuleRefs)+2)
+	links := make([]protocol.CausalLink, 0, len(refs)+len(rcp.RuleRefs)+2)
 	if rcp.PolicyRef != nil {
-		links = append(links, core.CausalLink{
+		links = append(links, protocol.CausalLink{
 			Ref:  rcp.PolicyRef.String(),
-			Role: core.CausalRolePolicy,
+			Role: protocol.CausalRolePolicy,
 		})
 	}
 	for _, rr := range rcp.RuleRefs {
-		links = append(links, core.CausalLink{
+		links = append(links, protocol.CausalLink{
 			Ref:  rr.String(),
-			Role: core.CausalRoleOntology,
+			Role: protocol.CausalRoleOntology,
 		})
 	}
 	for _, ref := range refs {
@@ -188,9 +190,9 @@ func (s *Service) recordGroundedAnswerDecision(
 		if f, err := s.db.GetFragment(ref.Shard, ref.Seq); err == nil && f.BatchN >= 0 {
 			_, tc = s.resolveFragmentConsensusTime(ref.Shard, f.BatchN)
 		}
-		links = append(links, core.CausalLink{
+		links = append(links, protocol.CausalLink{
 			Ref:           ref.String(),
-			Role:          core.CausalRolePremise,
+			Role:          protocol.CausalRolePremise,
 			ConsensusTime: tc,
 		})
 	}

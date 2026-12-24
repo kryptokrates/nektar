@@ -12,6 +12,9 @@ import (
 	"github.com/kryptokrates/nektar-core/archive"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
+
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // VerifyCompositeNotarizationProof cryptographically verifies both Merkle levels, anti-CVE-2012-2459
@@ -26,13 +29,13 @@ func VerifyCompositeNotarizationProof(ctx context.Context, cnp *CompositeNotariz
 	if cnp.SpaceBatchSize == 0 || cnp.SpaceBatchSize > contracts.MaxMerkleBatchSize {
 		return "", errors.New("sponsored proof: spaceBatchSize out of bounds")
 	}
-	if len(cnp.SpacePath) > core.MaxMerkleProofDepth {
+	if len(cnp.SpacePath) > merkle.MaxMerkleProofDepth {
 		return "", errors.New("sponsored proof: spacePath depth exceeds cap")
 	}
 	if cnp.SpaceLeafIndex < 0 || uint64(cnp.SpaceLeafIndex) >= cnp.SpaceBatchSize {
 		return "", errors.New("sponsored proof: spaceLeafIndex outside spaceBatchSize")
 	}
-	if len(cnp.SpacePath) != core.HeightForLeafCount(int(cnp.SpaceBatchSize)) {
+	if len(cnp.SpacePath) != merkle.HeightForLeafCount(int(cnp.SpaceBatchSize)) {
 		return "", errors.New("sponsored proof: spacePath height mismatches committed spaceBatchSize")
 	}
 	leafBytes, err := hex.DecodeString(strings.TrimSpace(cnp.SpaceLeaf))
@@ -47,7 +50,7 @@ func VerifyCompositeNotarizationProof(ctx context.Context, cnp *CompositeNotariz
 		}
 		sibs[i] = b
 	}
-	recomputedSpaceRoot, err := core.ReconstructRootChecked(leafBytes, &core.MerkleProof{
+	recomputedSpaceRoot, err := merkle.ReconstructRootChecked(leafBytes, &merkle.MerkleProof{
 		Index:    cnp.SpaceLeafIndex,
 		Siblings: sibs,
 	})
@@ -60,7 +63,7 @@ func VerifyCompositeNotarizationProof(ctx context.Context, cnp *CompositeNotariz
 	}
 	// Verify SpaceBatchSig by SubmitterPub over (SpaceMerkleRoot, SpaceBatchSize) so an attacker
 	// cannot forge odd-leaf duplication at the inner Space Merkle level.
-	batchDigest, err := core.SponsoredSpaceBatchDigest(wantRootHex, cnp.SpaceBatchSize)
+	batchDigest, err := protocol.SponsoredSpaceBatchDigest(wantRootHex, cnp.SpaceBatchSize)
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +71,7 @@ func VerifyCompositeNotarizationProof(ctx context.Context, cnp *CompositeNotariz
 		return "", fmt.Errorf("sponsored proof: spaceBatchSig invalid: %w", err)
 	}
 	// Recompute 0x03-tagged Hub leaf and ensure it equals HubProof.Leaf.
-	hubLeafBytes, err := core.ComputeHubNotarizeLeaf(wantRootHex, strings.TrimSpace(cnp.SubmitterPub))
+	hubLeafBytes, err := protocol.ComputeHubNotarizeLeaf(wantRootHex, strings.TrimSpace(cnp.SubmitterPub))
 	if err != nil {
 		return "", err
 	}
@@ -113,7 +116,7 @@ func verifyAuditExecutionTracesOffline(
 		verifiedTraceHashes[strings.ToLower(strings.TrimSpace(ev.TransitionHash))] = true
 	}
 	for sessionKey, steps := range bundle.ExecutionTraces {
-		hashes, err := core.VerifyCanonicalTransitionChain(steps, true)
+		hashes, err := protocol.VerifyCanonicalTransitionChain(steps, true)
 		if err != nil {
 			return fmt.Errorf("execution trace chain %q invalid: %w", sessionKey, err)
 		}
@@ -163,14 +166,14 @@ func verifySponsoredRevocationAnchorBinding(ctx context.Context, rp AuditRevocat
 	}); err != nil {
 		return false, fmt.Sprintf("revocation proof BatchAnchorMeta authorship failed: %v", err)
 	}
-	batchDigest, err := core.SponsoredSpaceBatchDigest(strings.ToLower(strings.TrimSpace(rp.AnchorBatchR)), env.SpaceBatchSize)
+	batchDigest, err := protocol.SponsoredSpaceBatchDigest(strings.ToLower(strings.TrimSpace(rp.AnchorBatchR)), env.SpaceBatchSize)
 	if err != nil {
 		return false, err.Error()
 	}
 	if err := core.FastVerifyStrictHex(env.SubmitterPub, env.SpaceBatchSig, batchDigest); err != nil {
 		return false, fmt.Sprintf("revocation proof spaceBatchSig invalid: %v", err)
 	}
-	hubLeafBytes, err := core.ComputeHubNotarizeLeaf(rp.AnchorBatchR, env.SubmitterPub)
+	hubLeafBytes, err := protocol.ComputeHubNotarizeLeaf(rp.AnchorBatchR, env.SubmitterPub)
 	if err != nil || !strings.EqualFold(core.ToHex(hubLeafBytes), strings.TrimSpace(env.HubProof.Leaf)) {
 		return false, "revocation proof 0x03 Hub leaf mismatch"
 	}
@@ -199,4 +202,3 @@ func verifySponsoredRevocationAnchorBinding(ctx context.Context, rp AuditRevocat
 	}
 	return true, ""
 }
-

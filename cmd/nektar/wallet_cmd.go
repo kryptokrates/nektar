@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/kryptokrates/nektar/internal/server"
 	"io"
 	"net/http"
 	"os"
@@ -14,8 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func cmdWallet(args []string) error {
@@ -216,7 +216,7 @@ func walletAddress(args []string) error {
 	}
 	uri := "bitcoin:" + addr
 	if *showQR {
-		qr, err := core.RenderTerminalQR(uri)
+		qr, err := sysutil.RenderTerminalQR(uri)
 		if err != nil {
 			return err
 		}

@@ -14,9 +14,10 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestUnifiedVerify_HandlesPRMarkdownTrajectoryFaithfulnessAndWorkspaceAudit(t *testing.T) {
@@ -67,8 +68,8 @@ func TestUnifiedVerify_HandlesPRMarkdownTrajectoryFaithfulnessAndWorkspaceAudit(
 	}
 	step1, _ := json.Marshal(standaloneTrajectoryStepMeta{NektarTrajectoryV1: true, Step: 1, Kind: "file_edit", Tool: "Edit", Target: "internal/auth/token.go"})
 	step2, _ := json.Marshal(standaloneTrajectoryStepMeta{NektarTrajectoryV1: true, Step: 2, Kind: "verify_pass", Tool: "Bash", Target: "go test ./internal/auth/... (pass)"})
-	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-u1", SessionID: "s1", EventKind: core.TraceEventPostTool, ToolName: "Edit", Summary: string(step1), Public: true})
-	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-u1", SessionID: "s1", EventKind: core.TraceEventPostTool, ToolName: "Bash", Summary: string(step2), Public: true})
+	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-u1", SessionID: "s1", EventKind: protocol.TraceEventPostTool, ToolName: "Edit", Summary: string(step1), Public: true})
+	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-u1", SessionID: "s1", EventKind: protocol.TraceEventPostTool, ToolName: "Bash", Summary: string(step2), Public: true})
 
 	_, _, zipBytes, err := eng.ExportCapsuleAuthorized(ctx, "proof-u1", "main", "", memengine.ShareableCapsulePrincipal(), true)
 	if err != nil {
@@ -106,8 +107,8 @@ func TestUnifiedVerify_HandlesPRMarkdownTrajectoryFaithfulnessAndWorkspaceAudit(
 	}
 	bad1, _ := json.Marshal(standaloneTrajectoryStepMeta{NektarTrajectoryV1: true, Step: 1, Kind: "verify_pass", Tool: "Bash", Target: "go test ./internal/auth/... (pass)"})
 	bad2, _ := json.Marshal(standaloneTrajectoryStepMeta{NektarTrajectoryV1: true, Step: 2, Kind: "file_edit", Tool: "Edit", Target: "internal/auth/token.go"})
-	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-bad-order", SessionID: "s2", EventKind: core.TraceEventPostTool, ToolName: "Bash", Summary: string(bad1), Public: true})
-	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-bad-order", SessionID: "s2", EventKind: core.TraceEventPostTool, ToolName: "Edit", Summary: string(bad2), Public: true})
+	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-bad-order", SessionID: "s2", EventKind: protocol.TraceEventPostTool, ToolName: "Bash", Summary: string(bad1), Public: true})
+	_, _ = eng.AppendTrace(ctx, memengine.AppendTraceInput{Space: "proof-bad-order", SessionID: "s2", EventKind: protocol.TraceEventPostTool, ToolName: "Edit", Summary: string(bad2), Public: true})
 	_, _, badZip, err := eng.ExportCapsuleAuthorized(ctx, "proof-bad-order", "main", "", memengine.ShareableCapsulePrincipal(), true)
 	if err != nil {
 		t.Fatal(err)

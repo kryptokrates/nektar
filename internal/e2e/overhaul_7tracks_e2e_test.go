@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // TestBatch402ValidateBeforeChargeAndIdempotentRetryE2E covers Track 1 + Track 5:
@@ -123,7 +124,7 @@ func TestBatch402ValidateBeforeChargeAndIdempotentRetryE2E(t *testing.T) {
 	if batchRes.TotalPaidSats != 15 || batchRes.Count != 3 || batchRes.PaidTxID == "" {
 		t.Fatalf("unexpected batchRes: %+v", batchRes)
 	}
-	wantVerdicts := []core.AdjudicationVerdict{core.VerdictProven, core.VerdictDenied, core.VerdictUnprovable}
+	wantVerdicts := []protocol.AdjudicationVerdict{protocol.VerdictProven, protocol.VerdictDenied, protocol.VerdictUnprovable}
 	for i, want := range wantVerdicts {
 		item := batchRes.Results[i]
 		if item.Verdict != want || !item.VerifiedOffline || !item.RulesRootMatched {
@@ -199,7 +200,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 		QueryFacts:    []string{`input_req("r0", "usd", 200)`},
 		ZeroRetention: true,
 	})
-	if err != nil || r0.Verdict != core.VerdictProven {
+	if err != nil || r0.Verdict != protocol.VerdictProven {
 		t.Fatalf("cold PROVEN failed: res=%+v err=%v", r0, err)
 	}
 
@@ -217,7 +218,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 				QueryFacts:    []string{`input_req("` + id + `", "usd", 100)`},
 				ZeroRetention: true,
 			})
-			if aErr != nil || res.Verdict != core.VerdictProven {
+			if aErr != nil || res.Verdict != protocol.VerdictProven {
 				errCh <- aErr
 			}
 		}(i)
@@ -230,7 +231,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 				QueryFacts:    []string{`input_req("` + id + `", "usd", 900)`},
 				ZeroRetention: true,
 			})
-			if aErr != nil || res.Verdict != core.VerdictDenied {
+			if aErr != nil || res.Verdict != protocol.VerdictDenied {
 				errCh <- aErr
 			}
 		}(i)
@@ -259,7 +260,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 		QueryFacts:    []string{`input_req("eur_1", "eur", 900)`},
 		ZeroRetention: true,
 	})
-	if err != nil || rEur.Verdict != core.VerdictProven {
+	if err != nil || rEur.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected PROVEN immediately after shard mutation cache invalidation, got res=%+v err=%v", rEur, err)
 	}
 }
@@ -417,10 +418,10 @@ func TestHubReverseTunnelStrictAllowlistAuthStripAndPaidBatchE2E(t *testing.T) {
 	if batchRes.Count != 2 || batchRes.TotalPaidSats != 10 {
 		t.Fatalf("unexpected tunneled batch result: %+v", batchRes)
 	}
-	if batchRes.Results[0].Verdict != core.VerdictProven || !batchRes.Results[0].VerifiedOffline || !batchRes.Results[0].RulesRootMatched {
+	if batchRes.Results[0].Verdict != protocol.VerdictProven || !batchRes.Results[0].VerifiedOffline || !batchRes.Results[0].RulesRootMatched {
 		t.Fatalf("tunneled batch[0] expected PROVEN + offline verified, got %+v", batchRes.Results[0])
 	}
-	if batchRes.Results[1].Verdict != core.VerdictDenied || !batchRes.Results[1].VerifiedOffline || !batchRes.Results[1].RulesRootMatched {
+	if batchRes.Results[1].Verdict != protocol.VerdictDenied || !batchRes.Results[1].VerifiedOffline || !batchRes.Results[1].RulesRootMatched {
 		t.Fatalf("tunneled batch[1] expected DENIED + offline verified, got %+v", batchRes.Results[1])
 	}
 	if batchRes.Results[0].AdjudicationResult.Finality != "local_signed" {

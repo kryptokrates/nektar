@@ -44,15 +44,16 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/store"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 const (
@@ -89,20 +90,20 @@ type SuiteReport struct {
 
 // LoadBenchmarkReport is persisted to artifacts/testnet-load-report.{json,md}.
 type LoadBenchmarkReport struct {
-	StartedAt        string        `json:"startedAt"`
-	FinishedAt       string        `json:"finishedAt"`
-	TotalElapsed     string        `json:"totalElapsed"`
-	Network          string        `json:"network"`
-	LiveHubURL       string        `json:"liveHubUrl"`
-	TreasuryAddress  string        `json:"treasuryAddress"`
-	InitialTreasury  uint64        `json:"initialTreasurySats"`
-	TotalFundedSats  uint64        `json:"totalFundedSats"`
-	TotalSweptBack   uint64        `json:"totalSweptBackSats"`
-	TotalTxsTracked  uint64        `json:"totalTxsTracked"`
-	SuitesPassed     int           `json:"suitesPassed"`
-	SuitesTotal      int           `json:"suitesTotal"`
-	AllPassed        bool          `json:"allPassed"`
-	Suites           []SuiteReport `json:"suites"`
+	StartedAt       string        `json:"startedAt"`
+	FinishedAt      string        `json:"finishedAt"`
+	TotalElapsed    string        `json:"totalElapsed"`
+	Network         string        `json:"network"`
+	LiveHubURL      string        `json:"liveHubUrl"`
+	TreasuryAddress string        `json:"treasuryAddress"`
+	InitialTreasury uint64        `json:"initialTreasurySats"`
+	TotalFundedSats uint64        `json:"totalFundedSats"`
+	TotalSweptBack  uint64        `json:"totalSweptBackSats"`
+	TotalTxsTracked uint64        `json:"totalTxsTracked"`
+	SuitesPassed    int           `json:"suitesPassed"`
+	SuitesTotal     int           `json:"suitesTotal"`
+	AllPassed       bool          `json:"allPassed"`
+	Suites          []SuiteReport `json:"suites"`
 }
 
 // LatencyRecorder is a thread-safe latency & throughput meter.
@@ -261,7 +262,7 @@ func initLoadHarness() (*LoadHarness, error) {
 		Network:       "testnet",
 		DataDir:       treasuryDir,
 		WalletProfile: "throughput",
-		SpendGuard: core.SpendGuardOpts{
+		SpendGuard: spendguard.SpendGuardOpts{
 			MaxFeeSatsPerTx: 50_000,
 			MaxSpendSatsDay: 10_000_000,
 		},
@@ -669,7 +670,7 @@ type LoadNodeOpts struct {
 	BackupMgr      *backup.Manager
 	BackupDir      string
 	Watchdog       *autonomy.Watchdog
-	SpendGuard     core.SpendGuardOpts
+	SpendGuard     spendguard.SpendGuardOpts
 	HubNode        *hub.Node
 	OverlayOrigin  string
 	ZeroConfMax    uint64
@@ -689,7 +690,7 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 
 	sg := opts.SpendGuard
 	if sg.MaxFeeSatsPerTx == 0 && sg.MaxSpendSatsDay == 0 {
-		sg = core.SpendGuardOpts{MaxFeeSatsPerTx: 25_000, MaxSpendSatsDay: 1_000_000}
+		sg = spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 25_000, MaxSpendSatsDay: 1_000_000}
 	}
 	zcMax := opts.ZeroConfMax
 	if zcMax == 0 {

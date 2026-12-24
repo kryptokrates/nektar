@@ -15,19 +15,22 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 type adjBundleBuildInput struct {
 	shard            string
-	verdict          core.AdjudicationVerdict
+	verdict          protocol.AdjudicationVerdict
 	rcpt             reasoning.Receipt
 	rcptToken        string
 	evalRes          *KeylessEvalResult
 	snap             *CompiledShardSnapshot
 	finalStep        *reasoning.DerivationStep
-	transition       core.AdjudicationTransition
-	chain            []core.AdjudicationTransition
-	anchoredMeta     *core.BatchAnchorMeta
+	transition       protocol.AdjudicationTransition
+	chain            []protocol.AdjudicationTransition
+	anchoredMeta     *protocol.BatchAnchorMeta
 	anchoredBEEF     []byte
 	clk              adjConsensusClock
 	polProof         *policy.PolicyDAGProof
@@ -39,7 +42,7 @@ type adjBundleBuildInput struct {
 	sealedDerivs     *lattice.SealedEnvelope
 	causalityTrail   []string
 	ctxAttrs         map[string]string
-	provenAssertions []core.CanonicalAssertion
+	provenAssertions []protocol.CanonicalAssertion
 	compiled         *render.CompiledOutput
 	kr               *lattice.KeyRing
 	manifests        map[string]*lattice.Manifest
@@ -109,7 +112,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		ancestors = nil
 	}
 
-	var tierIncs []core.ABoxTierInclusionProof
+	var tierIncs []abox.ABoxTierInclusionProof
 	for _, tier := range in.evalRes.ABoxIndex.TierOrder {
 		if inc, err := in.evalRes.ABoxIndex.ProveTierInclusion(tier); err == nil && inc != nil {
 			tierIncs = append(tierIncs, *inc)
@@ -189,9 +192,9 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 	if len(polProofs) == 0 {
 		polProofs = nil
 	}
-	attestOnly := in.verdict == core.VerdictUnprovable || partiallyRedacted
+	attestOnly := in.verdict == protocol.VerdictUnprovable || partiallyRedacted
 	honesty := ""
-	if in.verdict == core.VerdictUnprovable {
+	if in.verdict == protocol.VerdictUnprovable {
 		honesty = verifycore.UnprovableAttestationHonestyNote
 	} else if partiallyRedacted {
 		honesty = verifycore.PartiallyRedactedAttestationHonestyNote
@@ -387,17 +390,17 @@ func (s *Service) buildKeyRingCitationEvidence(
 }
 
 type negProofCollector struct {
-	abox      *core.ShardABoxIndex
-	nonMem    []core.ABoxNonMembershipProof
-	noNewer   []core.ABoxNoNewerEpochProof
-	slices    []core.ABoxPrefixSliceProof
-	parts     []core.PredicatePartitionProof
+	abox      *abox.ShardABoxIndex
+	nonMem    []abox.ABoxNonMembershipProof
+	noNewer   []abox.ABoxNoNewerEpochProof
+	slices    []abox.ABoxPrefixSliceProof
+	parts     []abox.PredicatePartitionProof
 	seenNonM  map[string]bool
 	seenSlice map[string]bool
 	seenPart  map[string]bool
 }
 
-func (c *negProofCollector) addEpochRangeProofs(tIdx *core.TierABoxIndex, args []string) bool {
+func (c *negProofCollector) addEpochRangeProofs(tIdx *abox.TierABoxIndex, args []string) bool {
 	if len(args) != 2 {
 		return false
 	}
@@ -467,7 +470,7 @@ func (c *negProofCollector) addNegatedAtom(atomStr string, rulesDAG *reasoning.T
 	}
 	// Pure ground EDB non-membership: exact single-key non-membership across all unlocked tiers.
 	if rulesDAG == nil || !rulesDAG.IsIDBPredicate(pred) {
-		orderKey := core.BuildABoxOrderKey(pred, args...)
+		orderKey := abox.BuildABoxOrderKey(pred, args...)
 		nk := string(orderKey)
 		if !c.seenNonM[nk] {
 			c.seenNonM[nk] = true
@@ -489,9 +492,9 @@ func (c *negProofCollector) addNegatedAtom(atomStr string, rulesDAG *reasoning.T
 
 func buildNegationAndAggregationABoxProofs(
 	step *reasoning.DerivationStep,
-	abox *core.ShardABoxIndex,
+	abox *abox.ShardABoxIndex,
 	rulesDAG *reasoning.TieredRulesDAG,
-) ([]core.ABoxNonMembershipProof, []core.ABoxNoNewerEpochProof, []core.ABoxPrefixSliceProof, []core.PredicatePartitionProof) {
+) ([]abox.ABoxNonMembershipProof, []abox.ABoxNoNewerEpochProof, []abox.ABoxPrefixSliceProof, []abox.PredicatePartitionProof) {
 	if step == nil || abox == nil {
 		return nil, nil, nil, nil
 	}
@@ -627,13 +630,13 @@ func collectUnlockedProvenAssertionsWithSnapshot(
 	manifests map[string]*lattice.Manifest,
 	step *reasoning.DerivationStep,
 	maxDisclosedTier *int,
-) []core.CanonicalAssertion {
+) []protocol.CanonicalAssertion {
 	if step == nil {
 		return nil
 	}
 	refs := collectCitedFactRefsFromStep(step)
 	if snap != nil && snap.AssertionsBySeq != nil && snap.FactTierBySeq != nil {
-		var out []core.CanonicalAssertion
+		var out []protocol.CanonicalAssertion
 		allSameShard := true
 		for _, ref := range refs {
 			if ref.Shard != snap.Shard {
@@ -655,7 +658,7 @@ func collectUnlockedProvenAssertionsWithSnapshot(
 	for _, ref := range refs {
 		citedSeqs[ref.Seq] = true
 	}
-	var out []core.CanonicalAssertion
+	var out []protocol.CanonicalAssertion
 	sess := lattice.NewKeyRingSession(kr, manifests)
 	defer sess.Close()
 	for _, rec := range factRecs {
@@ -672,7 +675,7 @@ func collectUnlockedProvenAssertionsWithSnapshot(
 		var payload LawBookFactPayload
 		if err := json.Unmarshal(plain, &payload); err == nil && len(payload.Assertions) > 0 {
 			for _, a := range payload.Assertions {
-				out = append(out, core.NormalizeAssertion(a))
+				out = append(out, protocol.NormalizeAssertion(a))
 			}
 		}
 	}

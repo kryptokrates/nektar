@@ -17,11 +17,12 @@ import (
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // AgentCredentialBundle is a portable, agent-held capability bundle ("Capability, Not Accounts").
@@ -46,7 +47,7 @@ func cmdClearanceKeygen(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	netName := core.NormalizeNetwork(getNet())
+	netName := protocol.NormalizeNetwork(getNet())
 	pubHex, err := wallet.CreateAgentIdentityFile(*outPath, netName == "main")
 	if err != nil {
 		return err
@@ -155,7 +156,7 @@ func cmdClearanceImportSealed(args []string) error {
 	if err := os.WriteFile(*outPath, raw, 0o600); err != nil {
 		return err
 	}
-	if err := core.HardenSecretFileACL(*outPath); err != nil {
+	if err := sysutil.HardenSecretFileACL(*outPath); err != nil {
 		return fmt.Errorf("harden ACL on %s: %w", *outPath, err)
 	}
 	absOut, _ := filepath.Abs(*outPath)
@@ -176,12 +177,12 @@ func checkCredentialFileACL(path string) error {
 	}
 	if runtime.GOOS != "windows" {
 		// Enforce strict 0600 (no group/world bits) on POSIX filesystems.
-		return core.VerifySecretFileACL(path)
+		return sysutil.VerifySecretFileACL(path)
 	}
 	// On Windows NTFS, POSIX mode bits do not apply; verify protected user-only DACL and
 	// auto-harden if inherited ACLs are present so Windows/CI runs never false-fail.
-	if err := core.VerifySecretFileACL(path); err != nil {
-		if hErr := core.HardenSecretFileACL(path); hErr != nil {
+	if err := sysutil.VerifySecretFileACL(path); err != nil {
+		if hErr := sysutil.HardenSecretFileACL(path); hErr != nil {
 			fmt.Fprintf(os.Stderr, "nektar warning: could not harden NTFS ACL on %s: %v\n", path, hErr)
 		}
 	}

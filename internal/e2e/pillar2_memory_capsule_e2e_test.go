@@ -11,11 +11,11 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/testkit"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar-core/testkit"
 )
 
 // TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine holistically tests Pillar 2:

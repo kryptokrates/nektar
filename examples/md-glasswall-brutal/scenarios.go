@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"net/http"
@@ -13,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func (r *brutalRunner) verifyBundleOffline(bundlePath string) error {
@@ -389,7 +390,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	}
 	var nowRes judge.AdjudicateResult
 	_ = json.Unmarshal(bNow, &nowRes)
-	if nowRes.Verdict != core.VerdictUnprovable {
+	if nowRes.Verdict != protocol.VerdictUnprovable {
 		return "", "", fmt.Errorf("expected UNPROVABLE after Epoch 2 limit 3000, got %s", nowRes.Verdict)
 	}
 
@@ -403,7 +404,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	}
 	var histRes judge.AdjudicateResult
 	_ = json.Unmarshal(bHist, &histRes)
-	if histRes.Verdict != core.VerdictProven || histRes.Bundle == nil {
+	if histRes.Verdict != protocol.VerdictProven || histRes.Bundle == nil {
 		return "", "", fmt.Errorf("time-travel atAnchor=0 expected PROVEN, got %s", histRes.Verdict)
 	}
 	histJSON, err := json.MarshalIndent(histRes.Bundle, "", "  ")

@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"sync"
-	"testing"
-
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+	"sync"
+	"testing"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestParallel20GoroutineTraceBurstZeroPrevHashForks(t *testing.T) {
@@ -33,7 +33,7 @@ func TestParallel20GoroutineTraceBurstZeroPrevHashForks(t *testing.T) {
 				Space:        space,
 				SessionID:    sessionID,
 				Client:       "dock:claude-code",
-				EventKind:    core.TraceEventPostTool,
+				EventKind:    protocol.TraceEventPostTool,
 				ToolName:     "Edit",
 				InputBytes:   []byte(fmt.Sprintf("edit input %d", idx)),
 				OutputBytes:  []byte(fmt.Sprintf("@@ -1 +1 @@\n+line %d", idx)),
@@ -59,14 +59,14 @@ func TestParallel20GoroutineTraceBurstZeroPrevHashForks(t *testing.T) {
 	if len(views) != workers {
 		t.Fatalf("expected %d serialized traces, got %d", workers, len(views))
 	}
-	steps := make([]core.CanonicalTransition, len(views))
+	steps := make([]protocol.CanonicalTransition, len(views))
 	for i, v := range views {
 		steps[i] = v.Transition
 		if v.Payload == "" {
 			t.Fatalf("step %d missing decompressed Zstd payload", i)
 		}
 	}
-	if _, err := core.VerifyCanonicalTransitionChain(steps, false); err != nil {
+	if _, err := protocol.VerifyCanonicalTransitionChain(steps, false); err != nil {
 		t.Fatalf("VerifyCanonicalTransitionChain detected fork or gap across 20 parallel hooks: %v", err)
 	}
 
@@ -89,7 +89,7 @@ func TestParallel20GoroutineTraceBurstZeroPrevHashForks(t *testing.T) {
 		Space:       space,
 		SessionID:   "sess-lineage",
 		Client:      "dock:cursor",
-		EventKind:   core.TraceEventSessionStart,
+		EventKind:   protocol.TraceEventSessionStart,
 		Summary:     "Started session",
 		InputBytes:  []byte("start"),
 		OutputBytes: []byte("ok"),
@@ -101,7 +101,7 @@ func TestParallel20GoroutineTraceBurstZeroPrevHashForks(t *testing.T) {
 		Space:          space,
 		SessionID:      "sess-lineage",
 		Client:         "dock:cursor",
-		EventKind:      core.TraceEventPostTool,
+		EventKind:      protocol.TraceEventPostTool,
 		ToolName:       "Bash",
 		DerivedFromIDs: []string{t1.TraceID},
 		Summary:        "Ran go test ./...",
@@ -145,7 +145,7 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 		Space:        space,
 		SessionID:    "sess-clean",
 		Client:       "dock:claude-code",
-		EventKind:    core.TraceEventPostTool,
+		EventKind:    protocol.TraceEventPostTool,
 		ToolName:     "Edit",
 		InputBytes:   []byte("refund_policy.md"),
 		OutputBytes:  []byte("Customer #4821 refund cap $500"),
@@ -175,7 +175,7 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 		Space:        space,
 		SessionID:    "sess-secret",
 		Client:       "dock:claude-code",
-		EventKind:    core.TraceEventPostTool,
+		EventKind:    protocol.TraceEventPostTool,
 		ToolName:     "Bash",
 		PayloadBytes: []byte("ANTHROPIC_API_KEY=" + fakeKey),
 		Summary:      "env output " + fakeKey,
@@ -219,9 +219,9 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 
 	// Tamper 1 byte of PrevTraceHash in ExecutionTraces (recomputing BundleHash) -> MUST fail closed!
 	tampered := *bundle
-	cpMap := make(map[string][]core.CanonicalTransition)
+	cpMap := make(map[string][]protocol.CanonicalTransition)
 	for k, v := range bundle.ExecutionTraces {
-		cpSlice := append([]core.CanonicalTransition(nil), v...)
+		cpSlice := append([]protocol.CanonicalTransition(nil), v...)
 		cpSlice[0].Summary += "!"
 		cpMap[k] = cpSlice
 	}

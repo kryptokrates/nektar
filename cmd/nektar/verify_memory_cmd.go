@@ -24,6 +24,8 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 var reEmbeddedReceiptInMD = regexp.MustCompile(`\bnektar[rp]1\.[A-Za-z0-9_-]{20,}`)
@@ -48,7 +50,7 @@ type standaloneParsedTrajectory struct {
 	steps       []standaloneTrajectoryStepMeta
 	endMeta     *standaloneTrajectoryEndMeta
 	endTraceIdx int
-	transitions []core.CanonicalTransition
+	transitions []protocol.CanonicalTransition
 	notesMD     string
 }
 
@@ -82,7 +84,7 @@ func readZipTrajectoryEntry(f *zip.File) standaloneParsedTrajectory {
 	}
 	sc := bufio.NewScanner(io.LimitReader(rc, 4<<20))
 	for sc.Scan() {
-		var ct core.CanonicalTransition
+		var ct protocol.CanonicalTransition
 		if json.Unmarshal(sc.Bytes(), &ct) == nil && ct.Version == 1 && ct.Class == core.RecordClassTrace {
 			out.transitions = append(out.transitions, ct)
 		}
@@ -198,7 +200,7 @@ func verifySpaceArchiveTrajectoryFaithfulness(zipBytes []byte, rep *verifycore.A
 		return fmt.Errorf("trajectory faithfulness failed: archive verified %d trace(s), expected >= %d signed trajectory step(s)", rep.TracesVerified, expectedTraces)
 	}
 	if len(parsed.transitions) > 0 {
-		if _, cErr := core.VerifyCanonicalTransitionChain(parsed.transitions, false); cErr != nil {
+		if _, cErr := protocol.VerifyCanonicalTransitionChain(parsed.transitions, false); cErr != nil {
 			return fmt.Errorf("trajectory faithfulness failed: truncated or broken trace chain: %w", cErr)
 		}
 	}
@@ -403,7 +405,7 @@ func tryVerifyTokenViaCompanion(tok, netName string) (map[string]any, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	args := []string{"verify"}
-	switch core.NormalizeNetwork(netName) {
+	switch protocol.NormalizeNetwork(netName) {
 	case "testnet":
 		args = append(args, "-testnet")
 	case "memory":
@@ -519,7 +521,7 @@ func runBaselineSafetySelfTestEphemeral(ctx context.Context) (passed, total int,
 	if err != nil {
 		return 0, 0, false
 	}
-	defer func() { _ = port.Close() }() //nolint:contextcheck
+	defer func() { _ = port.Close() }()                                                                       //nolint:contextcheck
 	svc, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{}) //nolint:contextcheck
 	if err != nil {
 		return 0, 0, false

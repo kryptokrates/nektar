@@ -8,8 +8,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestNonceGuardedSpendApprovalAndKillSwitch(t *testing.T) {
@@ -38,15 +38,15 @@ func TestNonceGuardedSpendApprovalAndKillSwitch(t *testing.T) {
 
 	// 1. Seed a pending operator escalation record.
 	if err := db.CreateBRC181Escalation(store.BRC181EscalationRecord{
-		ID:            "esc-10x-1",
-		Kind:          "door_unlock",
-		Status:        "pending",
+		ID:               "esc-10x-1",
+		Kind:             "door_unlock",
+		Status:           "pending",
 		VaultID:          "personal",
 		EscalationReason: "door unlock requires operator approval",
 		RequestJSON:      []byte(`{}`),
-		RequestSHA256: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-		ExpiresAt:     time.Now().Add(time.Hour).Unix(),
-		CreatedAt:     time.Now().Unix(),
+		RequestSHA256:    "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+		ExpiresAt:        time.Now().Add(time.Hour).Unix(),
+		CreatedAt:        time.Now().Unix(),
 	}); err != nil {
 		t.Fatal(err)
 	}

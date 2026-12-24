@@ -12,10 +12,11 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
@@ -68,7 +69,7 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 		Network:           "memory",
 		DataDir:           dir,
 		SharedMemoryChain: shared,
-		SpendGuard:        core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
+		SpendGuard:        spendguard.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
 	})
 	if err != nil {
 		t.Fatal(err)

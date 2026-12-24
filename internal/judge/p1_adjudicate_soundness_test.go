@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/verifycore"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestP1_AdjudicateOfflineSoundness_PrefixSliceAggregationAndIDBNegation(t *testing.T) {
@@ -61,7 +61,7 @@ func TestP1_AdjudicateOfflineSoundness_PrefixSliceAggregationAndIDBNegation(t *t
 		QueryAtom: `approved_payout("agent-1")`,
 	})
 	require.NoError(t, err)
-	require.Equal(t, core.VerdictProven, res.Verdict)
+	require.Equal(t, protocol.VerdictProven, res.Verdict)
 	require.NotNil(t, res.Bundle)
 	require.NotEmpty(t, res.Bundle.ABoxPrefixSliceProofs)
 

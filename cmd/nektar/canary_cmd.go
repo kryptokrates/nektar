@@ -7,25 +7,25 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 type canaryHubResult struct {
-	URL            string   `json:"url"`
-	ReadyOK        bool     `json:"readyOk"`
-	ManifestOK     bool     `json:"manifestOk"`
-	LookupOK       bool     `json:"lookupOk"`
-	TopicCount     int      `json:"topicCount"`
-	LatencyMs      int64    `json:"latencyMs"`
-	LookupP95Ms    int64    `json:"lookupP95Ms"`
-	Errors         []string `json:"errors,omitempty"`
+	URL         string   `json:"url"`
+	ReadyOK     bool     `json:"readyOk"`
+	ManifestOK  bool     `json:"manifestOk"`
+	LookupOK    bool     `json:"lookupOk"`
+	TopicCount  int      `json:"topicCount"`
+	LatencyMs   int64    `json:"latencyMs"`
+	LookupP95Ms int64    `json:"lookupP95Ms"`
+	Errors      []string `json:"errors,omitempty"`
 }
 
 type canaryReport struct {
@@ -57,7 +57,7 @@ func cmdCanary(args []string) error {
 		return errors.New("canary: specify at least one Hub URL via --hubs")
 	}
 
-	client := core.SafeHTTPClient(core.SafeHTTPOpts{
+	client := sysutil.SafeHTTPClient(sysutil.SafeHTTPOpts{
 		Timeout:      time.Duration(max(*timeoutSec, 2)) * time.Second,
 		AllowPrivate: true,
 	})

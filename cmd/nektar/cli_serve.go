@@ -23,6 +23,8 @@ import (
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func cmdServe(args []string) error {
@@ -62,7 +64,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	if netOverride == "" && effectiveNet != "" && strings.TrimSpace(*dataDir) == "" && strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR")) == "" {
 		netOverride = effectiveNet
 	}
-	spec := core.SpecForNetwork(effectiveNet)
+	spec := protocol.SpecForNetwork(effectiveNet)
 
 	resolvedAddr := strings.TrimSpace(*addr)
 	if resolvedAddr == "" {
@@ -311,7 +313,7 @@ func acquireServeLock(opts serveOptions) (func(), error) {
 	if opts.ephemeral {
 		return func() {}, nil
 	}
-	effectiveNet := core.ResolveEffectiveNetwork(opts.netName, "")
+	effectiveNet := protocol.ResolveEffectiveNetwork(opts.netName, "")
 	lockDir := opts.dataDir
 	if lockDir == "" {
 		lockDir = defaultDataDirForNetwork(effectiveNet)

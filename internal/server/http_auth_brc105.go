@@ -13,7 +13,6 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/lightwebinc/bcommon/acceptance"
@@ -29,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // BRC105PaymentHeader is the JSON payload accepted in `x-bsv-payment` / `X-BSV-Payment` for HTTP 402 paid routes.
@@ -332,7 +333,7 @@ func (a *App) verifyBRC29MultiPayeeOutputs(
 	pay BRC105PaymentHeader,
 	rawBeef []byte,
 	price uint64,
-	splits []core.PayeeShare,
+	splits []protocol.PayeeShare,
 ) (
 	tx *transaction.Transaction,
 	txid string,
@@ -360,7 +361,7 @@ func (a *App) verifyBRC29MultiPayeeOutputs(
 		return nil, "", nil, 0, "", 0, false, nil, "BRC-29 payment remittance (derivationPrefix, derivationSuffix, senderIdentityKey) is required"
 	}
 	selfPub := a.mem.Chain().IdentityPubHex()
-	shares, sErr := core.ComputePayeeOutputs(price, selfPub, splits)
+	shares, sErr := protocol.ComputePayeeOutputs(price, selfPub, splits)
 	if sErr != nil {
 		return nil, "", nil, 0, "", 0, false, nil, "invalid royaltySplits: " + sErr.Error()
 	}
@@ -369,7 +370,7 @@ func (a *App) verifyBRC29MultiPayeeOutputs(
 	for i, sh := range shares {
 		rankSuf := pay.DerivationSuffix
 		if sh.Rank > 0 {
-			rankSuf = core.RankDerivationSuffixB64(pay.DerivationSuffix, sh.Rank)
+			rankSuf = protocol.RankDerivationSuffixB64(pay.DerivationSuffix, sh.Rank)
 		}
 		d := &bwallet.Derivation{
 			SecurityLevel:   int(bwallet.PaymentProtocol.SecurityLevel),
@@ -461,7 +462,7 @@ func (a *App) prepareBRC105PaymentWithSplits(
 	r *http.Request,
 	label string,
 	price uint64,
-	splits []core.PayeeShare,
+	splits []protocol.PayeeShare,
 	extraChallenge map[string]any,
 ) (*preparedBRC105Payment, bool) {
 	if len(splits) > 0 {
@@ -634,7 +635,7 @@ func (a *App) verifyBRC105PaymentWithSplits(
 	r *http.Request,
 	label string,
 	price uint64,
-	splits []core.PayeeShare,
+	splits []protocol.PayeeShare,
 	extraChallenge map[string]any,
 ) (txid string, paid uint64, senderPub string, ok bool) {
 	prep, ok := a.prepareBRC105PaymentWithSplits(w, r, label, price, splits, extraChallenge)

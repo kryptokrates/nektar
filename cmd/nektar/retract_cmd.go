@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/verifycore"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 var reProofCardArchiveScript = regexp.MustCompile(`(?is)<script[^>]+id=["']nektar-archive["'][^>]*>(.*?)</script>`)
@@ -39,7 +41,7 @@ type artifactRetractionReport struct {
 
 func spendCheckOptsFromEnv(netName string) chain.SpendCheckOptions {
 	urls := parseCSVEnv("NEKTAR_SPEND_CHECK_URLS")
-	hc := core.SafeHTTPClientForNetwork(netName, 12*time.Second)
+	hc := sysutil.SafeHTTPClientForNetwork(netName, 12*time.Second)
 	if len(urls) > 0 && allLoopbackSpendURLs(urls) {
 		hc = &http.Client{Timeout: 12 * time.Second}
 	}
@@ -210,7 +212,7 @@ func checkArtifactRetracted(ctx context.Context, target, netName string, opts ch
 	if err != nil {
 		return nil, err
 	}
-	effNet := core.NormalizeNetwork(netName)
+	effNet := protocol.NormalizeNetwork(netName)
 	if effNet == "" {
 		effNet = "main"
 	}
@@ -307,12 +309,12 @@ func cmdRetract(args []string) error {
 	}
 	if *asJSON {
 		return printJSON(map[string]any{
-			"ok":          true,
-			"dryRun":      *dryRun,
-			"reason":      strings.TrimSpace(*reasonFlag),
-			"retraction":  rep,
-			"verifyHint":  fmt.Sprintf("nektar verify --check-retracted %s", target),
-			"nextAction":  retractNextAction(rep, *dryRun),
+			"ok":         true,
+			"dryRun":     *dryRun,
+			"reason":     strings.TrimSpace(*reasonFlag),
+			"retraction": rep,
+			"verifyHint": fmt.Sprintf("nektar verify --check-retracted %s", target),
+			"nextAction": retractNextAction(rep, *dryRun),
 		})
 	}
 	if rep.Retracted {

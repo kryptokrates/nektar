@@ -15,6 +15,8 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // VerifyActiveKeyRingForCaller cryptographically verifies that `kr` is signed by this node's
@@ -398,7 +400,7 @@ func (s *Service) buildAdjudicationCausalityTrailWithSnapshot(
 	snap *CompiledShardSnapshot,
 	step *reasoning.DerivationStep,
 	delegations []reasoning.Delegation,
-	tr core.AdjudicationTransition,
+	tr protocol.AdjudicationTransition,
 ) []string {
 	var trail []string
 	for _, d := range delegations {

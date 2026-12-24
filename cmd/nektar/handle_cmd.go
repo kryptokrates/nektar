@@ -6,13 +6,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func cmdHandle(args []string) error {
@@ -245,7 +245,7 @@ func cmdHandleExportRecovery(args []string) error {
 		if err := os.WriteFile(p, raw, 0o600); err != nil {
 			return err
 		}
-		_ = core.HardenSecretFileACL(p)
+		_ = sysutil.HardenSecretFileACL(p)
 		return printJSON(map[string]any{"ok": true, "path": p, "seq": kit.State.Seq, "identityPubHex": kit.IdentityPubHex})
 	}
 	return printJSON(kit)

@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestR4OutputAsACompilerHappyPathAdversarialFallbackAndOfflineVerify(t *testing.T) {
 	reg := DefaultRegistry()
-	a := core.NormalizeAssertion(core.CanonicalAssertion{
+	a := protocol.NormalizeAssertion(protocol.CanonicalAssertion{
 		ID:          "A042",
 		Subject:     "Alice",
 		SubjectType: "person",
@@ -21,7 +21,7 @@ func TestR4OutputAsACompilerHappyPathAdversarialFallbackAndOfflineVerify(t *test
 		ValidToMS:   1_900_000_000_000,
 		EvidenceRef: "E042",
 	})
-	proven := []core.CanonicalAssertion{a}
+	proven := []protocol.CanonicalAssertion{a}
 
 	// 1. Valid LLM PresentationPlan -> compiles deterministically & passes offline VerifyCompiledOutput!
 	goodPlan := &PresentationPlan{

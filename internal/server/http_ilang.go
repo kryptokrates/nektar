@@ -436,7 +436,9 @@ func (a *App) handleCreateRuleDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleDecideRuleDraft(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Approve bool `json:"approve"` }
+	var req struct {
+		Approve bool `json:"approve"`
+	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

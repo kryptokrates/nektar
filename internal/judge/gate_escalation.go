@@ -7,14 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/glasswall"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/glasswall"
-	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 const (
@@ -221,7 +221,7 @@ func (s *Service) reenterGateStrictEscalation(
 ) *EscalationDecisionResult {
 	var payload GateStrictEscalationPayload
 	if err := json.Unmarshal(rec.RequestJSON, &payload); err != nil {
-		fail := core.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held Glass Wall Escalation", "Could not decode held gate_strict payload.")
+		fail := protocol.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held Glass Wall Escalation", "Could not decode held gate_strict payload.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", err.Error(), &fail, nil, nil)
 	}
@@ -231,12 +231,12 @@ func (s *Service) reenterGateStrictEscalation(
 	}
 	curSMTRoot := s.RevocationSMTRoot()
 	if payload.PolicyRoot != "" && curPolRoot != "" && !strings.EqualFold(payload.PolicyRoot, curPolRoot) {
-		fail := core.NewPolicyBlockedFailure("ERR_ESCALATION_POLICY_CHANGED", "mangle-policy-dag", "Blocked — PolicyDAG Changed While Waiting", "The active PolicyDAG changed while this request waited.")
+		fail := protocol.NewPolicyBlockedFailure("ERR_ESCALATION_POLICY_CHANGED", "mangle-policy-dag", "Blocked — PolicyDAG Changed While Waiting", "The active PolicyDAG changed while this request waited.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "PolicyDAG root drifted while pending", &fail, nil, nil)
 	}
 	if payload.RevocationSMTRoot != "" && curSMTRoot != "" && !strings.EqualFold(payload.RevocationSMTRoot, curSMTRoot) {
-		fail := core.NewPolicyBlockedFailure("ERR_ESCALATION_REVOCATION_DRIFTED", "revocation-smt", "Blocked — Revocation State Changed While Waiting", "The Revocation SMT rotated while this request waited.")
+		fail := protocol.NewPolicyBlockedFailure("ERR_ESCALATION_REVOCATION_DRIFTED", "revocation-smt", "Blocked — Revocation State Changed While Waiting", "The Revocation SMT rotated while this request waited.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "RevocationSMTRoot drifted while pending", &fail, nil, nil)
 	}
@@ -251,17 +251,17 @@ func (s *Service) reenterGateStrictEscalation(
 		skipGateEscalationCheck: true,
 		skipILangEscalationHold: true,
 	})
-	if checkErr != nil || checkRes == nil || checkRes.Verdict == core.VerdictDenied {
+	if checkErr != nil || checkRes == nil || checkRes.Verdict == protocol.VerdictDenied {
 		errStr := "action is DENIED by Rules or PolicyDAG and cannot be allowed once"
 		if checkErr != nil {
 			errStr = checkErr.Error()
 		}
-		fail := core.NewPolicyBlockedFailure("ERR_GATE_DENIED_ON_REENTRY", "mangle-lawbook", "Blocked by Base Prohibition Rule", errStr)
+		fail := protocol.NewPolicyBlockedFailure("ERR_GATE_DENIED_ON_REENTRY", "mangle-lawbook", "Blocked by Base Prohibition Rule", errStr)
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", errStr, &fail, nil, nil)
 	}
 	if payload.RulesRoot != "" && checkRes.RulesRoot != "" && !strings.EqualFold(payload.RulesRoot, checkRes.RulesRoot) {
-		fail := core.NewPolicyBlockedFailure("ERR_ESCALATION_RULES_CHANGED", "mangle-lawbook", "Blocked — Rules Changed While Waiting", "The shard's rules changed while waiting.")
+		fail := protocol.NewPolicyBlockedFailure("ERR_ESCALATION_RULES_CHANGED", "mangle-lawbook", "Blocked — Rules Changed While Waiting", "The shard's rules changed while waiting.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "RulesRoot drifted while pending", &fail, nil, nil)
 	}

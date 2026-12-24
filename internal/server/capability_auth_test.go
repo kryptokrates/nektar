@@ -13,10 +13,10 @@ import (
 	"testing"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
-
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/judge"
+
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
@@ -173,13 +173,13 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 		t.Fatalf("Agent A BRC-104 adjudicate HTTP %d: %s", adjResp.StatusCode, adjRaw)
 	}
 	var adjRes struct {
-		Verdict    core.AdjudicationVerdict    `json:"verdict"`
-		Transition core.AdjudicationTransition `json:"transition"`
+		Verdict    protocol.AdjudicationVerdict    `json:"verdict"`
+		Transition protocol.AdjudicationTransition `json:"transition"`
 	}
 	if err := json.Unmarshal(adjRaw, &adjRes); err != nil {
 		t.Fatalf("decode adjudicate result: %v", err)
 	}
-	if adjRes.Verdict != core.VerdictProven {
+	if adjRes.Verdict != protocol.VerdictProven {
 		t.Fatalf("expected PROVEN, got %s (%s)", adjRes.Verdict, adjRaw)
 	}
 	if !strings.EqualFold(adjRes.Transition.ActorPubHex, agentAPub) {

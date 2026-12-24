@@ -17,7 +17,7 @@ import (
 	"github.com/lightwebinc/bcommon/termsafe"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -46,7 +46,7 @@ func resolveLiveOperatorToken(info *server.DaemonInfo) string {
 }
 
 func callLiveAPIWithContext(ctx context.Context, info *server.DaemonInfo, method, path string, body any) (any, error) {
-	if info == nil || !core.IsLoopbackEndpointURL(info.URL) {
+	if info == nil || !sysutil.IsLoopbackEndpointURL(info.URL) {
 		return nil, fmt.Errorf("refusing non-loopback daemon URL in daemon.json")
 	}
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {

@@ -18,7 +18,6 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
@@ -26,6 +25,9 @@ import (
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
+
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
 const DefaultLocalPort = "18420"
@@ -50,42 +52,42 @@ var defaultCLICommands = []string{
 
 // canonicalCLICommands registers all user-callable top-level CLI commands (everyday + formal engine/operator).
 var canonicalCLICommands = map[string]func([]string) error{
-	"setup":      cmdSetup,
-	"protect":    cmdProtect,
-	"rules":      cmdRules,
-	"demo":       cmdDemo,
-	"pr":         cmdPR,
-	"proof":      cmdProof,
-	"handoff":    cmdHandoff,
-	"ask":        cmdAsk,
-	"remember":   cmdRemember,
-	"share":      cmdShare,
-	"adopt":      cmdAdopt,
-	"undo":       cmdUndo,
-	"verify":     cmdVerify,
-	"retract":    cmdRetract,
-	"up":         cmdUp,
-	"down":       cmdStop,
-	"status":     cmdStatus,
-	"serve":      cmdServe,
-	"assert":     cmdAssert,
-	"rule":       cmdRule,
-	"policy":     cmdPolicy,
-	"clearance":  cmdClearance,
-	"adjudicate": cmdAdjudicate,
-	"gate":       cmdGate,
-	"ledger":     cmdLedger,
+	"setup":       cmdSetup,
+	"protect":     cmdProtect,
+	"rules":       cmdRules,
+	"demo":        cmdDemo,
+	"pr":          cmdPR,
+	"proof":       cmdProof,
+	"handoff":     cmdHandoff,
+	"ask":         cmdAsk,
+	"remember":    cmdRemember,
+	"share":       cmdShare,
+	"adopt":       cmdAdopt,
+	"undo":        cmdUndo,
+	"verify":      cmdVerify,
+	"retract":     cmdRetract,
+	"up":          cmdUp,
+	"down":        cmdStop,
+	"status":      cmdStatus,
+	"serve":       cmdServe,
+	"assert":      cmdAssert,
+	"rule":        cmdRule,
+	"policy":      cmdPolicy,
+	"clearance":   cmdClearance,
+	"adjudicate":  cmdAdjudicate,
+	"gate":        cmdGate,
+	"ledger":      cmdLedger,
 	"eval":        cmdEval,
 	"wallet":      cmdWallet,
 	"sync":        cmdSync,
 	"ingest":      cmdIngest,
 	"materialize": cmdMaterialize,
 	"store":       cmdStore,
-	"trace":      cmdTrace,
-	"doctor":     cmdDoctor,
-	"hub":        cmdHub,
-	"handle":     cmdHandle,
-	"ops":        cmdOps,
+	"trace":       cmdTrace,
+	"doctor":      cmdDoctor,
+	"hub":         cmdHub,
+	"handle":      cmdHandle,
+	"ops":         cmdOps,
 }
 
 // runtimeEntrypoints preserves machine-invoked protocol/infra entrypoints
@@ -271,12 +273,12 @@ func defaultDataDirForNetwork(network string) string {
 	if v := strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR")); v != "" {
 		return v
 	}
-	effectiveNet := core.ResolveEffectiveNetwork(network, "")
-	return core.ProfileDataDir("", effectiveNet)
+	effectiveNet := protocol.ResolveEffectiveNetwork(network, "")
+	return protocol.ProfileDataDir("", effectiveNet)
 }
 
 func shouldPersistActiveProfile(dataDirFlag, effectiveNet string) bool {
-	if core.NormalizeNetwork(effectiveNet) == "memory" || os.Getenv("NEKTAR_EPHEMERAL") == "1" {
+	if protocol.NormalizeNetwork(effectiveNet) == "memory" || os.Getenv("NEKTAR_EPHEMERAL") == "1" {
 		return false
 	}
 	if strings.TrimSpace(os.Getenv("NEKTAR_HOME")) != "" {
@@ -286,8 +288,8 @@ func shouldPersistActiveProfile(dataDirFlag, effectiveNet string) bool {
 }
 
 func persistActiveNetworkProfile(effectiveNet, _ string) error {
-	norm := core.NormalizeNetworkDefault(effectiveNet)
-	return core.WriteActiveProfile("", core.ActiveProfile{
+	norm := protocol.NormalizeNetworkDefault(effectiveNet)
+	return protocol.WriteActiveProfile("", protocol.ActiveProfile{
 		Network: norm,
 	})
 }
@@ -307,7 +309,7 @@ func detectDaemon(dataDirFlag, networkFlag string) (*server.DaemonInfo, bool) {
 	if n := strings.TrimSpace(os.Getenv("NEKTAR_NETWORK")); n != "" {
 		return server.DetectLiveDaemon(defaultDataDirForNetwork(n))
 	}
-	if prof, ok := core.ReadActiveProfile(""); ok && prof.Network != "" {
+	if prof, ok := protocol.ReadActiveProfile(""); ok && prof.Network != "" {
 		return server.DetectLiveDaemon(defaultDataDirForNetwork(prof.Network))
 	}
 	if info, ok := server.DetectLiveDaemon(defaultDataDirForNetwork("main")); ok {
@@ -348,10 +350,10 @@ type runtimeBundle struct {
 // resolveEffectiveNetworkForDir resolves the target network without leaking the user's global
 // ~/.nektar/active-profile.json into an explicitly isolated data directory (NEKTAR_DATA_DIR or -data-dir).
 func resolveEffectiveNetworkForDir(flagNet, dataDirOverride string) string {
-	if n := core.NormalizeNetwork(flagNet); n != "" {
+	if n := protocol.NormalizeNetwork(flagNet); n != "" {
 		return n
 	}
-	if n := core.NormalizeNetwork(os.Getenv("NEKTAR_NETWORK")); n != "" {
+	if n := protocol.NormalizeNetwork(os.Getenv("NEKTAR_NETWORK")); n != "" {
 		return n
 	}
 	explicitDir := strings.TrimSpace(dataDirOverride)
@@ -359,16 +361,16 @@ func resolveEffectiveNetworkForDir(flagNet, dataDirOverride string) string {
 		explicitDir = strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR"))
 	}
 	if explicitDir != "" {
-		if sentNet, ok, err := core.ReadDataDirSentinel(explicitDir); err == nil && ok && sentNet != "" {
+		if sentNet, ok, err := protocol.ReadDataDirSentinel(explicitDir); err == nil && ok && sentNet != "" {
 			return sentNet
 		}
 		return "main"
 	}
-	return core.ResolveEffectiveNetwork("", "")
+	return protocol.ResolveEffectiveNetwork("", "")
 }
 
 func buildChainConfigForRuntime(net, dir string) chain.Config {
-	spec := core.SpecForNetwork(net)
+	spec := protocol.SpecForNetwork(net)
 	maxFee := envUint64("NEKTAR_MAX_FEE_PER_TX", 0)
 	if maxFee == 0 {
 		maxFee = envUint64("NEKTAR_MAX_FEE_SATS_PER_TX", spec.MaxFeePerTx)
@@ -400,7 +402,7 @@ func buildChainConfigForRuntime(net, dir string) chain.Config {
 		RPCUser:                  os.Getenv("NEKTAR_RPC_USER"),
 		RPCPass:                  os.Getenv("NEKTAR_RPC_PASS"),
 		WoCKey:                   os.Getenv("NEKTAR_WOC_KEY"),
-		SpendGuard: core.SpendGuardOpts{
+		SpendGuard: spendguard.SpendGuardOpts{
 			MaxFeeSatsPerTx: maxFee,
 			MaxSpendSatsDay: maxDay,
 			MinInterval:     time.Duration(minIntervalMs) * time.Millisecond,
@@ -440,7 +442,7 @@ func resolveDefaultWalletMode(dir, net, wireURL string) string {
 		pCtx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
 		probe := nwallet.ProbeDesktopWallet(pCtx, wireURL)
 		cancel()
-		if probe.Available && core.NormalizeNetwork(probe.Network) == core.NormalizeNetwork(net) {
+		if probe.Available && protocol.NormalizeNetwork(probe.Network) == protocol.NormalizeNetwork(net) {
 			if canPersist {
 				_ = os.WriteFile(prefPath, []byte("client\n"), 0o600) //nolint:gosec // fixed filename under resolved local dataDir
 			}
@@ -463,7 +465,7 @@ func resolveVerifyBaseURL(net, listenPort, rawPublicURL string) string {
 	}
 	defPort := strings.TrimSpace(listenPort)
 	if defPort == "" || defPort == "0" {
-		defPort = core.DefaultPortForNetwork(net)
+		defPort = protocol.DefaultPortForNetwork(net)
 	}
 	localListen := strings.TrimSpace(envOr("NEKTAR_HTTP_LISTEN", "127.0.0.1:"+defPort))
 	if strings.HasPrefix(localListen, ":") {
@@ -501,7 +503,7 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 		if lockErr != nil {
 			return nil, lockErr
 		}
-		if sErr := core.VerifyOrInitDataDirSentinel(dir, net); sErr != nil {
+		if sErr := protocol.VerifyOrInitDataDirSentinel(dir, net); sErr != nil {
 			releaseLock()
 			return nil, sErr
 		}
@@ -622,7 +624,7 @@ func killActive(dataDir string) bool {
 		parent := filepath.Dir(clean)
 		sub := strings.ToLower(filepath.Base(clean))
 		if (sub == "main" || sub == "test" || sub == "regtest") &&
-			(strings.EqualFold(filepath.Base(parent), ".nektar") || strings.EqualFold(parent, filepath.Clean(core.NektarBaseDir()))) {
+			(strings.EqualFold(filepath.Base(parent), ".nektar") || strings.EqualFold(parent, filepath.Clean(protocol.NektarBaseDir()))) {
 			if _, err := os.Stat(filepath.Join(parent, "KILL")); err == nil {
 				return true
 			}

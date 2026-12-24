@@ -14,110 +14,114 @@ import (
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/lightwebinc/bcommon/guard"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/abox"
+	"github.com/kryptokrates/nektar-core/merkle"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // AuditFragmentEvidence packages one anchored fragment's payload, provenance, leaf preimage metadata,
 // SPV ProofBundle, and extracted on-chain authorship for standalone offline verification (§16).
 type AuditFragmentEvidence struct {
-	Shard               string                         `json:"shard"`
-	Seq                 int64                          `json:"seq"`
-	RecordClass         string                         `json:"recordClass,omitempty"` // "note" (default) | "trace" (0x02)
-	Level               int                            `json:"level,omitempty"`
-	Public              bool                           `json:"public,omitempty"`
-	Tainted             bool                           `json:"tainted,omitempty"`
-	Class               string                         `json:"class,omitempty"`
-	Distilled           bool                           `json:"distilled,omitempty"`
-	DeltaPatchHash      string                         `json:"deltaPatchHash,omitempty"`
-	HDP                 string                         `json:"hdp"`
-	Leaf                string                         `json:"leaf"`
-	MPERoot             string                         `json:"mpeRoot"`
-	ContentSHA256       string                         `json:"contentSha256,omitempty"`
-	CiphertextSHA256    string                         `json:"ciphertextSha256,omitempty"`
-	CommitHash          string                         `json:"commitHash,omitempty"`
-	TransitionHash      string                         `json:"transitionHash,omitempty"`
-	Data                []byte                         `json:"data,omitempty"`
-	Provenance          []byte                         `json:"provenance,omitempty"`
-	AcceptedAtoms       []string                       `json:"acceptedAtoms,omitempty"`
-	UnanchoredDraft     bool                           `json:"unanchoredDraft,omitempty"`
-	RedactedPlaintext   bool                           `json:"redactedPlaintext,omitempty"`
-	SealedEnvelope      *lattice.SealedEnvelope        `json:"sealedEnvelope,omitempty"`
-	ClaimProof          *core.SelectiveDisclosureProof `json:"claimProof,omitempty"`
-	DisclosedOpenings   []DisclosedClaimOpening        `json:"disclosedOpenings,omitempty"`
-	DisclosedAssertions []DisclosedAssertionOpening    `json:"disclosedAssertions,omitempty"`
-	Proof               *contracts.ProofBundle         `json:"proof,omitempty"`
-	SponsoredProof      *CompositeNotarizationProof    `json:"sponsoredProof,omitempty"`
-	Authorship          *contracts.AnchorAuthorship    `json:"authorship,omitempty"`
+	Shard               string                           `json:"shard"`
+	Seq                 int64                            `json:"seq"`
+	RecordClass         string                           `json:"recordClass,omitempty"` // "note" (default) | "trace" (0x02)
+	Level               int                              `json:"level,omitempty"`
+	Public              bool                             `json:"public,omitempty"`
+	Tainted             bool                             `json:"tainted,omitempty"`
+	Class               string                           `json:"class,omitempty"`
+	Distilled           bool                             `json:"distilled,omitempty"`
+	DeltaPatchHash      string                           `json:"deltaPatchHash,omitempty"`
+	HDP                 string                           `json:"hdp"`
+	Leaf                string                           `json:"leaf"`
+	MPERoot             string                           `json:"mpeRoot"`
+	ContentSHA256       string                           `json:"contentSha256,omitempty"`
+	CiphertextSHA256    string                           `json:"ciphertextSha256,omitempty"`
+	CommitHash          string                           `json:"commitHash,omitempty"`
+	TransitionHash      string                           `json:"transitionHash,omitempty"`
+	Data                []byte                           `json:"data,omitempty"`
+	Provenance          []byte                           `json:"provenance,omitempty"`
+	AcceptedAtoms       []string                         `json:"acceptedAtoms,omitempty"`
+	UnanchoredDraft     bool                             `json:"unanchoredDraft,omitempty"`
+	RedactedPlaintext   bool                             `json:"redactedPlaintext,omitempty"`
+	SealedEnvelope      *lattice.SealedEnvelope          `json:"sealedEnvelope,omitempty"`
+	ClaimProof          *merkle.SelectiveDisclosureProof `json:"claimProof,omitempty"`
+	DisclosedOpenings   []DisclosedClaimOpening          `json:"disclosedOpenings,omitempty"`
+	DisclosedAssertions []DisclosedAssertionOpening      `json:"disclosedAssertions,omitempty"`
+	Proof               *contracts.ProofBundle           `json:"proof,omitempty"`
+	SponsoredProof      *CompositeNotarizationProof      `json:"sponsoredProof,omitempty"`
+	Authorship          *contracts.AnchorAuthorship      `json:"authorship,omitempty"`
 }
 
 // AuditRevocationProof binds a 256-bit Sparse Merkle non-inclusion proof to an anchored batch's
 // BatchAnchorZKMeta (which commits RevocationSMTRoot inside NektarAnchor.StateHash, §19).
 type AuditRevocationProof struct {
-	KeyID           string                `json:"keyId"`
-	SMTRootHex      string                `json:"smtRootHex"`
-	SMTProof        *core.SMTProof        `json:"smtProof"`
-	AnchorBatchR    string                `json:"anchorBatchR,omitempty"`
-	AnchorStateQ    string                `json:"anchorStateQ,omitempty"`
-	AnchorBatchMeta *core.BatchAnchorMeta `json:"anchorBatchMeta,omitempty"`
-	AnchorBEEF      []byte                `json:"anchorBeef,omitempty"`
+	KeyID           string                    `json:"keyId"`
+	SMTRootHex      string                    `json:"smtRootHex"`
+	SMTProof        *merkle.SMTProof          `json:"smtProof"`
+	AnchorBatchR    string                    `json:"anchorBatchR,omitempty"`
+	AnchorStateQ    string                    `json:"anchorStateQ,omitempty"`
+	AnchorBatchMeta *protocol.BatchAnchorMeta `json:"anchorBatchMeta,omitempty"`
+	AnchorBEEF      []byte                    `json:"anchorBeef,omitempty"`
 }
 
 // AuditBundle is a self-contained, SQLite-free verification artifact (§16) bundling a signed
 // nektarr1.* Receipt, SPV ProofBundles for every citation/rule/policy, Merkle-committed PolicyDAGProofs,
 // optional §19 RotationCert chains, and 256-bit Sparse Merkle non-revocation proofs.
 type AuditBundle struct {
-	Version                  int                                   `json:"v"`
-	Network                  string                                `json:"network,omitempty"`
-	BundleHash               string                                `json:"bundleHash"`
-	SignerHandle             string                                `json:"signerHandle,omitempty"`
-	FingerTxID               string                                `json:"fingerTxId,omitempty"`
-	FingerProof              *core.BfingerHandleProof              `json:"fingerProof,omitempty"`
-	SignerIdentityPub        string                                `json:"signerIdentityPub,omitempty"`
-	SignerIdentitySig        string                                `json:"signerIdentitySig,omitempty"`
-	ReceiptToken             string                                `json:"receiptToken"`
-	Receipt                  reasoning.Receipt                     `json:"receipt"`
-	ReceiptProof             *contracts.ProofBundle                `json:"receiptProof,omitempty"`
-	Citations                map[string]AuditFragmentEvidence      `json:"citations,omitempty"`
-	PremiseAncestors         map[string]AuditFragmentEvidence      `json:"premiseAncestors,omitempty"`
-	Rules                    map[string]AuditFragmentEvidence      `json:"rules,omitempty"`
-	PolicyFragment           *AuditFragmentEvidence                `json:"policyFragment,omitempty"`
-	PolicyDAGRoot            string                                `json:"policyDagRoot,omitempty"`
-	PolicyPrincipal          policy.Principal                      `json:"policyPrincipal"`
-	PolicyDAGProofs          map[string]*policy.PolicyDAGProof     `json:"policyDagProofs,omitempty"`
-	AuthzReceipt             *policy.DecisionReceipt               `json:"authzReceipt,omitempty"`
-	GenesisIssuerPub         string                                `json:"genesisIssuerPub,omitempty"`
-	RotationChain            []contracts.RotationCert              `json:"rotationChain,omitempty"`
-	RotationProofs           []*contracts.ProofBundle              `json:"rotationProofs,omitempty"`
-	RevocationProofs         []AuditRevocationProof                `json:"revocationProofs,omitempty"`
-	ShardTransitions         map[string][]core.TransitionRecord    `json:"shardTransitions,omitempty"`
-	ExecutionTraces          map[string][]core.CanonicalTransition `json:"executionTraces,omitempty"`
-	TraceEvidence            map[string]AuditFragmentEvidence      `json:"traceEvidence,omitempty"`
-	NegationSnapshots        map[string][]AuditNegationBatch       `json:"negationSnapshots,omitempty"`
-	ABoxRoot                 string                                `json:"aboxRoot,omitempty"`
-	ABoxTierInclusions       []core.ABoxTierInclusionProof         `json:"aboxTierInclusions,omitempty"`
-	ABoxNonMembershipProofs  []core.ABoxNonMembershipProof         `json:"aboxNonMembershipProofs,omitempty"`
-	ABoxNoNewerEpochProofs   []core.ABoxNoNewerEpochProof          `json:"aboxNoNewerEpochProofs,omitempty"`
-	ABoxPrefixSliceProofs    []core.ABoxPrefixSliceProof           `json:"aboxPrefixSliceProofs,omitempty"`
-	PredicatePartitionProofs []core.PredicatePartitionProof        `json:"predicatePartitionProofs,omitempty"`
-	RulesRoot                string                                `json:"rulesRoot,omitempty"`
-	TierRulesProofs          []reasoning.TierRulesProof            `json:"tierRulesProofs,omitempty"`
-	Adjudication             *core.AdjudicationTransition          `json:"adjudication,omitempty"`
-	AdjudicationChain        []core.AdjudicationTransition         `json:"adjudicationChain,omitempty"`
-	ContextAttrs             map[string]string                     `json:"contextAttrs,omitempty"`
-	AdjudicationAnchorMeta   *core.BatchAnchorMeta                 `json:"adjudicationAnchorMeta,omitempty"`
-	AdjudicationAnchorBEEF   []byte                                `json:"adjudicationAnchorBeef,omitempty"`
-	ConsensusTimeMS          int64                                 `json:"consensusTimeMs,omitempty"`
-	ConsensusHeight          int64                                 `json:"consensusHeight,omitempty"`
-	ConsensusHeaderHex       string                                `json:"consensusHeaderHex,omitempty"`
-	DerivedTier              int                                   `json:"derivedTier,omitempty"`
-	PartiallyRedacted        bool                                  `json:"partiallyRedacted,omitempty"`
-	SealedDerivations        *lattice.SealedEnvelope               `json:"sealedDerivations,omitempty"`
-	SealedTierRules          map[int]*lattice.SealedEnvelope       `json:"sealedTierRules,omitempty"`
-	CausalityTrail           []string                              `json:"causalityTrail,omitempty"`
-	ProvenAssertions         []core.CanonicalAssertion             `json:"provenAssertions,omitempty"`
-	CompiledOutput           *render.CompiledOutput                `json:"compiledOutput,omitempty"`
-	AttestationOnly          bool                                  `json:"attestationOnly,omitempty"`
-	HonestyNote              string                                `json:"honestyNote,omitempty"`
-	TruthNote                string                                `json:"truthNote"`
+	Version                  int                                       `json:"v"`
+	Network                  string                                    `json:"network,omitempty"`
+	BundleHash               string                                    `json:"bundleHash"`
+	SignerHandle             string                                    `json:"signerHandle,omitempty"`
+	FingerTxID               string                                    `json:"fingerTxId,omitempty"`
+	FingerProof              *core.BfingerHandleProof                  `json:"fingerProof,omitempty"`
+	SignerIdentityPub        string                                    `json:"signerIdentityPub,omitempty"`
+	SignerIdentitySig        string                                    `json:"signerIdentitySig,omitempty"`
+	ReceiptToken             string                                    `json:"receiptToken"`
+	Receipt                  reasoning.Receipt                         `json:"receipt"`
+	ReceiptProof             *contracts.ProofBundle                    `json:"receiptProof,omitempty"`
+	Citations                map[string]AuditFragmentEvidence          `json:"citations,omitempty"`
+	PremiseAncestors         map[string]AuditFragmentEvidence          `json:"premiseAncestors,omitempty"`
+	Rules                    map[string]AuditFragmentEvidence          `json:"rules,omitempty"`
+	PolicyFragment           *AuditFragmentEvidence                    `json:"policyFragment,omitempty"`
+	PolicyDAGRoot            string                                    `json:"policyDagRoot,omitempty"`
+	PolicyPrincipal          policy.Principal                          `json:"policyPrincipal"`
+	PolicyDAGProofs          map[string]*policy.PolicyDAGProof         `json:"policyDagProofs,omitempty"`
+	AuthzReceipt             *policy.DecisionReceipt                   `json:"authzReceipt,omitempty"`
+	GenesisIssuerPub         string                                    `json:"genesisIssuerPub,omitempty"`
+	RotationChain            []contracts.RotationCert                  `json:"rotationChain,omitempty"`
+	RotationProofs           []*contracts.ProofBundle                  `json:"rotationProofs,omitempty"`
+	RevocationProofs         []AuditRevocationProof                    `json:"revocationProofs,omitempty"`
+	ShardTransitions         map[string][]core.TransitionRecord        `json:"shardTransitions,omitempty"`
+	ExecutionTraces          map[string][]protocol.CanonicalTransition `json:"executionTraces,omitempty"`
+	TraceEvidence            map[string]AuditFragmentEvidence          `json:"traceEvidence,omitempty"`
+	NegationSnapshots        map[string][]AuditNegationBatch           `json:"negationSnapshots,omitempty"`
+	ABoxRoot                 string                                    `json:"aboxRoot,omitempty"`
+	ABoxTierInclusions       []abox.ABoxTierInclusionProof             `json:"aboxTierInclusions,omitempty"`
+	ABoxNonMembershipProofs  []abox.ABoxNonMembershipProof             `json:"aboxNonMembershipProofs,omitempty"`
+	ABoxNoNewerEpochProofs   []abox.ABoxNoNewerEpochProof              `json:"aboxNoNewerEpochProofs,omitempty"`
+	ABoxPrefixSliceProofs    []abox.ABoxPrefixSliceProof               `json:"aboxPrefixSliceProofs,omitempty"`
+	PredicatePartitionProofs []abox.PredicatePartitionProof            `json:"predicatePartitionProofs,omitempty"`
+	RulesRoot                string                                    `json:"rulesRoot,omitempty"`
+	TierRulesProofs          []reasoning.TierRulesProof                `json:"tierRulesProofs,omitempty"`
+	Adjudication             *protocol.AdjudicationTransition          `json:"adjudication,omitempty"`
+	AdjudicationChain        []protocol.AdjudicationTransition         `json:"adjudicationChain,omitempty"`
+	ContextAttrs             map[string]string                         `json:"contextAttrs,omitempty"`
+	AdjudicationAnchorMeta   *protocol.BatchAnchorMeta                 `json:"adjudicationAnchorMeta,omitempty"`
+	AdjudicationAnchorBEEF   []byte                                    `json:"adjudicationAnchorBeef,omitempty"`
+	ConsensusTimeMS          int64                                     `json:"consensusTimeMs,omitempty"`
+	ConsensusHeight          int64                                     `json:"consensusHeight,omitempty"`
+	ConsensusHeaderHex       string                                    `json:"consensusHeaderHex,omitempty"`
+	DerivedTier              int                                       `json:"derivedTier,omitempty"`
+	PartiallyRedacted        bool                                      `json:"partiallyRedacted,omitempty"`
+	SealedDerivations        *lattice.SealedEnvelope                   `json:"sealedDerivations,omitempty"`
+	SealedTierRules          map[int]*lattice.SealedEnvelope           `json:"sealedTierRules,omitempty"`
+	CausalityTrail           []string                                  `json:"causalityTrail,omitempty"`
+	ProvenAssertions         []protocol.CanonicalAssertion             `json:"provenAssertions,omitempty"`
+	CompiledOutput           *render.CompiledOutput                    `json:"compiledOutput,omitempty"`
+	AttestationOnly          bool                                      `json:"attestationOnly,omitempty"`
+	HonestyNote              string                                    `json:"honestyNote,omitempty"`
+	TruthNote                string                                    `json:"truthNote"`
 }
 
 // AuditVerifyOptions configures standalone offline VerifyAuditBundle (§16).
@@ -139,47 +143,47 @@ type AuditVerifyOptions struct {
 
 // AuditBundleVerification summarizes the standalone offline verification verdict for an AuditBundle.
 type AuditBundleVerification struct {
-	OK                       bool   `json:"ok"`
-	Verdict                  string `json:"verdict"`            // green | amber | red
-	RefusalCode              string `json:"refusalCode,omitempty"`
-	Finality                 string `json:"finality,omitempty"` // local_signed | mempool_accepted | block_settled | reorged_orphaned
-	LatencyNote              string `json:"latencyNote,omitempty"`
-	NotBeforeMinHeight       uint32 `json:"notBeforeMinHeight,omitempty"`
-	AnchoredMaxHeight        int64  `json:"anchoredMaxHeight,omitempty"`
-	Network                  string `json:"network,omitempty"`
-	Reason                   string `json:"reason"`
-	BundleHash               string `json:"bundleHash"`
-	ReceiptHash              string `json:"receiptHash"`
-	SignerHandle             string `json:"signerHandle,omitempty"`
-	SignerIdentityPub        string `json:"signerIdentityPub,omitempty"`
-	HandleVerified           bool   `json:"handleVerified,omitempty"`
-	CitationsVerified        int    `json:"citationsVerified"`
-	CitationsMined           int    `json:"citationsMined,omitempty"`
-	CitationsBroadcast       int    `json:"citationsBroadcast,omitempty"`
-	CitationsDraft           int    `json:"citationsDraft,omitempty"`
-	RulesVerified            int    `json:"rulesVerified"`
-	DerivationsVerified      int    `json:"derivationsVerified"`
-	ABoxProofsVerified       int    `json:"aboxProofsVerified,omitempty"`
-	TierRulesProofsVerified  int    `json:"tierRulesProofsVerified,omitempty"`
-	PolicyDAGVerified        int    `json:"policyDagVerified"`
-	RevocationsVerified      int    `json:"revocationsVerified"`
-	PremiseAncestorsVerified int    `json:"premiseAncestorsVerified,omitempty"`
-	ClaimProofsVerified      int    `json:"claimProofsVerified,omitempty"`
-	AssertionProofsVerified  int    `json:"assertionProofsVerified,omitempty"`
-	TransitionsVerified      int    `json:"transitionsVerified,omitempty"`
-	ExecutionTracesVerified  int    `json:"executionTracesVerified,omitempty"`
-	SponsoredProofsVerified  int    `json:"sponsoredProofsVerified,omitempty"`
-	RotationVerified         bool   `json:"rotationVerified,omitempty"`
-	AdjudicationVerdict      string `json:"adjudicationVerdict,omitempty"`
-	AdjudicationVerified     bool   `json:"adjudicationVerified,omitempty"`
-	AuthzReceiptVerified     bool   `json:"authzReceiptVerified,omitempty"`
-	DerivedTier              int    `json:"derivedTier,omitempty"`
-	PartiallyRedacted        bool   `json:"partiallyRedacted,omitempty"`
+	OK                       bool                      `json:"ok"`
+	Verdict                  string                    `json:"verdict"` // green | amber | red
+	RefusalCode              string                    `json:"refusalCode,omitempty"`
+	Finality                 string                    `json:"finality,omitempty"` // local_signed | mempool_accepted | block_settled | reorged_orphaned
+	LatencyNote              string                    `json:"latencyNote,omitempty"`
+	NotBeforeMinHeight       uint32                    `json:"notBeforeMinHeight,omitempty"`
+	AnchoredMaxHeight        int64                     `json:"anchoredMaxHeight,omitempty"`
+	Network                  string                    `json:"network,omitempty"`
+	Reason                   string                    `json:"reason"`
+	BundleHash               string                    `json:"bundleHash"`
+	ReceiptHash              string                    `json:"receiptHash"`
+	SignerHandle             string                    `json:"signerHandle,omitempty"`
+	SignerIdentityPub        string                    `json:"signerIdentityPub,omitempty"`
+	HandleVerified           bool                      `json:"handleVerified,omitempty"`
+	CitationsVerified        int                       `json:"citationsVerified"`
+	CitationsMined           int                       `json:"citationsMined,omitempty"`
+	CitationsBroadcast       int                       `json:"citationsBroadcast,omitempty"`
+	CitationsDraft           int                       `json:"citationsDraft,omitempty"`
+	RulesVerified            int                       `json:"rulesVerified"`
+	DerivationsVerified      int                       `json:"derivationsVerified"`
+	ABoxProofsVerified       int                       `json:"aboxProofsVerified,omitempty"`
+	TierRulesProofsVerified  int                       `json:"tierRulesProofsVerified,omitempty"`
+	PolicyDAGVerified        int                       `json:"policyDagVerified"`
+	RevocationsVerified      int                       `json:"revocationsVerified"`
+	PremiseAncestorsVerified int                       `json:"premiseAncestorsVerified,omitempty"`
+	ClaimProofsVerified      int                       `json:"claimProofsVerified,omitempty"`
+	AssertionProofsVerified  int                       `json:"assertionProofsVerified,omitempty"`
+	TransitionsVerified      int                       `json:"transitionsVerified,omitempty"`
+	ExecutionTracesVerified  int                       `json:"executionTracesVerified,omitempty"`
+	SponsoredProofsVerified  int                       `json:"sponsoredProofsVerified,omitempty"`
+	RotationVerified         bool                      `json:"rotationVerified,omitempty"`
+	AdjudicationVerdict      string                    `json:"adjudicationVerdict,omitempty"`
+	AdjudicationVerified     bool                      `json:"adjudicationVerified,omitempty"`
+	AuthzReceiptVerified     bool                      `json:"authzReceiptVerified,omitempty"`
+	DerivedTier              int                       `json:"derivedTier,omitempty"`
+	PartiallyRedacted        bool                      `json:"partiallyRedacted,omitempty"`
 	CompiledOutputVerified   bool                      `json:"compiledOutputVerified,omitempty"`
 	Transparency             *TransparencyVerification `json:"transparency,omitempty"`
 	AttestationOnly          bool                      `json:"attestationOnly,omitempty"`
-	HonestyNote              string `json:"honestyNote,omitempty"`
-	TruthNote                string `json:"truthNote"`
+	HonestyNote              string                    `json:"honestyNote,omitempty"`
+	TruthNote                string                    `json:"truthNote"`
 }
 
 func computeAuditBundleHash(b AuditBundle) (string, error) {
@@ -395,19 +399,19 @@ func recomputeAuditTraceLeaf(ev AuditFragmentEvidence, hdpBytes, ehBytes []byte)
 		return "", fmt.Errorf("trace %s#%d missing 32-byte TransitionHash", ev.Shard, ev.Seq)
 	}
 	if !ev.RedactedPlaintext {
-		ct, dErr := core.DecodeCanonicalTransitionCBOR(ev.Data)
+		ct, dErr := protocol.DecodeCanonicalTransitionCBOR(ev.Data)
 		if dErr != nil {
 			return "", fmt.Errorf("trace %s#%d invalid CanonicalTransition CBOR: %w", ev.Shard, ev.Seq, dErr)
 		}
-		if vErr := core.VerifyCanonicalTransition(ct); vErr != nil {
+		if vErr := protocol.VerifyCanonicalTransition(ct); vErr != nil {
 			return "", fmt.Errorf("trace %s#%d %w", ev.Shard, ev.Seq, vErr)
 		}
-		_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
+		_, gotTH, hErr := protocol.ComputeCanonicalTransitionHash(ct)
 		if hErr != nil || !core.EqualBytes(gotTH, transB) {
 			return "", fmt.Errorf("trace %s#%d TransitionHash mismatch", ev.Shard, ev.Seq)
 		}
 	}
-	return core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, ehBytes, transB)), nil
+	return core.ToHex(protocol.ComputeTraceLeafEnvelope(hdpBytes, ehBytes, transB)), nil
 }
 
 func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragmentEvidence, opts AuditVerifyOptions, allowRedactedPlaintext bool) (string, string, error) {

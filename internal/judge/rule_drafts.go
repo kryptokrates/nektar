@@ -302,6 +302,8 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 
 // DecideRuleDraft approves (compiling and arming as owner) or dismisses a pending RuleDraft.
 func (s *Service) DecideRuleDraft(ctx context.Context, id string, approve bool) (*RuleDraftDecisionResult, error) {
+	s.ruleDraftMu.Lock()
+	defer s.ruleDraftMu.Unlock()
 	want := strings.TrimSpace(id)
 	if want == "" {
 		return nil, errors.New("draft id is required")

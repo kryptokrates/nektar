@@ -84,6 +84,7 @@ type LawBookStateSummary struct {
 	FactCount    int    `json:"factCount"`
 	RuleCount    int    `json:"ruleCount"`
 	CurrentEpoch uint64 `json:"currentEpoch"`
+	CachedSeq    int64  `json:"cachedSeq,omitempty"`
 }
 
 // LawBookCommitResult reports an atomically validated, GGM-sealed, Git-committed Rules mutation.

@@ -79,6 +79,10 @@ func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBo
 	if dag := s.PolicyDAG(); dag != nil {
 		polRoot = dag.RootHex()
 	}
+	cachedSeq := int64(0)
+	if latest, lErr := s.db.ListRecentShardFragments(sh, 1); lErr == nil && len(latest) > 0 {
+		cachedSeq = latest[0].Seq
+	}
 	state := &LawBookStateSummary{
 		Shard:        sh,
 		ABoxRoot:     aboxIdx.TopRootHex(),
@@ -87,6 +91,7 @@ func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBo
 		FactCount:    factCount,
 		RuleCount:    ruleCount,
 		CurrentEpoch: s.lattice.CurrentEpoch(sh),
+		CachedSeq:    cachedSeq,
 	}
 	_ = s.db.SetJSON("lawbook_state:"+sh, state)
 	s.invalidateWriteStateCache(sh)
@@ -104,13 +109,19 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 	}
 	var st LawBookStateSummary
 	if ok, err := s.db.GetJSON("lawbook_state:"+sh, &st); err == nil && ok {
-		if dag := s.PolicyDAG(); dag != nil {
-			st.PolicyRoot = dag.RootHex()
+		curSeq := int64(0)
+		if latest, lErr := s.db.ListRecentShardFragments(sh, 1); lErr == nil && len(latest) > 0 {
+			curSeq = latest[0].Seq
 		}
-		if s.lattice != nil {
-			st.CurrentEpoch = s.lattice.CurrentEpoch(sh)
+		if st.CachedSeq == curSeq && (st.CachedSeq > 0 || curSeq == 0) {
+			if dag := s.PolicyDAG(); dag != nil {
+				st.PolicyRoot = dag.RootHex()
+			}
+			if s.lattice != nil {
+				st.CurrentEpoch = s.lattice.CurrentEpoch(sh)
+			}
+			return &st, nil
 		}
-		return &st, nil
 	}
 	unlock := s.lockShard(sh)
 	defer unlock()
@@ -137,6 +148,10 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 	if dag := s.PolicyDAG(); dag != nil {
 		polRoot = dag.RootHex()
 	}
+	rebuiltSeq := int64(0)
+	if latest, lErr := s.db.ListRecentShardFragments(sh, 1); lErr == nil && len(latest) > 0 {
+		rebuiltSeq = latest[0].Seq
+	}
 	rebuilt := &LawBookStateSummary{
 		Shard:        sh,
 		ABoxRoot:     aboxIdx.TopRootHex(),
@@ -145,6 +160,7 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 		FactCount:    factCount,
 		RuleCount:    ruleCount,
 		CurrentEpoch: s.lattice.CurrentEpoch(sh),
+		CachedSeq:    rebuiltSeq,
 	}
 	if factCount > 0 || ruleCount > 0 {
 		_ = s.db.SetJSON("lawbook_state:"+sh, rebuilt)

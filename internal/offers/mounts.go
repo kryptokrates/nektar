@@ -3,6 +3,7 @@ package offers
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -175,7 +176,9 @@ func (s *Store) RecordMountSpend(hubURL, offerID string, sats uint64) {
 	if v, ok := m[key]; ok {
 		v.Queries++
 		v.SpentSats += sats
-		_ = s.putStateFrag(policiesShard, kindTrustedOfferMount, key, v)
+		if err := s.putStateFrag(policiesShard, kindTrustedOfferMount, key, v); err != nil {
+			log.Printf("offers: persist mount spend for %s: %v", key, err)
+		}
 	}
 }
 

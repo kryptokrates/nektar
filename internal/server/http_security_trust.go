@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
@@ -101,6 +102,9 @@ func (a *App) listAccessAudit(limit int) []AccessAuditEntry {
 	}
 	out := make([]AccessAuditEntry, 0, len(frags))
 	for i := len(frags) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
+		if frags[i].Forgotten || len(frags[i].Data) == 0 || !memengine.StrictStoredFragmentHDPValid(frags[i]) {
+			continue
+		}
 		var p struct {
 			Action         string `json:"action"`
 			Shard          string `json:"shard"`

@@ -61,6 +61,9 @@ type Service struct {
 	issuerLogMu       sync.Mutex
 	issuerHeadLoaded  bool
 	issuerHead        IssuerTransparencyHead
+	ruleDraftMu       sync.Mutex
+	stateFragCacheMu  sync.Mutex
+	stateFragCaches   map[string]*shardStateFragCache
 
 	// Shorthand handles matching existing internal Rules methods.
 	db      *store.DB

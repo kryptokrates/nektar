@@ -141,13 +141,16 @@ func (tb *Toolbox) ExecBorgGroupCtx(ctx context.Context, in BorgGroupInput) (any
 			return nil, err
 		}
 		var recipKey [32]byte
-		if hx := strings.TrimSpace(in.RecipientEpochKeyHex); hx != "" {
-			raw, dErr := hex.DecodeString(hx)
-			if dErr != nil || len(raw) != 32 {
-				return nil, errors.New("recipientEpochKeyHex must be 64 hex chars (32 bytes)")
-			}
-			copy(recipKey[:], raw)
+		hx := strings.TrimSpace(in.RecipientEpochKeyHex)
+		if hx == "" {
+			return nil, errors.New("recipientEpochKeyHex is required (64 hex chars / 32 bytes; refusing to self-wrap epoch key)")
 		}
+		raw, dErr := hex.DecodeString(hx)
+		if dErr != nil || len(raw) != 32 {
+			return nil, errors.New("recipientEpochKeyHex must be 64 hex chars (32 bytes)")
+		}
+		copy(recipKey[:], raw)
+		defer core.Zero32Array(&recipKey)
 		rec, err := tb.mem.Groups().ExportEpochBsecret(ctx, tb.mem.Chain().WalletInterface(), orgBytes, in.GroupID, in.Epoch, recipKey)
 		if err != nil {
 			return nil, err

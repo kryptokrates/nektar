@@ -70,19 +70,26 @@ func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*core.D
 	var nextSeq int64 = 1
 	prevHash := strings.Repeat("0", 64)
 	var priorDecisionLink *core.CausalLink
-	if frags, err := s.db.ListFragments(DecisionsShard); err == nil && len(frags) > 0 {
-		last := frags[len(frags)-1]
-		var prev core.DecisionTuple
-		if json.Unmarshal(last.Data, &prev) == nil && prev.DecisionHash != "" {
-			nextSeq = prev.Seq + 1
-			prevHash = prev.DecisionHash
-			priorDecisionLink = &core.CausalLink{
-				DecisionHash:  prev.DecisionHash,
-				Role:          core.CausalRolePriorDecision,
-				ConsensusTime: prev.ConsensusTime,
+	if frags, err := s.db.ListFragments(DecisionsShard); err != nil {
+		return nil, fmt.Errorf("judge: list prior decisions: %w", err)
+	} else if len(frags) > 0 {
+		for i := len(frags) - 1; i >= 0; i-- {
+			last := frags[i]
+			if last.Forgotten || len(last.Data) == 0 || !strictStoredFragmentHDPValid(last) {
+				continue
 			}
-		} else {
-			nextSeq = last.Seq + 1
+			var prev core.DecisionTuple
+			if json.Unmarshal(last.Data, &prev) == nil && prev.DecisionHash != "" {
+				nextSeq = prev.Seq + 1
+				prevHash = prev.DecisionHash
+				priorDecisionLink = &core.CausalLink{
+					DecisionHash:  prev.DecisionHash,
+					Role:          core.CausalRolePriorDecision,
+					ConsensusTime: prev.ConsensusTime,
+				}
+				break
+			}
+			nextSeq = max(nextSeq, last.Seq+1)
 		}
 	}
 

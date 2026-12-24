@@ -42,8 +42,8 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 	if len(rec.Data) != 0 || len(rec.Ciphertext) == 0 || len(rec.KeyedMeta) == 0 {
 		t.Fatalf("expected nil data and non-empty CLKA ciphertext/keyedMeta, got data=%d ct=%d km=%d", len(rec.Data), len(rec.Ciphertext), len(rec.KeyedMeta))
 	}
-	if hits, _ := svc.DB().SearchFTS("vault", "xyz987", 10); len(hits) != 0 {
-		t.Fatalf("CLKA private fragment leaked into FTS5: %+v", hits)
+	if bytes.Contains(rec.Ciphertext, []byte("xyz987")) || bytes.Contains(rec.KeyedMeta, []byte("xyz987")) {
+		t.Fatal("CLKA private fragment leaked plaintext into ciphertext/keyedMeta")
 	}
 	cRow, err := svc.DB().GetMemCommit(res.CommitHash)
 	if err != nil {

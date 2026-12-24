@@ -358,7 +358,8 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 		fail := core.NewInvalidRequestFailure("ERR_INVALID_CALLER_PUBKEY", "Invalid Device Key", "Caller device public key must be 33-byte compressed hex.")
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_INVALID_CALLER_PUBKEY", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
 	}
-	if authPub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex)); authPub != "" && !in.CallerIsOperator && !strings.EqualFold(authPub, callerPub) {
+	authPub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex))
+	if authPub != "" && !in.CallerIsOperator && !strings.EqualFold(authPub, callerPub) {
 		fail := core.NewInvalidRequestFailure("ERR_HOLDER_MISMATCH", "Device Identity Mismatch", "Authenticated BRC-104 peer key does not match callerPubHex.")
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_HOLDER_MISMATCH", Reason: fail.Guidance, Failure: &fail}, ErrHolderMismatch
 	}
@@ -368,7 +369,9 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 		fail := core.NewPolicyBlockedFailure("ERR_DOOR_OWNER_MISMATCH", "door-provenance", "Blocked — Owner Identity Mismatch", err.Error())
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_OWNER_MISMATCH", Reason: err.Error(), Failure: &fail}, err
 	}
-	s.recordLatestDoorSMTRoot(space, vault, in.RevocationSMTRoot)
+	if in.CallerIsOperator || (authPub != "" && strings.EqualFold(authPub, pinnedOwnerPub)) {
+		s.recordLatestDoorSMTRoot(space, vault, in.RevocationSMTRoot)
+	}
 
 	if err := s.ensureDefaultDoorGovernanceRule(ctx, shard); err != nil {
 		return nil, err
@@ -451,8 +454,11 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	verifiedProg, sigErr := core.VerifyFreshSignedHandoffProgress(pinnedOwnerPub, space, in.RawProgressBlock, minSeq, nowUnix)
 	handoffFreshAndSigned := sigErr == nil && verifiedProg != nil
 	if handoffFreshAndSigned && verifiedProg.HandoffSeq > minSeq {
-		// Monotonic server-side ratchet!
-		_ = s.appendKeyedStateFrag(ctx, PoliciesShard, kindDoorHandoffMinSeq, space, verifiedProg.HandoffSeq)
+		// Monotonic server-side ratchet — fail closed if persistence fails so replays remain blocked.
+		if rErr := s.appendKeyedStateFrag(ctx, PoliciesShard, kindDoorHandoffMinSeq, space, verifiedProg.HandoffSeq); rErr != nil {
+			doorHandoffSeqMu.Unlock()
+			return nil, fmt.Errorf("judge: persist door handoff ratchet: %w", rErr)
+		}
 	}
 	doorHandoffSeqMu.Unlock()
 
@@ -626,7 +632,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 	}
 
 	// Drift guard: if the vault's 256-bit device RevocationSMTRoot changed while waiting (e.g. device revoked!), fail closed!
-	if curSMT := s.latestDoorSMTRoot(payload.Space, payload.Vault); curSMT != "" && rec.PolicyDigestHex != "" && !strings.EqualFold(curSMT, rec.PolicyDigestHex) {
+	if curSMT := s.latestDoorSMTRoot(payload.Space, payload.Vault); rec.PolicyDigestHex != "" && (curSMT == "" || !strings.EqualFold(curSMT, rec.PolicyDigestHex)) {
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_DOOR_SMT_DRIFTED",
 			"borg-revocation-smt",
@@ -677,7 +683,12 @@ func (s *Service) reenterDoorUnlockEscalation(
 		ExpiresAt:         time.Now().Unix() + defaultDoorGrantTTLSec,
 		Consumed:          false,
 	}
-	_ = s.appendKeyedStateFrag(ctx, AccessLogShard, kindDoorActiveGrant, doorActiveGrantKey(payload.Space, payload.Vault, payload.CallerPubHex, payload.DoorIdent), grant)
+	if gErr := s.appendKeyedStateFrag(ctx, AccessLogShard, kindDoorActiveGrant, doorActiveGrantKey(payload.Space, payload.Vault, payload.CallerPubHex, payload.DoorIdent), grant); gErr != nil {
+		doorGrantMu.Unlock()
+		fail := core.NewPolicyBlockedFailure("ERR_DOOR_GRANT_PERSIST_FAILED", "door-grant", "Blocked — Could Not Persist Grant", gErr.Error())
+		fail.EscalationID = rec.ID
+		return finalize("approved_rejected_on_reentry", "", gErr.Error(), &fail, nil, nil)
+	}
 	doorGrantMu.Unlock()
 
 	return finalize("approved_executed", doorRes.ReceiptToken, "", nil, nil, nil)

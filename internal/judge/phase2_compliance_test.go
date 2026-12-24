@@ -102,14 +102,8 @@ func TestPhase2SideChannelsAndClearanceVerification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Remember public level-50: %v", err)
 	}
-	ftsHits, err := db.SearchFTS("classified", "CitadelVault", 10)
-	if err != nil {
-		t.Fatalf("SearchFTS: %v", err)
-	}
-	for _, h := range ftsHits {
-		if h.Seq == pubHigh.Seq {
-			t.Fatalf("side-channel leak: Level 50 fragment indexed in cleartext fragments_fts")
-		}
+	if pubRec, gErr := db.GetFragment("classified", pubHigh.Seq); gErr != nil || pubRec.Level != 50 || !pubRec.Public {
+		t.Fatalf("expected Level 50 public fragment %d stored with Public=true (err=%v level=%d pub=%v)", pubHigh.Seq, gErr, pubRec.Level, pubRec.Public)
 	}
 
 	// O-07 + O-09 + C-08: Zero-value Principal MUST fail closed on Level-50 citations; owner Principal succeeds,

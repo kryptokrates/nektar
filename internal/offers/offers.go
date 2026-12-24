@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"sort"
 	"strings"
@@ -342,7 +343,9 @@ func (s *Store) DeleteForOffer(hubURL, offerID, shard string) error {
 		byOffer := s.replayPublishedOffersByOffer()
 		if _, existed := byOffer[key]; existed {
 			delete(byOffer, key)
-			_ = s.putStateFrag(policiesShard, kindPublishedOffer, key, nil)
+			if err := s.putStateFrag(policiesShard, kindPublishedOffer, key, nil); err != nil {
+				return err
+			}
 		}
 		for _, pol := range byOffer {
 			if sh != "" && pol.Shard == sh {
@@ -370,10 +373,12 @@ func (s *Store) TripProvider(providerPubHex, reason string) {
 	if k == "" {
 		return
 	}
-	_ = s.putStateFrag(accessShard, kindTrippedOfferProvider, k, trippedProviderRecord{
+	if err := s.putStateFrag(accessShard, kindTrippedOfferProvider, k, trippedProviderRecord{
 		Tripped: true,
 		Reason:  strings.TrimSpace(reason),
-	})
+	}); err != nil {
+		log.Printf("offers: persist tripped provider %s: %v", k, err)
+	}
 }
 
 // IsProviderTripped reports whether providerPubHex has been circuit-broken locally.
@@ -401,7 +406,9 @@ func (s *Store) ResetProvider(providerPubHex string) {
 	if k == "" {
 		return
 	}
-	_ = s.putStateFrag(accessShard, kindTrippedOfferProvider, k, trippedProviderRecord{Tripped: false})
+	if err := s.putStateFrag(accessShard, kindTrippedOfferProvider, k, trippedProviderRecord{Tripped: false}); err != nil {
+		log.Printf("offers: persist reset provider %s: %v", k, err)
+	}
 }
 
 // RememberOfferProvider records the verified providerPubHex for (hubURL, offerID) so local
@@ -418,7 +425,9 @@ func (s *Store) RememberOfferProvider(hubURL, offerID, providerPubHex string) {
 	if s.replayKnownOfferProviders()[ck] == pub {
 		return
 	}
-	_ = s.putStateFrag(accessShard, kindKnownOfferProvider, ck, pub)
+	if err := s.putStateFrag(accessShard, kindKnownOfferProvider, ck, pub); err != nil {
+		log.Printf("offers: persist known offer provider %s: %v", ck, err)
+	}
 }
 
 // IsOfferTripped reports whether the known provider for (hubURL, offerID) is locally circuit-broken.

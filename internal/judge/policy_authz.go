@@ -42,7 +42,7 @@ func (s *Service) matchesCommittedPolicyHash(policyHash, receiptPolicyHash strin
 		return false
 	}
 	for _, f := range polFrags {
-		if f.Forgotten || len(f.Data) == 0 {
+		if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
 			continue
 		}
 		var rec struct {
@@ -100,25 +100,16 @@ func (s *Service) collectPrincipalRoleFacts(principalID, principalType string) [
 		return facts
 	}
 	needle := []byte(pID)
-	shards, err := s.db.ListShards()
-	if err != nil {
+	frags, fErr := s.db.ListFragments(IdentityShard)
+	if fErr != nil {
 		return facts
 	}
-	for _, sh := range shards {
-		if IsSystemShard(sh) && sh != IdentityShard {
-			continue
+	for _, f := range frags {
+		if len(facts) >= 256 {
+			return facts
 		}
-		frags, fErr := s.db.ListFragments(sh)
-		if fErr != nil {
-			continue
-		}
-		for _, f := range frags {
-			if len(facts) >= 256 {
-				return facts
-			}
-			if !f.Forgotten {
-				facts = appendRoleFactsFromPlaintext(facts, f.Data, needle)
-			}
+		if !f.Forgotten && strictStoredFragmentHDPValid(f) {
+			facts = appendRoleFactsFromPlaintext(facts, f.Data, needle)
 		}
 	}
 	return facts

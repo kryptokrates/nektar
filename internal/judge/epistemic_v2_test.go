@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -18,11 +20,10 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 
 	secret := "ultra-private-level0-design-note-xyz987"
 	res, err := svc.Remember(ctx, RememberInput{
-		Shard:        "vault",
-		Text:         secret,
-		Class:        "finance",
-		Level:        0,
-		LegacyV3CLKA: true,
+		Shard: "vault",
+		Text:  secret,
+		Class: "finance",
+		Level: 0,
 	})
 	if err != nil {
 		t.Fatalf("Remember(default CLKA): %v", err)
@@ -77,66 +78,90 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 		t.Fatalf("owner Recall failed: err=%v items=%+v", err, items)
 	}
 
-	// Store Level 1 finance, Level 2 finance, and Level 1 medical fragments.
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Q4 treasury forecast", Class: "finance", Level: 1, LegacyV3CLKA: true}); err != nil {
+	// Store Level 1 finance, Level 2 finance, and Level 1 medical fragments under GGM.
+	rFin1, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Q4 treasury forecast", Class: "finance", Domain: "finance", Level: 1})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Board M&A target", Class: "finance", Level: 2, LegacyV3CLKA: true}); err != nil {
+	rFin2, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Board M&A target", Class: "finance", Domain: "finance", Level: 2})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Patient chart 42", Class: "medical", Level: 1, LegacyV3CLKA: true}); err != nil {
+	rMed1, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Patient chart 42", Class: "medical", Domain: "medical", Level: 1})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AnchorShard(ctx, "vault"); err != nil {
 		t.Fatalf("AnchorShard(vault #1): %v", err)
 	}
 
-	// Provision Level 1 finance clearance and verify strict cryptographic lattice enforcement.
-	clr, _, err := svc.Lattice().ProvisionClearance(ctx, "vault", 1, []string{"finance"})
-	if err != nil {
-		t.Fatalf("ProvisionClearance: %v", err)
-	}
-	clrItems, err := svc.Recall(ctx, RecallInput{
-		Shard:     "vault",
-		Principal: policy.Principal{Type: "Agent", ID: "analyst-1", Level: 1},
-		Clearance: clr,
-	})
-	if err != nil {
-		t.Fatalf("Recall with clearance: %v", err)
-	}
-	if len(clrItems) != 2 {
-		t.Fatalf("expected exactly 2 finance fragments (level 0 & 1), got %d: %+v", len(clrItems), clrItems)
-	}
-	for _, it := range clrItems {
-		if strings.Contains(it.Text, "M&A") || strings.Contains(it.Text, "Patient") {
-			t.Fatalf("clearance leaked unauthorized fragment: %+v", it)
+	// Provision Level 0..1 finance GGM KeyRing for epoch 1 and verify pure keyless lattice enforcement.
+	signer := func(digest32 []byte) (string, string, error) {
+		sig, sErr := svc.Chain().SignDigest(ctx, digest32)
+		if sErr != nil {
+			return "", "", sErr
 		}
+		pubHex, pErr := svc.Chain().SigningPubKeyHex(ctx)
+		if pErr != nil {
+			return "", "", pErr
+		}
+		return hex.EncodeToString(sig), pubHex, nil
+	}
+	kr, err := svc.Lattice().IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex: svc.Chain().IdentityPubHex(),
+		IssuedAt:        time.Now().Unix(),
+		ExpiresAt:       time.Now().Add(time.Hour).Unix(),
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          "vault",
+			MinEpoch:       1,
+			MaxEpoch:       1,
+			AllowedTiers:   []int{0, 1},
+			AllowedDomains: []string{"finance"},
+		}},
+	}, signer)
+	if err != nil {
+		t.Fatalf("IssueKeyRing: %v", err)
+	}
+	openSeq := func(seq int64) (string, bool) {
+		t.Helper()
+		fRec, gErr := svc.DB().GetFragment("vault", seq)
+		if gErr != nil {
+			t.Fatalf("GetFragment(%d): %v", seq, gErr)
+		}
+		var env lattice.SealedEnvelope
+		if jErr := json.Unmarshal(fRec.KeyedMeta, &env); jErr != nil {
+			t.Fatalf("unmarshal env(%d): %v", seq, jErr)
+		}
+		pt, ok, oErr := lattice.OpenWithKeyRing(&env, kr, nil)
+		if oErr != nil {
+			t.Fatalf("OpenWithKeyRing(%d): %v", seq, oErr)
+		}
+		return string(pt), ok
+	}
+	if pt, ok := openSeq(rFin1.Seq); !ok || pt != "Q4 treasury forecast" {
+		t.Fatalf("expected epoch-1 finance L1 open, got ok=%v pt=%q", ok, pt)
+	}
+	if _, ok := openSeq(rFin2.Seq); ok {
+		t.Fatal("epoch-1 finance L0..1 KeyRing decrypted L2 fragment")
+	}
+	if _, ok := openSeq(rMed1.Seq); ok {
+		t.Fatal("epoch-1 finance KeyRing decrypted medical domain fragment")
 	}
 
-	// Epoch rotation provides forward secrecy: old epoch 1 clearance cannot open epoch 2 fragments.
+	// Epoch rotation provides forward secrecy: old epoch 1 KeyRing cannot open epoch 2 fragments.
 	newEp, err := svc.Lattice().RotateEpoch("vault")
 	if err != nil || newEp != 2 {
 		t.Fatalf("RotateEpoch: ep=%d err=%v", newEp, err)
 	}
-	rEp2, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Post-rotation secret", Class: "finance", Level: 1, LegacyV3CLKA: true})
+	rEp2, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Post-rotation secret", Class: "finance", Domain: "finance", Level: 1})
 	if err != nil || rEp2.LatticeEpoch != 2 {
 		t.Fatalf("Remember post-rotation: res=%+v err=%v", rEp2, err)
 	}
 	if _, err := svc.AnchorShard(ctx, "vault"); err != nil {
 		t.Fatalf("AnchorShard(vault #2): %v", err)
 	}
-	clrItems2, err := svc.Recall(ctx, RecallInput{
-		Shard:     "vault",
-		Principal: policy.Principal{Type: "Agent", ID: "analyst-1", Level: 1},
-		Clearance: clr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, it := range clrItems2 {
-		if strings.Contains(it.Text, "Post-rotation") {
-			t.Fatalf("epoch-1 clearance decrypted epoch-2 fragment! forward secrecy broken")
-		}
+	if _, ok := openSeq(rEp2.Seq); ok {
+		t.Fatal("epoch-1 KeyRing decrypted epoch-2 fragment; forward secrecy broken")
 	}
 
 	// Explicit Public: true opt-out stores plaintext and is deterministically recallable without cleartext FTS5.

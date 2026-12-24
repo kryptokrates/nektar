@@ -12,7 +12,6 @@ import (
 )
 
 func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {
-	a.refreshDesktopBrc100Session(r.Context(), true)
 	rep, sErr := a.mem.Chain().SyncFull(r.Context())
 	upgraded, _ := a.mem.RefreshAnchorProofs(r.Context())
 	bal, _ := a.mem.Chain().Balance(r.Context())
@@ -106,37 +105,7 @@ func (a *App) handleWalletImportBEEF(w http.ResponseWriter, r *http.Request, in 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "import": res})
 }
 
-func (a *App) handleWalletFundDesktop(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Sats    uint64 `json:"sats"`
-		WireURL string `json:"wireUrl,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if strings.TrimSpace(in.WireURL) != "" && !isLoopbackURL(in.WireURL) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "wireUrl must be a loopback endpoint (127.0.0.1 / localhost)"})
-		return
-	}
-	if in.Sats == 0 {
-		in.Sats = 10_000
-	}
-	res, err := a.mem.Chain().FundFromDesktop(r.Context(), in.WireURL, in.Sats)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
 func (a *App) handleWalletSend(w http.ResponseWriter, r *http.Request) {
-	if a.mem.Chain().WalletMode() == "client" {
-		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "direct wallet sends are disabled in BSV Desktop client mode — send funds directly from BSV Desktop (Nektar holds zero signing keys)",
-		})
-		return
-	}
 	var in struct {
 		ToAddress     string `json:"toAddress,omitempty"`
 		ToIdentityKey string `json:"toIdentityKey,omitempty"`
@@ -177,8 +146,6 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 		ToAddress       string `json:"toAddress,omitempty"`
 		ToIdentityKey   string `json:"toIdentityKey,omitempty"`
 		To              string `json:"to,omitempty"`
-		ToDesktop       bool   `json:"toDesktop,omitempty"`
-		WireURL         string `json:"wireUrl,omitempty"`
 		Confirm         string `json:"confirm,omitempty"`
 		DryRun          bool   `json:"dryRun,omitempty"`
 		IncludeCarriers bool   `json:"includeCarriers,omitempty"`
@@ -188,15 +155,6 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if in.ToDesktop {
-		res, err := a.mem.Chain().SweepToDesktop(r.Context(), in.WireURL, true)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
 		return
 	}
 	toAddr, toID := resolveSendTarget(in.To, in.ToAddress, in.ToIdentityKey)
@@ -212,7 +170,6 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 	res, err := a.mem.Chain().Sweep(r.Context(), nwallet.SweepArgs{
 		ToAddress:       toAddr,
 		ToIdentityKey:   toID,
-		WireURL:         in.WireURL,
 		MaxPerTx:        in.MaxPerTx,
 		OverrideGuard:   true,
 		IncludeCarriers: in.IncludeCarriers,

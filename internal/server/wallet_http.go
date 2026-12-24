@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
@@ -14,7 +13,6 @@ import (
 
 func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/wallet", a.withAuth(http.HandlerFunc(a.handleWalletStatus)))
-	mux.Handle("GET /v1/wallet/desktop", a.withOperatorAuth(http.HandlerFunc(a.handleWalletDesktopProbe)))
 	mux.Handle("GET /v1/wallet/baskets", a.withOperatorAuth(http.HandlerFunc(a.handleWalletBaskets)))
 	mux.Handle("GET /v1/wallet/utxos", a.withOperatorAuth(http.HandlerFunc(a.handleWalletUTXOs)))
 	mux.Handle("GET /v1/wallet/actions", a.withOperatorAuth(http.HandlerFunc(a.handleWalletActions)))
@@ -22,15 +20,12 @@ func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	a.registerWalletPaymentsRoutes(mux)
 	mux.Handle("POST /v1/wallet/sync", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSync)))
 	mux.Handle("POST /v1/wallet/import", a.withOperatorAuth(http.HandlerFunc(a.handleWalletImport)))
-	mux.Handle("POST /v1/wallet/fund-desktop", a.withOperatorAuth(http.HandlerFunc(a.handleWalletFundDesktop)))
 	mux.Handle("POST /v1/wallet/send", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSend)))
 	mux.Handle("POST /v1/wallet/sweep", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSweep)))
 	mux.Handle("POST /v1/wallet/consolidate", a.withOperatorAuth(http.HandlerFunc(a.handleWalletConsolidate)))
 	mux.Handle("POST /v1/wallet/fuel", a.withOperatorAuth(http.HandlerFunc(a.handleWalletFuel)))
 	mux.Handle("GET /v1/wallet/qr", a.withAuth(http.HandlerFunc(a.handleWalletQR)))
 	mux.Handle("POST /v1/wallet/spendguard", a.withOperatorAuth(http.HandlerFunc(a.handleUpdateSpendGuard)))
-	mux.Handle("POST /v1/wallet/brc100/connect", a.withOperatorAuth(http.HandlerFunc(a.handleWalletBrc100Connect)))
-	mux.Handle("POST /v1/wallet/brc100/disconnect", a.withOperatorAuth(http.HandlerFunc(a.handleWalletBrc100Disconnect)))
 }
 
 func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
@@ -110,14 +105,9 @@ func (a *App) handleWalletStatus(w http.ResponseWriter, r *http.Request) {
 	addr, _ := ch.FundAddress()
 	bal, _ := ch.Balance(r.Context())
 	spentToday, maxDay, maxFee, txCount := ch.SpendGuard().Stats()
-	custody := "embedded"
-	if ch.WalletMode() == "client" {
-		custody = "bsv-desktop"
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"network":          ch.Network(),
-		"walletMode":       ch.WalletMode(),
-		"custody":          custody,
+		"custody":          "embedded",
 		"identityPub":      ch.IdentityPubHex(),
 		"fundAddress":      addr,
 		"balanceSats":      bal.SpendableSats,
@@ -147,27 +137,6 @@ func (a *App) handleWalletStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *App) handleWalletDesktopProbe(w http.ResponseWriter, r *http.Request) {
-	wireURL := strings.TrimSpace(r.URL.Query().Get("wireUrl"))
-	if wireURL == "" {
-		wireURL = nwallet.DefaultDesktopWireURL
-	}
-	if !isLoopbackURL(wireURL) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "wireUrl must be a loopback endpoint (127.0.0.1 / localhost)"})
-		return
-	}
-	probe := nwallet.ProbeDesktopWallet(r.Context(), wireURL)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"walletMode": a.mem.Chain().WalletMode(),
-		"network":    a.mem.Chain().Network(),
-		"desktop":    probe,
-		"patterns": map[string]string{
-			"attended":   "nektar up --wallet client   (zero spending keys in Nektar; BSV Desktop holds 100% of custody)",
-			"autonomous": "nektar wallet fund --from-desktop --sats 25000  |  nektar wallet sweep --to-desktop",
-		},
-	})
-}
-
 func (a *App) handleWalletUTXOs(w http.ResponseWriter, r *http.Request) {
 	basket := strings.TrimSpace(r.URL.Query().Get("basket"))
 	if basket == "" {
@@ -179,47 +148,21 @@ func (a *App) handleWalletUTXOs(w http.ResponseWriter, r *http.Request) {
 			limit = v
 		}
 	}
-	if eng := a.mem.Chain().Engine(); eng != nil {
-		outs, total, err := eng.ListUTXOs(r.Context(), basket, false, limit, 0)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"basket": basket, "total": total, "utxos": outs})
+	eng := a.mem.Chain().Engine()
+	if eng == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "embedded wallet engine unavailable"})
 		return
 	}
-	// Client mode fallback via BRC-100 ListOutputs.
-	uLim := uint32(limit)
-	baskets := []string{basket}
-	if basket == "all" {
-		baskets = []string{nwallet.BasketDefault, nwallet.BasketFunding, nwallet.BasketFundingLegacy}
-	}
-	var res *sdkwallet.ListOutputsResult
-	var err error
-	qBasket := baskets[0]
-	for _, b := range baskets {
-		qBasket = b
-		res, err = a.mem.Chain().WalletInterface().ListOutputs(r.Context(), sdkwallet.ListOutputsArgs{
-			Basket: b,
-			Limit:  &uLim,
-		}, nwallet.DefaultDesktopOriginator)
-		if err == nil {
-			break
-		}
-	}
+	outs, total, err := eng.ListUTXOs(r.Context(), basket, false, limit, 0)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"basket": qBasket, "total": res.TotalOutputs, "utxos": res.Outputs})
+	writeJSON(w, http.StatusOK, map[string]any{"basket": basket, "total": total, "utxos": outs})
 }
 
 func (a *App) handleWalletBaskets(w http.ResponseWriter, r *http.Request) {
 	ch := a.mem.Chain()
-	custody := "embedded"
-	if ch.WalletMode() == "client" {
-		custody = "bsv-desktop"
-	}
 	baskets := ch.ListAssetBaskets(r.Context())
 	var totalItems int
 	var totalLockedSats uint64
@@ -228,8 +171,7 @@ func (a *App) handleWalletBaskets(w http.ResponseWriter, r *http.Request) {
 		totalLockedSats += b.TotalSats
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"walletMode":      ch.WalletMode(),
-		"custody":         custody,
+		"custody":         "embedded",
 		"network":         ch.Network(),
 		"totalItems":      totalItems,
 		"totalLockedSats": totalLockedSats,
@@ -244,36 +186,17 @@ func (a *App) handleWalletActions(w http.ResponseWriter, r *http.Request) {
 			limit = v
 		}
 	}
-	agentFilter := nwallet.SanitizeAgentID(r.URL.Query().Get("agent"))
-	if eng := a.mem.Chain().Engine(); eng != nil {
-		txs, total, err := eng.ListRecentActions(r.Context(), limit, 0)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"total": total, "actions": txs})
+	eng := a.mem.Chain().Engine()
+	if eng == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "embedded wallet engine unavailable"})
 		return
 	}
-	uLim := uint32(limit)
-	labels := []string{"nektar"}
-	if agentFilter != "" {
-		labels = append(labels, "agent:"+agentFilter)
-	}
-	incLabels := true
-	args := sdkwallet.ListActionsArgs{
-		Labels:        labels,
-		IncludeLabels: &incLabels,
-		Limit:         &uLim,
-	}
-	if len(labels) > 1 {
-		args.LabelQueryMode = sdkwallet.QueryModeAll
-	}
-	res, err := a.mem.Chain().WalletInterface().ListActions(r.Context(), args, nwallet.DefaultDesktopOriginator)
+	txs, total, err := eng.ListRecentActions(r.Context(), limit, 0)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"total": res.TotalActions, "actions": res.Actions})
+	writeJSON(w, http.StatusOK, map[string]any{"total": total, "actions": txs})
 }
 
 func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {

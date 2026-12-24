@@ -250,7 +250,7 @@ func TestMixedCustodyShardSkipsForeignRecordsAndFailsClosedOnTamper(t *testing.T
 	if err != nil || len(newFacts) != 1 {
 		t.Fatalf("newSvc LoadEncryptedLawBookRecords: len=%d err=%v", len(newFacts), err)
 	}
-	// Combine historical embedded-wallet record + active BSV Desktop record in one mixed-custody shard!
+	// Combine historical wallet record + active wallet record in one mixed-custody shard.
 	mixedFacts := []SealedLawBookRecord{oldFacts[0], newFacts[0]}
 
 	ownerKR, err := newSvc.IssueOwnerKeyRing(ctx, "default", 1, 1, []int{0, 25}, []string{"general"})

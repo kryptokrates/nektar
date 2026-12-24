@@ -51,8 +51,6 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	withHub := fs.Bool("hub", os.Getenv("NEKTAR_EMBED_HUB") == "1", "Also start co-process bare-origin LightBSV Overlay Host")
 	hubListen := fs.String("hub-listen", "", "Bare-origin listen address for co-process LightBSV Overlay Host")
 	getNet := registerNetworkFlags(fs, "")
-	walletModeFlag := fs.String("wallet", os.Getenv("NEKTAR_WALLET"), "Wallet custody mode: embedded (default + BSV Desktop 1-click bridge) | client (direct BSV Desktop signer) | auto")
-	walletWireFlag := fs.String("wallet-wire-url", os.Getenv("NEKTAR_WALLET_WIRE_URL"), "BSV Desktop / BRC-100 wire URL (default http://127.0.0.1:3321)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	ephemeral := fs.Bool("ephemeral", false, "Run with in-memory SQLite (data discarded on exit)")
 	offlineFlag := fs.Bool("offline", false, "Strict offline mode: zero outbound network calls, zero auto-anchoring, zero P2P/Hub sync")
@@ -64,7 +62,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 		return serveOptions{}, err
 	}
 	netOverride := getNet()
-	effectiveNet, _, _ := resolveNetworkWithWallet(context.Background(), netOverride, *dataDir, *walletWireFlag)
+	effectiveNet := resolveNetworkForDir(netOverride, *dataDir)
 	if netOverride == "" && effectiveNet != "" && strings.TrimSpace(*dataDir) == "" && strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR")) == "" {
 		netOverride = effectiveNet
 	}
@@ -113,12 +111,6 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	}
 	if strings.TrimSpace(*publicURLFlag) != "" {
 		_ = os.Setenv("NEKTAR_PUBLIC_URL", strings.TrimSpace(*publicURLFlag))
-	}
-	if strings.TrimSpace(*walletModeFlag) != "" {
-		_ = os.Setenv("NEKTAR_WALLET", strings.TrimSpace(*walletModeFlag))
-	}
-	if strings.TrimSpace(*walletWireFlag) != "" {
-		_ = os.Setenv("NEKTAR_WALLET_WIRE_URL", strings.TrimSpace(*walletWireFlag))
 	}
 	if *ephemeral {
 		_ = os.Setenv("NEKTAR_EPHEMERAL", "1")
@@ -664,7 +656,6 @@ func printServeBanner(rt *runtimeBundle, b bannerArgs) {
 		TotalSats:        bal.TotalSats,
 		DepthCappedSats:  bal.DepthCappedSats,
 		MaxUnprovenDepth: bal.MaxUnprovenDepth,
-		WalletMode:       rt.mem.Chain().WalletMode(),
 		WithHub:          b.withHub,
 		ContainerMode:    server.IsContainerEnv(),
 		GeneratedTokens:  b.genTokens,

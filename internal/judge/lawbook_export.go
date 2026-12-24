@@ -228,13 +228,7 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 	if s.port != nil && s.port.WalletInterface() != nil {
 		idPubHex = strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
 		signBind = func(tag, payload []byte) (string, error) {
-			var sigHex string
-			err := s.runOptionalClientWalletSig(ctx, bstack.ProtocolName, func(callCtx context.Context) error {
-				var sErr error
-				sigHex, sErr = bstack.SignArtifactRawWithWallet(callCtx, s.port.WalletInterface(), tag, payload)
-				return sErr
-			})
-			return sigHex, err
+			return bstack.SignArtifactRawWithWallet(ctx, s.port.WalletInterface(), tag, payload)
 		}
 	}
 	return verifycore.ExportLawBookZip(verifycore.LawBookZipInput{

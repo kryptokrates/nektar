@@ -1,6 +1,6 @@
 # `NEKTAR_*` Environment Contract — Memory & Rules
 
-Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 3-tool Rules `judge` MCP profile [9 tools unified with `nektar-memory`], and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
+Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 3-tool Rules `judge` MCP profile [9 tools unified with `nektar-memory`], and built-in embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
 
 > **Load-Bearing Safety Guards:** SpendGuard caps (`NEKTAR_MAX_FEE_SATS_PER_TX`, `NEKTAR_MAX_SPEND_SATS_PER_DAY`) are enforced fail-closed before every broadcast, and each profile directory is locked by its `NETWORK` sentinel (`~/.nektar/main` vs `~/.nektar/test`).
 
@@ -10,11 +10,9 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `NEKTAR_NETWORK` | `main` *(or follows running BSV Wallet)* | Target BSV network (`main` \| `testnet` \| `regtest` \| `memory`) |
+| `NEKTAR_NETWORK` | `main` | Target BSV network (`main` \| `testnet` \| `regtest` \| `memory`) |
 | `NEKTAR_DATA_DIR` / `NEKTAR_HOME` | `~/.nektar/main` (`~/.nektar/test` on `testnet`) | Persistent SQLite, BRC-100 `wallet/`, CHIRP objects, and auth tokens |
 | `NEKTAR_EPHEMERAL` | `0` | Set `1` to run with in-memory SQLite (`:memory:`) |
-| `NEKTAR_WALLET` | `embedded` | Custody mode: `embedded` (built-in SQLite BRC-100), `client` (BSV Desktop `:3321`), or `auto` |
-| `NEKTAR_WALLET_WIRE_URL` | `http://127.0.0.1:3321` | Loopback BRC-100 wire URL for BSV Desktop / Metanet Desktop |
 | `NEKTAR_WALLET_PROFILE` | `standard` | Wallet UTXO pool profile |
 | `NEKTAR_KILL` | `0` | Emergency kill switch (`1`/`true`/`yes`); also triggered by `<dataDir>/KILL` or `~/.nektar/KILL` |
 | `NEKTAR_ISOLATED_DAEMON` | `0` | Set `1` in tests to skip updating `~/.nektar/active-daemon.json` |

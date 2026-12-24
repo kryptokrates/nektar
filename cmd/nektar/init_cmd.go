@@ -28,7 +28,7 @@ func cmdInit(args []string) error {
 		return err
 	}
 
-	effNet, _, _ := resolveNetworkWithWallet(context.Background(), getNet(), *dataDirFlag, os.Getenv("NEKTAR_WALLET_WIRE_URL"))
+	effNet := resolveNetworkForDir(getNet(), *dataDirFlag)
 
 	spec := protocol.SpecForNetwork(effNet)
 	portStr := fmt.Sprintf("%d", spec.DefaultHTTPPort)
@@ -38,7 +38,7 @@ func cmdInit(args []string) error {
 		if shouldPersistActiveProfile(*dataDirFlag, info.Network) {
 			_ = persistActiveNetworkProfile(info.Network, "")
 		}
-		fundAddr, walletMode, balSats := fetchLiveWalletSummary(info)
+		fundAddr, balSats := fetchLiveWalletSummary(info)
 		out := map[string]any{
 			"ok":          true,
 			"elapsedMs":   time.Since(t0).Milliseconds(),
@@ -46,7 +46,6 @@ func cmdInit(args []string) error {
 			"dataDir":     info.DataDir,
 			"daemonUrl":   info.URL,
 			"running":     true,
-			"walletMode":  walletMode,
 			"fundAddress": fundAddr,
 			"balanceSats": balSats,
 		}
@@ -121,7 +120,6 @@ func cmdInit(args []string) error {
 			"identityPub":   rt.mem.Chain().IdentityPubHex(),
 			"fundAddress":   fundAddr,
 			"balanceSats":   balSats,
-			"walletMode":    rt.mem.Chain().WalletMode(),
 			"receiptOk":     receiptOK,
 			"receiptSample": truncateStr(receiptToken, 48),
 		})
@@ -130,7 +128,7 @@ func cmdInit(args []string) error {
 	fmt.Printf("✓ Initialized Nektar %s profile in %dms\n", rt.mem.Chain().Network(), elapsedMs)
 	fmt.Printf("  DataDir  : %s (NETWORK sentinel locked)\n", rt.dataDir)
 	fmt.Printf("  Endpoint : %s\n", liveURL)
-	fmt.Printf("  Wallet   : %s (%d sats · %s)\n", fundAddr, balSats, rt.mem.Chain().WalletMode())
+	fmt.Printf("  Wallet   : %s (%d sats)\n", fundAddr, balSats)
 	fmt.Printf("  Receipt  : verified=%v\n", receiptOK)
 	fmt.Printf("  Start    : `nektar up --network %s`\n", rt.mem.Chain().Network())
 	return nil

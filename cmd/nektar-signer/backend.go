@@ -69,9 +69,8 @@ func openCustodyBackend(ctx context.Context, network, dir string) (*custodyBacke
 		return nil, fmt.Errorf("open signer state db: %w", err)
 	}
 	port, err := chain.Open(ctx, chain.Config{
-		Network:    network,
-		DataDir:    dir,
-		WalletMode: "embedded",
+		Network: network,
+		DataDir: dir,
 	})
 	if err != nil {
 		_ = db.Close()

@@ -249,15 +249,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: 1.13.12
           tofu_wrapper: false
-      - name: Test BSV Desktop BRC-100 OpenTofu external key provider
-        run: node --test deploy/iac/scripts/bsv-desktop-key-provider.test.mjs
       - name: OpenTofu formatting check
         run: tofu fmt -check -recursive deploy/iac
       - name: OpenTofu validate all stacks (offline, zero credentials)

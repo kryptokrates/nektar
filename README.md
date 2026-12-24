@@ -141,7 +141,7 @@ Run `nektar help --all` to see all advanced commands, including MCP server contr
 - **Monetize specialist memory without `.zip` piracy (Live Oracle):** Keep your rule-gated brain private on your machine and serve pay-per-answer `nektarr1.*` selective-disclosure proofs over BRC-105 HTTP 402 (`x-bsv-payment`).
 - **Anti-poisoning community pool (`>= 3` independent paying wallets):** `nektar store submit` / `endorse` / `evaluate` quarantines community Markdown contributions until at least 3 distinct BSV wallets settle SPV endorsements (with anti-replay & Sybil self-tip blocking) and `Public`-zone prompt-injection scans pass.
 - **Run your own private or public timestamp Hub:** `nektar hub up --domain overlay.example.com` (automatic HTTPS via Caddy, plus OpenTofu IaC templates in [`deploy/iac/hetzner`](deploy/iac/hetzner) and [`deploy/iac/gcp`](deploy/iac/gcp)). See [nektar.run/docs#hub-operators](https://nektar.run/docs#hub-operators).
-- **Optional self-funding:** Run `nektar wallet address --qr` and `nektar wallet sync` (or `--wallet client` for local BSV Desktop) only if you want direct on-chain timestamps, paid Memory-Pack listings, or to host a Hub.
+- **Optional self-funding:** Run `nektar wallet address --qr` and `nektar wallet sync` only if you want direct on-chain timestamps, paid Memory-Pack listings, or to host a Hub.
 </details>
 
 <details>

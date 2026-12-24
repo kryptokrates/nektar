@@ -44,7 +44,7 @@ import (
 //   - Live under-load `NKTBAK02` AES-256-GCM WAL-safe backup over BOTH `LocalDirSink` AND `BstoreSink` (CHIRP closure)
 //   - Wrong-network restore (`expectedNetwork="main"`) fails closed; clean-room restore decrypts L80 CLKA & verifies receipts
 //   - 25-UTXO fragmentation -> 100% cash-out Testnet3 sweep back to treasury (0 stranded sats!)
-//   - `wirewallet` wrong-network fail-closed check + `SpendGuard` daily cap + `KILL` switch + MTP Watchdog hysteresis + 300x fuzz
+//   - `SpendGuard` daily cap + `KILL` switch + MTP Watchdog hysteresis + 300x fuzz
 func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T) {
 	h := requireLoadHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -308,7 +308,7 @@ func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T)
 	}
 	h.treasuryMu.Unlock()
 
-	// 4. wirewallet wrong-network rejection + SpendGuard cap + KILL switch + MTP Watchdog hysteresis + 300x Fuzz!
+	// 4. SpendGuard cap + KILL switch + MTP Watchdog hysteresis + 300x Fuzz!
 	exerciseLoad09CustodyWatchdogAndFuzz(t, ctx, h, live)
 
 	mKill := killRec.Summary()
@@ -318,7 +318,7 @@ func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T)
 		Name:           "5x SIGKILL, Dual-Sink Backup, 25-UTXO Sweep & Custody Gauntlet",
 		Passed:         true,
 		Elapsed:        time.Since(t0).Round(time.Millisecond).String(),
-		Detail:         fmt.Sprintf("5x SIGKILL (%d/%d acks survived), LocalDir+BstoreSink NKTBAK02 restored L80, 25-UTXO sweep 0 stranded, Watchdog/KILL/wirewallet/300x fuzz OK", len(survivingFrags), httpAcked.Load()),
+		Detail:         fmt.Sprintf("5x SIGKILL (%d/%d acks survived), LocalDir+BstoreSink NKTBAK02 restored L80, 25-UTXO sweep 0 stranded, Watchdog/KILL/300x fuzz OK", len(survivingFrags), httpAcked.Load()),
 		GoroutineDelta: runtime.NumGoroutine() - gBefore,
 		HeapAllocMB:    currentHeapMB(),
 		PeakWALBytes:   walFileSize(liveDir),
@@ -330,23 +330,6 @@ func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T)
 
 func exerciseLoad09CustodyWatchdogAndFuzz(t *testing.T, ctx context.Context, h *LoadHarness, node *LoadNode) {
 	t.Helper()
-
-	// wirewallet wrong-network check!
-	wrongWire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "getNetwork") {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"network":"mainnet"}`))
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer wrongWire.Close()
-	if badPort, wErr := chain.Open(ctx, chain.Config{
-		Network: "testnet", DataDir: t.TempDir(), WalletMode: "client", WalletWireURL: wrongWire.URL,
-	}); wErr == nil {
-		_ = badPort.Close()
-		t.Fatal("CUSTODY VIOLATION: client wirewallet accepted mainnet server on testnet node")
-	}
 
 	// SpendGuard fail-closed daily cap!
 	guarded := h.OpenLoadNode(t, ctx, LoadNodeOpts{

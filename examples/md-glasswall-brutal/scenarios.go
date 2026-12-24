@@ -155,7 +155,6 @@ func (r *brutalRunner) runMultiCloneGitBranches() (string, error) {
 		"PATH="+helperDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"NEKTAR_MEMORY_DATA_DIR="+memStore,
 		"NEKTAR_NETWORK=memory",
-		"NEKTAR_WALLET=embedded",
 	)
 	runGit := func(dir, name, email string, args ...string) error {
 		full := append([]string{"-c", "user.name=" + name, "-c", "user.email=" + email}, args...)

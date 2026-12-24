@@ -17,44 +17,18 @@ import (
 
 func walletFund(args []string) error {
 	fs := flag.NewFlagSet("wallet fund", flag.ExitOnError)
-	fromDesktop := fs.Bool("from-desktop", false, "Request 1-click BRC-29 payment from local BSV Desktop")
-	sats := fs.Uint64("sats", 10_000, "Amount in satoshis to request from BSV Desktop")
-	wireURL := fs.String("wire-url", envOr("NEKTAR_WALLET_WIRE_URL", nwallet.DefaultDesktopWireURL), "Local BRC-100 wallet wire URL")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
 
-	if !*fromDesktop {
-		var addrArgs []string
-		if *dataDir != "" {
-			addrArgs = append(addrArgs, "-data-dir", *dataDir)
-		}
-		if *netName != "" {
-			addrArgs = append(addrArgs, "-network", *netName)
-		}
-		return walletAddress(addrArgs)
+	var addrArgs []string
+	if *dataDir != "" {
+		addrArgs = append(addrArgs, "-data-dir", *dataDir)
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/fund-desktop", map[string]any{
-			"sats":    *sats,
-			"wireUrl": *wireURL,
-		})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
+	if *netName != "" {
+		addrArgs = append(addrArgs, "-network", *netName)
 	}
-	ctx := context.Background()
-	rt, err := openRuntime(ctx, *netName, *dataDir, DefaultLocalPort)
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	res, err := rt.mem.Chain().FundFromDesktop(ctx, *wireURL, *sats)
-	if err != nil {
-		return err
-	}
-	return printJSON(res)
+	return walletAddress(addrArgs)
 }
 
 func walletImport(args []string) error {
@@ -147,9 +121,6 @@ func walletSend(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	if rt.mem.Chain().WalletMode() == "client" {
-		return errors.New("direct wallet sends are disabled in BSV Desktop client mode — send funds directly from BSV Desktop (Nektar holds zero signing keys)")
-	}
 	sa := nwallet.SendArgs{Satoshis: *sats, Description: *desc}
 	t := strings.TrimSpace(*to)
 	if strings.Contains(t, "@") && rt.disc != nil {
@@ -173,8 +144,6 @@ func walletSend(args []string) error {
 func walletSweep(args []string) error {
 	fs := flag.NewFlagSet("wallet sweep", flag.ExitOnError)
 	to := fs.String("to", "", "Destination P2PKH address, <handle>@domain, or 66-hex BRC-100 pubkey")
-	toDesktop := fs.Bool("to-desktop", false, "Sweep 100% of funds directly into local BSV Desktop via BRC-29")
-	wireURL := fs.String("wire-url", envOr("NEKTAR_WALLET_WIRE_URL", nwallet.DefaultDesktopWireURL), "Local BRC-100 wallet wire URL")
 	dryRun := fs.Bool("dry-run", false, "Preview exact chunk count, miner fees, net payout, and locked covenants without broadcasting")
 	includeCarriers := fs.Bool("include-carriers", false, "Also sweep net-positive (>20 sat) carrier funding slots")
 	revokeCarriers := fs.Bool("revoke-carriers", false, "Emergency kill-switch: also spend 1-sat PushDrop carrier funding slots")
@@ -183,14 +152,12 @@ func walletSweep(args []string) error {
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
 
-	if !*toDesktop && strings.TrimSpace(*to) == "" {
-		return errors.New("usage: nektar wallet sweep --to <address|handle@domain|pubkey> [--dry-run] [--revoke-carriers] | --to-desktop")
+	if strings.TrimSpace(*to) == "" {
+		return errors.New("usage: nektar wallet sweep --to <address|handle@domain|pubkey> [--dry-run] [--revoke-carriers]")
 	}
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
 		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/sweep", map[string]any{
 			"to":              *to,
-			"toDesktop":       *toDesktop,
-			"wireUrl":         *wireURL,
 			"dryRun":          *dryRun,
 			"includeCarriers": *includeCarriers,
 			"revokeCarriers":  *revokeCarriers,
@@ -207,16 +174,6 @@ func walletSweep(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	if rt.mem.Chain().WalletMode() == "client" {
-		return errors.New("direct wallet sends are disabled in BSV Desktop client mode — send funds directly from BSV Desktop (Nektar holds zero signing keys)")
-	}
-	if *toDesktop {
-		res, err := rt.mem.Chain().SweepToDesktop(ctx, *wireURL, true)
-		if err != nil {
-			return err
-		}
-		return printJSON(res)
-	}
 	sa := nwallet.SweepArgs{
 		IncludeCarriers: *includeCarriers,
 		RevokeCarriers:  *revokeCarriers,

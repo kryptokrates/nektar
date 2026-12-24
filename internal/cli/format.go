@@ -43,12 +43,8 @@ type UpSummary struct {
 	ArmedClients     []string
 	ServicePath      string
 	ServiceErr       string
-	WalletAddr       string
-	WalletMode       string
-	BalanceSats      uint64
-	DesktopAvailable bool
-	DesktopWireURL   string
-	DesktopNetwork   string
+	WalletAddr   string
+	BalanceSats  uint64
 }
 
 // FormatUpSummary implements the Steve-Jobs output diet:
@@ -97,10 +93,7 @@ func FormatUpSummary(v UpSummary, verbose bool) string {
 		fmt.Fprintf(&b, "  Logs      : %s\n", v.LogPath)
 	}
 	if v.WalletAddr != "" && v.BalanceSats > 0 {
-		fmt.Fprintf(&b, "  Wallet    : %s (%d sats · %s)\n", v.WalletAddr, v.BalanceSats, v.WalletMode)
-	}
-	if v.DesktopAvailable && v.DesktopWireURL != "" {
-		fmt.Fprintf(&b, "  Desktop   : BSV Desktop on %s (%s)\n", v.DesktopWireURL, v.DesktopNetwork)
+		fmt.Fprintf(&b, "  Wallet    : %s (%d sats)\n", v.WalletAddr, v.BalanceSats)
 	}
 	if v.ServicePath != "" {
 		fmt.Fprintf(&b, "  Autostart : %s\n", v.ServicePath)

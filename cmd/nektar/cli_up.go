@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar-frontend/localapp"
 	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -20,63 +19,41 @@ import (
 	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
-// resolveNetworkWithWallet determines the effective BSV network following:
+// resolveNetworkForDir determines the effective BSV network following:
 //  1. explicit --network / --mainnet / --testnet flag or NEKTAR_NETWORK env var
 //  2. explicit --data-dir / NEKTAR_DATA_DIR sentinel (or "main" if fresh)
-//  3. running BSV Desktop wallet (BRC-100 loopback probe -> matches wallet's Mainnet/Testnet)
-//  4. persisted ~/.nektar/active-profile.json
-//  5. default "main" (BSV Mainnet, :18420, ~/.nektar/main)
-func resolveNetworkWithWallet(ctx context.Context, flagNet, dataDirOverride, wireURL string) (string, nwallet.DesktopProbeStatus, bool) {
+//  3. persisted ~/.nektar/active-profile.json
+//  4. default "main" (BSV Mainnet, :18420, ~/.nektar/main)
+func resolveNetworkForDir(flagNet, dataDirOverride string) string {
 	if raw := strings.TrimSpace(flagNet); raw != "" {
-		return protocol.NormalizeNetwork(raw), nwallet.DesktopProbeStatus{}, false
+		return protocol.NormalizeNetwork(raw)
 	}
 	if envNet := strings.TrimSpace(os.Getenv("NEKTAR_NETWORK")); envNet != "" {
-		return protocol.NormalizeNetwork(envNet), nwallet.DesktopProbeStatus{}, false
+		return protocol.NormalizeNetwork(envNet)
 	}
 	dir := strings.TrimSpace(dataDirOverride)
 	if dir == "" {
 		dir = strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR"))
 	}
 	if dir != "" {
-		return resolveEffectiveNetworkForDir("", dir), nwallet.DesktopProbeStatus{}, false
+		return resolveEffectiveNetworkForDir("", dir)
 	}
-	// Skip probing the host's BSV Desktop wallet inside CI or isolated test sandboxes.
-	if os.Getenv("CI") == "" && os.Getenv("NEKTAR_ISOLATED_DAEMON") != "1" && strings.TrimSpace(os.Getenv("NEKTAR_HOME")) == "" {
-		dCtx, dCancel := context.WithTimeout(ctx, 400*time.Millisecond)
-		probe := nwallet.ProbeDesktopWallet(dCtx, wireURL)
-		dCancel()
-		if probe.Available {
-			wNet := protocol.NormalizeNetwork(probe.Network)
-			if wNet == "main" || wNet == "testnet" {
-				return wNet, probe, true
-			}
-		}
-		return protocol.ResolveEffectiveNetwork("", ""), probe, true
-	}
-	return protocol.ResolveEffectiveNetwork("", ""), nwallet.DesktopProbeStatus{}, false
+	return protocol.ResolveEffectiveNetwork("", "")
 }
 
 type backgroundDaemonOpts struct {
-	Network       string
-	WalletMode    string
-	WalletWireURL string
-	Listen        string
-	DataDir       string
-	WithHub       bool
-	Offline       bool
-	Quiet         bool
+	Network string
+	Listen  string
+	DataDir string
+	WithHub bool
+	Offline bool
+	Quiet   bool
 }
 
 func buildServeArgs(opts backgroundDaemonOpts) []string {
 	args := []string{"serve"}
 	if strings.TrimSpace(opts.Network) != "" {
 		args = append(args, "--network", strings.TrimSpace(opts.Network))
-	}
-	if strings.TrimSpace(opts.WalletMode) != "" {
-		args = append(args, "--wallet", strings.TrimSpace(opts.WalletMode))
-	}
-	if strings.TrimSpace(opts.WalletWireURL) != "" {
-		args = append(args, "--wallet-wire-url", strings.TrimSpace(opts.WalletWireURL))
 	}
 	if strings.TrimSpace(opts.Listen) != "" {
 		args = append(args, "--listen", strings.TrimSpace(opts.Listen))
@@ -102,20 +79,7 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 		dir = defaultDataDirForNetwork(effectiveNet)
 	}
 	if info, ok := server.DetectLiveDaemon(dir); ok { //nolint:contextcheck // DetectLiveDaemon has no ctx
-		reqWallet := strings.ToLower(strings.TrimSpace(opts.WalletMode))
-		if reqWallet == "client" || reqWallet == "embedded" {
-			_, liveMode, _ := fetchLiveWalletSummary(info)
-			if liveMode != "" && !strings.EqualFold(liveMode, reqWallet) {
-				if !opts.Quiet {
-					fmt.Fprintf(os.Stderr, "• Switching running daemon wallet custody %s -> %s (pid %d)…\n", liveMode, reqWallet, info.PID)
-				}
-				restartLiveDaemonGracefully(info)
-				info = nil
-			}
-		}
-		if info != nil {
-			return info, nil
-		}
+		return info, nil
 	}
 	opts.Network = effectiveNet
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -233,11 +197,9 @@ func stripBoolFlag(args []string, names ...string) ([]string, bool) {
 
 func parseUpFlags(args []string) (upFlags, error) {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
-	netName := fs.String("network", "", "Network: main (default, or follows running BSV Wallet) | testnet | memory")
+	netName := fs.String("network", "", "Network: main (default) | testnet | memory")
 	mainnetShort := fs.Bool("mainnet", false, "Shorthand for --network main")
 	testnetShort := fs.Bool("testnet", false, "Shorthand for --network testnet")
-	walletMode := fs.String("wallet", os.Getenv("NEKTAR_WALLET"), "Wallet custody mode: embedded (default) | auto | client")
-	walletWireURL := fs.String("wallet-wire-url", os.Getenv("NEKTAR_WALLET_WIRE_URL"), "BSV Desktop / BRC-100 wire URL (default http://127.0.0.1:3321)")
 	listenAddr := fs.String("listen", "", "HTTP listen address override (default 127.0.0.1:18420 main | 127.0.0.1:18430 testnet)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	withHub := fs.Bool("hub", false, "Also start bare-origin LightBSV Overlay Hub on :18421")
@@ -259,14 +221,12 @@ func parseUpFlags(args []string) (upFlags, error) {
 	}
 	return upFlags{
 		opts: backgroundDaemonOpts{
-			Network:       *netName,
-			WalletMode:    *walletMode,
-			WalletWireURL: *walletWireURL,
-			Listen:        *listenAddr,
-			DataDir:       *dataDir,
-			WithHub:       *withHub,
-			Offline:       *offline,
-			Quiet:         *asJSON,
+			Network: *netName,
+			Listen:  *listenAddr,
+			DataDir: *dataDir,
+			WithHub: *withHub,
+			Offline: *offline,
+			Quiet:   *asJSON,
 		},
 		handle:     strings.TrimSpace(*handleFlag),
 		noMemory:   *noMemory,
@@ -342,12 +302,9 @@ func cmdUp(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	resolvedNet, desktopProbe, probedDesktop := resolveNetworkWithWallet(ctx, cfg.opts.Network, cfg.opts.DataDir, cfg.opts.WalletWireURL)
+	resolvedNet := resolveNetworkForDir(cfg.opts.Network, cfg.opts.DataDir)
 	if cfg.opts.Network == "" {
 		cfg.opts.Network = resolvedNet
-		if probedDesktop && desktopProbe.Available && !cfg.asJSON && cfg.verbose {
-			fmt.Fprintf(os.Stderr, "• BSV Wallet detected on %s (%s) — matching wallet network\n", resolvedNet, desktopProbe.WireURL)
-		}
 	}
 
 	runtimeDesc := "pure-Go single binary (SQLite WAL · zero sidecars)"
@@ -376,16 +333,11 @@ func cmdUp(args []string) error {
 	}
 	compStatus := ensureMemoryCompanionDaemon(ctx, exePath, info, cfg.opts, cfg.noMemory)
 
-	fundAddr, activeWalletMode, balanceSats := fetchLiveWalletSummary(info)
+	fundAddr, balanceSats := fetchLiveWalletSummary(info)
 	if cfg.handle != "" {
 		maybeClaimHandleOnUp(cfg.handle, cfg.opts.DataDir, info.Network)
 	}
 
-	if info.Network != "memory" && !probedDesktop {
-		dCtx, dCancel := context.WithTimeout(ctx, 800*time.Millisecond)
-		desktopProbe = nwallet.ProbeDesktopWallet(dCtx, cfg.opts.WalletWireURL)
-		dCancel()
-	}
 	cleanDashURL := strings.TrimRight(info.URL, "/")
 
 	elapsedMs := time.Since(t0).Milliseconds()
@@ -398,8 +350,6 @@ func cmdUp(args []string) error {
 			"runtime":     runtimeDesc,
 			"fundAddress": fundAddr,
 			"balanceSats": balanceSats,
-			"walletMode":  activeWalletMode,
-			"desktop":     desktopProbe,
 			"companion":   compStatus,
 			"servicePath": svcPath,
 			"serviceErr":  svcErr,
@@ -407,19 +357,17 @@ func cmdUp(args []string) error {
 	}
 
 	printUpSummaryCard(upSummaryView{
-		info:             info,
-		elapsedMs:        elapsedMs,
-		dashURL:          cleanDashURL,
-		runtimeDesc:      runtimeDesc,
-		fundAddr:         fundAddr,
-		activeWalletMode: activeWalletMode,
-		balanceSats:      balanceSats,
-		desktopProbe:     desktopProbe,
-		companion:        compStatus,
-		svcPath:          svcPath,
-		svcErr:           svcErr,
-		offline:          cfg.offline,
-		verbose:          cfg.verbose,
+		info:        info,
+		elapsedMs:   elapsedMs,
+		dashURL:     cleanDashURL,
+		runtimeDesc: runtimeDesc,
+		fundAddr:    fundAddr,
+		balanceSats: balanceSats,
+		companion:   compStatus,
+		svcPath:     svcPath,
+		svcErr:      svcErr,
+		offline:     cfg.offline,
+		verbose:     cfg.verbose,
 	})
 	if cfg.openOnly && isStdoutTTY() && os.Getenv("CI") == "" {
 		return runInteractiveHome(nil)
@@ -433,19 +381,17 @@ func cmdUp(args []string) error {
 }
 
 type upSummaryView struct {
-	info             *server.DaemonInfo
-	elapsedMs        int64
-	dashURL          string
-	runtimeDesc      string
-	fundAddr         string
-	activeWalletMode string
-	balanceSats      uint64
-	desktopProbe     nwallet.DesktopProbeStatus
-	companion        *companionDaemonStatus
-	svcPath          string
-	svcErr           string
-	offline          bool
-	verbose          bool
+	info        *server.DaemonInfo
+	elapsedMs   int64
+	dashURL     string
+	runtimeDesc string
+	fundAddr    string
+	balanceSats uint64
+	companion   *companionDaemonStatus
+	svcPath     string
+	svcErr      string
+	offline     bool
+	verbose     bool
 }
 
 func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonOpts) (*server.DaemonInfo, string, string) {
@@ -462,7 +408,6 @@ func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonO
 		Network:    opts.Network,
 		DataDir:    targetDir,
 		ListenAddr: opts.Listen,
-		WalletMode: opts.WalletMode,
 		WithHub:    opts.WithHub,
 		Executable: exePath,
 	})
@@ -482,21 +427,20 @@ func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonO
 	return nil, p, ""
 }
 
-func fetchLiveWalletSummary(info *server.DaemonInfo) (fundAddr, walletMode string, balanceSats uint64) {
+func fetchLiveWalletSummary(info *server.DaemonInfo) (fundAddr string, balanceSats uint64) {
 	wOut, wErr := callLiveWallet(info, http.MethodGet, "/v1/wallet", nil)
 	if wErr != nil {
-		return "", "", 0
+		return "", 0
 	}
 	wm, ok := wOut.(map[string]any)
 	if !ok {
-		return "", "", 0
+		return "", 0
 	}
 	fundAddr, _ = wm["fundAddress"].(string)
-	walletMode, _ = wm["walletMode"].(string)
 	if b, ok := wm["balanceSats"].(float64); ok {
 		balanceSats = uint64(b)
 	}
-	return fundAddr, walletMode, balanceSats
+	return fundAddr, balanceSats
 }
 
 func printUpSummaryCard(v upSummaryView) {
@@ -519,12 +463,8 @@ func printUpSummaryCard(v upSummaryView) {
 		ArmedClients:     detectArmedGateClients(""),
 		ServicePath:      v.svcPath,
 		ServiceErr:       v.svcErr,
-		WalletAddr:       v.fundAddr,
-		WalletMode:       v.activeWalletMode,
-		BalanceSats:      v.balanceSats,
-		DesktopAvailable: v.desktopProbe.Available,
-		DesktopWireURL:   v.desktopProbe.WireURL,
-		DesktopNetwork:   v.desktopProbe.Network,
+		WalletAddr:   v.fundAddr,
+		BalanceSats:  v.balanceSats,
 	}, v.verbose)
 	fmt.Print(formatConsoleText(out))
 }

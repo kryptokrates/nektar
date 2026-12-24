@@ -1,10 +1,7 @@
 package chaos_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,18 +12,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
-
-	"github.com/lightwebinc/bcommon/wirewallet"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/memrepo"
-	"github.com/kryptokrates/nektar-core/store"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/judge"
-
 	"github.com/kryptokrates/nektar-core/spendguard"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.SharedMemoryChain) (*store.DB, *chain.Port, *bstack.FileObjectStore, *judge.Service) {
@@ -289,93 +281,5 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		if _, err := db2.GetMemTag("crash-ops", "anchor/0"); err != nil {
 			t.Fatalf("Regression [F-1.1]: expected signed anchor/0 Git tag after crash recovery: %v", err)
 		}
-	})
-
-	t.Run("WireWalletClientModePreBroadcastBRC29JournalAndUncertainTimeout", func(t *testing.T) {
-		desktopEng, err := nwallet.Open(nwallet.Config{
-			Dir:           t.TempDir(),
-			InMemoryStore: true,
-			Mainnet:       false,
-		})
-		if err != nil {
-			t.Fatalf("nwallet.Open desktop: %v", err)
-		}
-		defer desktopEng.Close()
-
-		wireHandler := wirewallet.Serve(desktopEng)
-		var failCreateAction atomic.Bool
-		proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if failCreateAction.Load() && strings.Contains(strings.ToLower(r.URL.Path), "createaction") {
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte("simulated BSV Desktop timeout after signing"))
-				return
-			}
-			wireHandler.ServeHTTP(w, r)
-		}))
-		defer proxySrv.Close()
-
-		clientDir := t.TempDir()
-		cPort, err := chain.Open(ctx, chain.Config{
-			Network:       "testnet",
-			DataDir:       clientDir,
-			WalletMode:    "client",
-			WalletWireURL: proxySrv.URL,
-			SpendGuard: spendguard.SpendGuardOpts{
-				MaxFeeSatsPerTx: 5000,
-				MaxSpendSatsDay: 1000,
-				ReservationTTL:  200 * time.Millisecond,
-			},
-		})
-		if err != nil {
-			t.Fatalf("chain.Open client mode: %v", err)
-		}
-		defer cPort.Close()
-
-		if cPort.WalletMode() != "client" {
-			t.Fatalf("expected sticky client wallet mode, got %q", cPort.WalletMode())
-		}
-
-		// Force uncertain HTTP 503 during BRC-29 Send: verify pre-broadcast journal file is preserved
-		// on disk (`[F-9.1]`) and SpendGuard reservation recovers cleanly after ReservationTTL!
-		failCreateAction.Store(true)
-		_, sendErr := cPort.Send(ctx, nwallet.SendArgs{
-			ToIdentityKey: desktopEng.IdentityPubHex(),
-			Satoshis:      600,
-			Description:   "brc29-client-timeout-test",
-		})
-		if !errors.Is(sendErr, nwallet.ErrBroadcastUnknown) {
-			t.Fatalf("expected ErrBroadcastUnknown on 503 wirewallet CreateAction, got %v", sendErr)
-		}
-
-		entries, rErr := os.ReadDir(filepath.Join(clientDir, "client-txs"))
-		if rErr != nil {
-			t.Fatalf("read client-txs dir: %v", rErr)
-		}
-		foundJournal := false
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), "pending-brc29-") && strings.HasSuffix(e.Name(), ".json") {
-				raw, _ := os.ReadFile(filepath.Join(clientDir, "client-txs", e.Name()))
-				var rec map[string]any
-				if json.Unmarshal(raw, &rec) == nil && rec["derivationPrefix"] != "" && rec["derivationSuffix"] != "" {
-					foundJournal = true
-				}
-			}
-		}
-		if !foundJournal {
-			t.Fatal("Regression [F-9.1]: expected pending-brc29-*.json nonce journal persisted before uncertain client broadcast")
-		}
-
-		// Immediate second 600-sat attempt must be blocked while reservation is active (< 200ms TTL).
-		if _, err := cPort.SpendGuard().Reserve(10, 600); !errors.Is(err, spendguard.ErrDailyCapExceeded) {
-			t.Fatalf("expected active uncertain reservation to hold SpendGuard budget, got %v", err)
-		}
-		// After ReservationTTL (250ms), orphaned reservation releases instead of permanently locking the node!
-		time.Sleep(250 * time.Millisecond)
-		resID, err := cPort.SpendGuard().Reserve(10, 600)
-		if err != nil {
-			t.Fatalf("expected SpendGuard reservation to expire after ReservationTTL, got %v", err)
-		}
-		cPort.SpendGuard().CancelReservation(resID)
-		_ = bytes.Buffer{}
 	})
 }

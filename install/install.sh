@@ -13,7 +13,6 @@ WITH_MEMORY=1
 WITH_TUI=1
 DO_SETUP=1
 TARGET_NET=""
-WALLET_MODE="${NEKTAR_WALLET:-}"
 INSTALL_SERVICE=1
 
 while [ "$#" -gt 0 ]; do
@@ -27,13 +26,6 @@ while [ "$#" -gt 0 ]; do
     --native) ;;
     --mainnet|--main) TARGET_NET="main" ;;
     --testnet|--test) TARGET_NET="testnet" ;;
-    --wallet)
-      shift
-      WALLET_MODE="${1:-}"
-      ;;
-    --wallet=*)
-      WALLET_MODE="${1#--wallet=}"
-      ;;
     --confirm)
       shift
       ;;
@@ -79,7 +71,6 @@ case "$(uname -s)" in
     elif [ "$TARGET_NET" = "testnet" ]; then
       set -- "$@" -Testnet
     fi
-    [ -n "$WALLET_MODE" ] && set -- "$@" -Wallet "$WALLET_MODE"
     if [ "$INSTALL_SERVICE" = "0" ]; then
       set -- "$@" -NoService
     fi
@@ -264,9 +255,6 @@ if [ "$DO_UP" = "1" ]; then
   set -- up
   if [ -n "$TARGET_NET" ]; then
     set -- "$@" --network "$TARGET_NET"
-  fi
-  if [ -n "$WALLET_MODE" ]; then
-    set -- "$@" --wallet "$WALLET_MODE"
   fi
   if [ "$INSTALL_SERVICE" = "1" ]; then
     set -- "$@" --install-service

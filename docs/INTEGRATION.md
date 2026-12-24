@@ -17,7 +17,7 @@ nektar up
 ```
 
 By default, `nektar serve` and `nektar up`:
-- Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Rules commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
+- Default to Mainnet (`~/.nektar/main`, `:18420`). Local Rules commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
 - Flush dirty Rules into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
 - Expose the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Memory + Rules** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`, `store`).
 

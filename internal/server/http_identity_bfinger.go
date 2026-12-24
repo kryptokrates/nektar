@@ -13,18 +13,10 @@ import (
 func (a *App) buildBfingerIdentityState() map[string]any {
 	idPub := ""
 	netName := ""
-	identityPinned := false
-	var pinnedPubVal any
-	var boundViaBrc100 bool
 	if a.mem != nil && a.mem.Chain() != nil {
 		ch := a.mem.Chain()
 		idPub = ch.IdentityPubHex()
 		netName = ch.Network()
-		identityPinned = ch.IsIdentityPinned()
-		boundViaBrc100 = ch.WalletMode() == "client" || identityPinned
-		if pp := strings.TrimSpace(ch.PinnedIdentityPub()); pp != "" {
-			pinnedPubVal = pp
-		}
 	}
 	defaultDomain := "nektar.run"
 	if netName == "testnet" {
@@ -64,27 +56,21 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 		pubVal = idPub
 	}
 	return map[string]any{
-		"handle":            handle,
-		"localPart":         localPart,
-		"domain":            domain,
-		"identityPubKey":    pubVal,
-		"boundViaBrc100":    boundViaBrc100,
-		"identityPinned":    identityPinned,
-		"pinnedIdentityPub": pinnedPubVal,
-		"source":            source,
-		"derivedFromKey":    derivedFromKey,
-		"signedByProvider":  nil,
-		"verifiedAt":        verifiedAt,
-		"resolveUrl":        resolveURL,
-		"tofuPinned":        tofuPinned,
-		"signatureHex":      nil,
+		"handle":           handle,
+		"localPart":        localPart,
+		"domain":           domain,
+		"identityPubKey":   pubVal,
+		"source":           source,
+		"derivedFromKey":   derivedFromKey,
+		"signedByProvider": nil,
+		"verifiedAt":       verifiedAt,
+		"resolveUrl":       resolveURL,
+		"tofuPinned":       tofuPinned,
+		"signatureHex":     nil,
 	}
 }
 
 func (a *App) handleIdentityBfingerGet(w http.ResponseWriter, r *http.Request) {
-	if r != nil && r.URL.Query().Get("refresh") == "1" {
-		a.hydrateDesktopHandleBestEffort(r.Context())
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"identity": a.buildBfingerIdentityState(),
@@ -122,11 +108,6 @@ func (a *App) handleIdentityBfingerClaim(w http.ResponseWriter, r *http.Request)
 	}
 	if netName == "memory" || netName == "regtest" {
 		skipReg = true
-	} else {
-		if ok, code, reason := a.checkBrc100SigningAllowed(r.Context()); !ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "code": code, "error": reason})
-			return
-		}
 	}
 	if _, err := a.toolbox.ExecHandle(r.Context(), HandleToolInput{
 		Action:       "claim",

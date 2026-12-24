@@ -535,21 +535,38 @@ func (a *App) handleAnchorShard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, batch)
 }
 
+// writeVerifyReceiptJSONWithAsOf enriches ReceiptVerification with evaluated trust report metadata.
+func (a *App) writeVerifyReceiptJSONWithAsOf(w http.ResponseWriter, ver *judge.ReceiptVerification, asOfBlock int64) {
+	if ver == nil {
+		writeJSON(w, http.StatusOK, ver)
+		return
+	}
+	raw, err := json.Marshal(ver)
+	if err != nil {
+		writeJSON(w, http.StatusOK, ver)
+		return
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		writeJSON(w, http.StatusOK, ver)
+		return
+	}
+	if tr := a.buildReceiptTrustReport(ver, asOfBlock); tr != nil {
+		payload["trustReport"] = tr
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
 func writeErr(w http.ResponseWriter, code int, err error) {
 	msg := "request failed"
 	if err != nil {
 		msg = err.Error()
-		if nwallet.IsWalletUserDeclinedError(err) {
-			failure := protocol.NewWalletDeclinedFailure("")
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"error":   msg,
-				"code":    failure.Code,
-				"failure": failure,
-			})
-			return
-		}
 		if errors.Is(err, nwallet.ErrBroadcastUnknown) {
-			failure := protocol.NewDesktopUncertainDeliveryFailure("")
+			failure := protocol.FailurePresentation{
+				Code:  "UNCERTAIN_DELIVERY",
+				Class: protocol.FailureUncertainDelivery,
+				Retry: protocol.RetryCheckFirst,
+			}
 			writeJSON(w, http.StatusBadGateway, map[string]any{
 				"error":   msg,
 				"code":    failure.Code,

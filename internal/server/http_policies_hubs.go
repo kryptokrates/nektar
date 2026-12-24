@@ -73,17 +73,7 @@ func defaultAnchorCadenceSec() int64 {
 }
 
 func (a *App) getAnchorPolicy() AnchorPolicyState {
-	defaultMode := "auto"
-	if a.mem != nil && a.mem.Chain() != nil && a.mem.Chain().WalletMode() == "client" {
-		sponsorEnv := strings.TrimSpace(os.Getenv("NEKTAR_NOTARIZE_URL"))
-		if sponsorEnv == "" {
-			sponsorEnv = strings.TrimSpace(os.Getenv("NEKTAR_SPONSOR_NOTARIZE_URL"))
-		}
-		if strings.EqualFold(sponsorEnv, "off") || strings.EqualFold(sponsorEnv, "none") {
-			defaultMode = "manual"
-		}
-	}
-	st := AnchorPolicyState{Mode: defaultMode, CadenceSec: defaultAnchorCadenceSec()}
+	st := AnchorPolicyState{Mode: "auto", CadenceSec: defaultAnchorCadenceSec()}
 	if a.mem == nil || a.mem.DB() == nil {
 		return st
 	}

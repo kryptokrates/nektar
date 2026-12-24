@@ -35,12 +35,6 @@
           "default": "judge"
         },
         {
-          "name": "NEKTAR_WALLET",
-          "description": "Key custody mode: embedded (pure-LightBSV SQLite default) or client (BSV Desktop wirewallet)",
-          "isRequired": false,
-          "default": "embedded"
-        },
-        {
           "name": "NEKTAR_UNATTENDED",
           "description": "Set to 1 on headless servers to force BRC-181 ESCALATE referrals strictly to REJECT",
           "isRequired": false,

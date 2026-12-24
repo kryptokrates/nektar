@@ -4,7 +4,7 @@ The primary user path is the **zero-dependency static Go binary**:
 `curl -fsSL https://nektar.run/install.sh | sh`
 (or `irm https://nektar.run/install.ps1 | iex` on Windows).
 
-Use the paths below for Docker/GHCR, BSV Desktop wallet custody, Docker MCP Toolkit, Homebrew, or building from source.
+Use the paths below for Docker/GHCR, Docker MCP Toolkit, Homebrew, or building from source.
 
 ---
 
@@ -20,20 +20,7 @@ docker run -d --name nektar --restart unless-stopped \
 
 ---
 
-## 2. Host-Native Desktop Wallet (`NEKTAR_WALLET=client`)
-
-Desktop BRC-100 wallets (BSV Desktop / Metanet Desktop) listen on loopback `http://127.0.0.1:3321`.
-Run the native Go binary on the host alongside your unlocked desktop wallet (Nektar automatically matches your wallet's Mainnet or Testnet network):
-
-```sh
-NEKTAR_WALLET=client nektar serve
-```
-
-(`NEKTAR_WALLET=client` is refused on `memory`/`regtest` networks.)
-
----
-
-## 3. Direct Stdio Container (Per-Client Spawn)
+## 2. Direct Stdio Container (Per-Client Spawn)
 
 Pass `"mcp"` explicitly so the container speaks MCP over stdio instead of starting the HTTP server:
 

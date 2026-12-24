@@ -45,8 +45,6 @@ type Service struct {
 	ontologyHead      string
 	offers            *offers.Store
 	unattendedMode    bool
-	optSigMu          sync.Mutex
-	optSigCooldown    map[string]time.Time
 	ownerKRMu         sync.Mutex
 	ownerKRCache      map[string]cachedOwnerKeyRing
 	shardDomainsCache map[string][]string

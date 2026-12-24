@@ -4,7 +4,7 @@
 # Zero Docker, zero Compose files, detached persistent SSD at /var/lib/nektar.
 #
 # Usage:
-#   # Ensure BSV Desktop is running & unlocked on 127.0.0.1:3321 (zero passphrases!)
+#   # Export TF_VAR_state_passphrase="<passphrase>" for encrypted OpenTofu remote state
 #   cd deploy/iac/hetzner
 #   export HCLOUD_TOKEN="<hetzner-api-token>"
 #   tofu init -backend-config=backend.hcl
@@ -25,12 +25,12 @@ terraform {
   }
 
   encryption {
-    key_provider "external" "bsv_desktop" {
-      command = ["node", "../scripts/bsv-desktop-key-provider.mjs"]
+    key_provider "pbkdf2" "state" {
+      passphrase = var.state_passphrase
     }
 
     method "aes_gcm" "state" {
-      keys = key_provider.external.bsv_desktop
+      keys = key_provider.pbkdf2.state
     }
 
     state {
@@ -43,6 +43,12 @@ terraform {
       enforced = true
     }
   }
+}
+
+variable "state_passphrase" {
+  type        = string
+  sensitive   = true
+  description = "Passphrase for OpenTofu AES-256-GCM remote state and plan encryption (set TF_VAR_state_passphrase)"
 }
 
 variable "hcloud_token" {

@@ -115,6 +115,8 @@ github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261224165934-24bbb17bea33 h1
 github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261224165934-24bbb17bea33/go.mod h1:5CgTPyvbgWAhKnDQZV3YnZHgxxLxqPn45q87/it2a48=
 github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261224173445-02676d934641 h1:ct9pbd328w32+0JC4By6Yl7ekdNfxeRAylTFuaiSYZs=
 github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261224173445-02676d934641/go.mod h1:5CgTPyvbgWAhKnDQZV3YnZHgxxLxqPn45q87/it2a48=
+github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261224190228-f2922b85870d h1:LiFyfhMRaGwqe4nq/Am/IXqG9Z3X6qppEPg3NyNzRjU=
+github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261224190228-f2922b85870d/go.mod h1:5CgTPyvbgWAhKnDQZV3YnZHgxxLxqPn45q87/it2a48=
 github.com/kryptokrates/nektar-frontend v0.1.1-0.20261224131355-003c833b5cf5 h1:UinfFaleoVgypEu3zcIPnCuF09cF3c609sJTxOSWtHY=
 github.com/kryptokrates/nektar-frontend v0.1.1-0.20261224131355-003c833b5cf5/go.mod h1:8rUPKV32gNMZIRUbleOd/WozpW+LZNW2UMMjixezsYU=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=

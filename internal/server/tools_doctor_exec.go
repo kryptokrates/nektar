@@ -273,11 +273,6 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	checks = append(checks, memChecks...)
 	nextSteps = append(nextSteps, memSteps...)
 
-	walletMode := tb.mem.Chain().WalletMode()
-	desktopProbe := nwallet.DesktopProbeStatus{WireURL: nwallet.DefaultDesktopWireURL}
-	if tb.mem.Chain().Network() != "memory" && !IsContainerEnv() {
-		desktopProbe = nwallet.ProbeDesktopWallet(ctx, nwallet.DefaultDesktopWireURL)
-	}
 	bal, balErr := tb.mem.Chain().Balance(ctx)
 	addr, _ := tb.mem.Chain().FundAddress()
 	pendingAnchors, _ := tb.mem.DB().CountPendingAnchors()     //nolint:contextcheck // store.DB has no ctx
@@ -285,8 +280,6 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	zcSats, zcCount := tb.mem.Chain().ZeroConfExposure()
 	wChk, wStep := doctorWalletCheck(doctorWalletSummary{
 		network:          tb.mem.Chain().Network(),
-		walletMode:       walletMode,
-		desktopProbe:     desktopProbe,
 		addr:             addr,
 		spendable:        bal.SpendableSats,
 		confirmed:        bal.ConfirmedSats,
@@ -302,42 +295,10 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	addStep(wStep)
 
 	// Track 7: Inspect (or manually prune with --prune-legacy) orphaned pre-LightBSV GORM bsv_* tables.
-	var legacyReport nwallet.LegacyTablesReport
-	if walletMode != "client" {
-		if in.PruneLegacy {
-			var pErr error
-			legacyReport, pErr = tb.mem.Chain().PruneLegacyBSVTables(ctx)
-			if pErr != nil {
-				checks = append(checks, DoctorCheck{
-					Name:   "legacy_wallet_tables",
-					Status: "red",
-					Detail: fmt.Sprintf("legacy bsv_* prune failed safely: %v", pErr),
-				})
-			} else if legacyReport.Pruned {
-				checks = append(checks, DoctorCheck{
-					Name:   "legacy_wallet_tables",
-					Status: "green",
-					Detail: fmt.Sprintf("pruned %d orphaned legacy bsv_* table(s) & ran VACUUM (reclaimed %d bytes; backup=%s)",
-						len(legacyReport.TablesDropped), legacyReport.BytesReclaimed, legacyReport.BackupPath),
-				})
-			} else {
-				checks = append(checks, DoctorCheck{
-					Name:   "legacy_wallet_tables",
-					Status: "green",
-					Detail: "0 orphaned legacy bsv_* tables found in wallet.sqlite",
-				})
-			}
-		} else if rep, iErr := tb.mem.Chain().InspectLegacyTables(ctx); iErr == nil {
-			legacyReport = rep
-			if len(rep.TablesFound) > 0 {
-				checks = append(checks, DoctorCheck{
-					Name:   "legacy_wallet_tables",
-					Status: "amber",
-					Detail: fmt.Sprintf("%d orphaned legacy GORM bsv_* table(s) in wallet.sqlite (active wallet_outputs/wallet_txs intact)", len(rep.TablesFound)),
-				})
-				addStep("Clean up orphaned legacy wallet tables safely (auto-backups wallet.sqlite first): `nektar doctor --prune-legacy`")
-			}
-		}
+	legacyReport, legacyChecks, legacySteps := tb.doctorLegacyWalletTablesCheck(ctx, in.PruneLegacy)
+	checks = append(checks, legacyChecks...)
+	for _, st := range legacySteps {
+		addStep(st)
 	}
 	if pendingAnchors > 0 || unsettledAnchors > 0 {
 		var oldestCreated int64
@@ -352,10 +313,6 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		checks = append(checks, aChk)
 		addStep(aStep)
 	}
-
-	dChk, dStep := doctorDesktopCheck(walletMode, desktopProbe, bal.SpendableSats)
-	checks = append(checks, dChk)
-	addStep(dStep)
 
 	pChk, pStep := tb.doctorPolicyCheck() //nolint:contextcheck // calls non-ctx store.DB helper
 	checks = append(checks, pChk)
@@ -401,8 +358,6 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		"mainnetCheck":         in.Mainnet,
 		"hubCheck":             in.Hub,
 		"network":              tb.mem.Chain().Network(),
-		"walletMode":           walletMode,
-		"desktopWallet":        desktopProbe,
 		"workflowsAttached":    false,
 		"shardNames":           shards,
 		"records":              total,
@@ -426,4 +381,40 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		"hints":                nextSteps,
 		"truthNote":            reasoning.TruthNote,
 	}, nil
+}
+
+func (tb *Toolbox) doctorLegacyWalletTablesCheck(ctx context.Context, prune bool) (nwallet.LegacyTablesReport, []DoctorCheck, []string) {
+	if !prune {
+		rep, err := tb.mem.Chain().InspectLegacyTables(ctx)
+		if err != nil || len(rep.TablesFound) == 0 {
+			return rep, nil, nil
+		}
+		return rep, []DoctorCheck{{
+			Name:   "legacy_wallet_tables",
+			Status: "amber",
+			Detail: fmt.Sprintf("%d orphaned legacy GORM bsv_* table(s) in wallet.sqlite (active wallet_outputs/wallet_txs intact)", len(rep.TablesFound)),
+		}}, []string{"Clean up orphaned legacy wallet tables safely (auto-backups wallet.sqlite first): `nektar doctor --prune-legacy`"}
+	}
+	rep, err := tb.mem.Chain().PruneLegacyBSVTables(ctx)
+	switch {
+	case err != nil:
+		return rep, []DoctorCheck{{
+			Name:   "legacy_wallet_tables",
+			Status: "red",
+			Detail: fmt.Sprintf("legacy bsv_* prune failed safely: %v", err),
+		}}, nil
+	case rep.Pruned:
+		return rep, []DoctorCheck{{
+			Name:   "legacy_wallet_tables",
+			Status: "green",
+			Detail: fmt.Sprintf("pruned %d orphaned legacy bsv_* table(s) & ran VACUUM (reclaimed %d bytes; backup=%s)",
+				len(rep.TablesDropped), rep.BytesReclaimed, rep.BackupPath),
+		}}, nil
+	default:
+		return rep, []DoctorCheck{{
+			Name:   "legacy_wallet_tables",
+			Status: "green",
+			Detail: "0 orphaned legacy bsv_* tables found in wallet.sqlite",
+		}}, nil
+	}
 }

@@ -8,11 +8,8 @@ This runbook takes a pure-Go Nektar Rules node, headless `nektar-memory` compani
 
 ## 1. Custody Separation, `SpendGuard` & Operator Pinning
 
-1. **Recommended: Non-Custodial BSV Desktop Signer (`--wallet client`):**
-   ```bash
-   nektar serve --wallet client
-   ```
-   Delegates signing over loopback to **BSV Desktop**, pinned to your workspace identity key (`wallet-mode.json`) and guarded by fail-closed `SpendGuard` caps.
+1. **Built-in Pure-Go BRC-100 Wallet (Optional Hardened Split-Signer):**
+   Nektar uses its built-in pure-Go SQLite BRC-100 wallet engine for all operations. For §7 OS-level process isolation, deploy `nektar-signer` under a dedicated low-privilege OS principal (`deploy/hardened/`) so `nektar-memory` holds zero master keys.
 2. **Pin an Off-Box Operator Pubkey on Mainnet:**
    ```bash
    export NEKTAR_OPERATOR_PUBKEY="02<66-hex-compressed-cold-pubkey>"

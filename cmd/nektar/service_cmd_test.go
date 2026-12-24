@@ -32,7 +32,6 @@ func TestBuildServiceConfigMainnetDefaultAndArgs(t *testing.T) {
 		Network:    "main",
 		DataDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:18420",
-		WalletMode: "embedded",
 		WithHub:    true,
 		Executable: "/usr/local/bin/nektar",
 	})
@@ -46,7 +45,7 @@ func TestBuildServiceConfigMainnetDefaultAndArgs(t *testing.T) {
 		t.Fatalf("expected NEKTAR_BACKUP_DIR passthrough, got %+v", cfg.EnvVars)
 	}
 	joined := strings.Join(cfg.Arguments, " ")
-	for _, want := range []string{"service run", "--network main", "--listen 127.0.0.1:18420", "--wallet embedded", "--hub"} {
+	for _, want := range []string{"service run", "--network main", "--listen 127.0.0.1:18420", "--hub"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("expected %q in service Arguments %q", want, joined)
 		}

@@ -20,7 +20,6 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 
 	"github.com/kryptokrates/nektar-core/merkle"
@@ -267,7 +266,6 @@ func isAutoAnchorMode(rt *runtimeBundle) bool {
 	if core.IsOfflineMode(rt.dataDir) {
 		return false
 	}
-	isClientWallet := rt.mem.Chain() != nil && rt.mem.Chain().WalletMode() == "client"
 	var st struct {
 		Mode string `json:"mode"`
 	}
@@ -278,12 +276,6 @@ func isAutoAnchorMode(rt *runtimeBundle) bool {
 		case "auto":
 			return true
 		}
-	}
-	// Interactive BRC-100 desktop wallets (BSV Desktop / Metanet Desktop) prompt on every
-	// CreateAction — default to manual ONLY when 0-sat Sponsored Notarization relays are unavailable.
-	// When sponsored relays are active, 0-sat BRC-104 notarization runs silently every 20s without popups.
-	if isClientWallet && !rt.hasSponsorRelays {
-		return false
 	}
 	return true
 }
@@ -402,7 +394,6 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		}
 		batch = batch[:maxSponsoredPerTick]
 	}
-	isClientWallet := ch != nil && ch.WalletMode() == "client"
 	usingSponsor := ch != nil && ch.Network() != "memory" && ch.BalanceSats() == 0 && rt.hasSponsorRelays
 	anchorTimeout := 20 * time.Second
 	if usingSponsor {
@@ -418,10 +409,6 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		anchored, aErr := rt.mem.AnchorShard(pCtx, sh)
 		cancel()
 		if aErr != nil {
-			if isClientWallet && !usingSponsor && nwallet.IsDesktopPromptRejected(aErr) {
-				pauseAutoAnchorToManual(rt, 20, aErr.Error())
-				return
-			}
 			delay := q.requeueWithBackoff(sh)
 			log.Printf("memory auto-anchor %q warning (backing off %s): %v", sh, delay, aErr)
 			continue

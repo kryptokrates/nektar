@@ -561,7 +561,6 @@ func (r *brutalRunner) runRealGitRemoteNektarRedaction() (string, error) {
 		"PATH="+helperDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"NEKTAR_MEMORY_DATA_DIR="+memStore,
 		"NEKTAR_NETWORK=memory",
-		"NEKTAR_WALLET=embedded",
 	)
 	runGit := func(dir string, args ...string) error {
 		cmd := exec.CommandContext(r.ctx, "git", args...) // #nosec G204 -- controlled git args

@@ -104,8 +104,8 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatalf("/card JSON leaked private state: %s", string(cardBody))
 	}
 
-	// 5. APIToken (non-operator) must be rejected (403) on operator-only routes (automation/kill, fund-desktop)!
-	for _, path := range []string{"/v1/automation/kill", "/v1/wallet/fund-desktop"} {
+	// 5. APIToken (non-operator) must be rejected (403) on operator-only routes (automation/kill, wallet/send)!
+	for _, path := range []string{"/v1/automation/kill", "/v1/wallet/send"} {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer agent-api-secret")
 		req.Header.Set("Content-Type", "application/json")

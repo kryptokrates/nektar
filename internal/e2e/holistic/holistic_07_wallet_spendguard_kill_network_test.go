@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,6 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	isolateHomeEnv(t)
 
 	shared := chain.NewSharedMemoryChain()
-	mockDesktop := startMockBRC100Desktop(t, ctx, shared)
 
 	node := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-07-wallet",
@@ -42,16 +40,12 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	recipAddr, err := recipient.port.FundAddress()
 	require.NoError(t, err)
 
-	// 1. Full WalletSheet read & QR surface (`/v1/wallet`, `/desktop`, `/baskets`, `/utxos`, `/actions`, `/ledger`, `/qr`).
+	// 1. Full WalletSheet read & QR surface (`/v1/wallet`, `/baskets`, `/utxos`, `/actions`, `/ledger`, `/qr`).
 	var walStatus map[string]any
 	st, raw := node.doJSON(t, ctx, http.MethodGet, "/v1/wallet", nil, &walStatus, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Equal(t, "embedded", walStatus["walletMode"])
+	require.Equal(t, "embedded", walStatus["custody"])
 	require.NotEmpty(t, walStatus["fundAddress"])
-
-	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/wallet/desktop?wireUrl="+url.QueryEscape(mockDesktop.ts.URL), nil, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Contains(t, string(raw), `"available":true`)
 
 	for _, ep := range []string{"/v1/wallet/baskets", "/v1/wallet/utxos?basket=all&limit=50", "/v1/wallet/actions?limit=25", "/v1/wallet/ledger?format=json"} {
 		st, _, raw = node.doRaw(t, ctx, http.MethodGet, ep, nil, node.opHeaders())
@@ -113,39 +107,14 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/consolidate", map[string]any{}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, "wallet/consolidate: %s", string(raw))
 
-	// Sweep dry-run first (no funds lost!), then test fund-desktop against mockDesktop!
+	// Sweep dry-run preview.
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/sweep", map[string]any{
 		"toAddress": recipAddr,
 		"dryRun":    true,
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, "wallet/sweep dryRun: %s", string(raw))
 
-	// 3. BRC-100 Desktop Custody Connect -> Fund-Desktop -> Disconnect!
-	var brcConn struct {
-		OK               bool `json:"ok"`
-		DesktopAvailable bool `json:"desktopAvailable"`
-	}
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/brc100/connect", map[string]any{
-		"provider": "BSV Desktop",
-		"endpoint": mockDesktop.ts.URL,
-	}, &brcConn, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.True(t, brcConn.OK)
-	require.True(t, brcConn.DesktopAvailable)
-
-	// Fund-desktop attempt against mock BRC-100 wire server.
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/fund-desktop", map[string]any{
-		"sats":    2000,
-		"wireUrl": mockDesktop.ts.URL,
-	}, nil, node.opHeaders())
-	if st != http.StatusOK {
-		node.tel.note("POST /v1/wallet/fund-desktop on memory chain returned %d: %s", st, string(raw))
-	}
-
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/brc100/disconnect", nil, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	// 4. SpendGuard, Policies CRUD, Pending Approvals Queue, Emergency KILL Switch & Watchdog Reset!
+	// 3. SpendGuard, Policies CRUD, Pending Approvals Queue, Emergency KILL Switch & Watchdog Reset!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/spendguard", map[string]any{
 		"maxPerDaySats":   750000,
 		"maxFeePerTxSats": 25000,

@@ -81,9 +81,6 @@ type App struct {
 	metricsCache *ttlCache[string, []byte]
 	tel          *telemetry.Collector
 
-	brcProbeMu sync.Mutex
-	brcProbeAt time.Time
-
 	secMu sync.Mutex
 
 	verifyRateMu        sync.Mutex

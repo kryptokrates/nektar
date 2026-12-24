@@ -133,8 +133,7 @@ func (s *Service) InvalidateOwnerKeyRingCache(shard string) {
 // adjudication bounded to tiers <= maxTier (or all standard tiers when maxTier == nil).
 // Cached in-process keyed by (shard, maxTier, currentEpoch, revocationSMTRoot, activeDomains)
 // with a short TTL so repeated adjudications avoid redundant wallet signing IPC roundtrips
-// (especially important under --wallet client / BSV Desktop) while never serving stale epochs
-// or revoked keys.
+// while never serving stale epochs or revoked keys.
 // cloneKeyRing returns a deep copy of kr so concurrent AdjudicateBatch goroutines
 // never share mutable slice or map backing arrays from ownerKRCache.
 func cloneKeyRing(kr *lattice.KeyRing) *lattice.KeyRing {

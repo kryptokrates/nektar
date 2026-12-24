@@ -54,7 +54,7 @@ func TestArchNoNewPolicyOrMemorySidecarJSON(t *testing.T) {
 	allowed := map[string]bool{
 		"glass-wall.json": true, "glass-wall-learned.json": true, "discipline.json": true,
 		"gate-triggers.json": true, "daemon.json": true, "active-daemon.json": true,
-		"wallet-mode.json": true, "spend-guard.json": true, "active-profile.json": true,
+		"spend-guard.json": true, "active-profile.json": true,
 		"api-tokens.json": true, "handle-recovery.json": true, "identity.json": true,
 		"manifest.json": true, "proof.json": true, "nektar-overlay-schema.json": true,
 		"backups-bstore-index.json": true, "payee-settled.json": true, "gasp-cursors.json": true,

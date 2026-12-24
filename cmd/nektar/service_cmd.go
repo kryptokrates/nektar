@@ -25,7 +25,6 @@ type serviceInstallOpts struct {
 	Confirm    string
 	DataDir    string
 	ListenAddr string
-	WalletMode string
 	PublicURL  string
 	Hosts      string
 	WithHub    bool
@@ -156,9 +155,6 @@ func buildServiceRunArgs(netName, dataDir, listen string, opts serviceInstallOpt
 		"--data-dir", dataDir,
 		"--listen", listen,
 	}
-	if w := strings.TrimSpace(opts.WalletMode); w != "" {
-		args = append(args, "--wallet", w)
-	}
 	if u := strings.TrimSpace(opts.PublicURL); u != "" {
 		args = append(args, "--public-url", u)
 	}
@@ -177,8 +173,6 @@ func buildServiceEnvVars(netName, dataDir string) map[string]string {
 		"NEKTAR_DATA_DIR": dataDir,
 	}
 	for _, passthrough := range []string{
-		"NEKTAR_WALLET",
-		"NEKTAR_WALLET_WIRE_URL",
 		"NEKTAR_TOOL_PROFILE",
 		"NEKTAR_SPONSOR_NOTARIZE_URL",
 		"NEKTAR_BACKUP_DIR",
@@ -554,12 +548,11 @@ func cmdServiceAutostart(subArgs []string) error {
 		_ = os.Setenv("NEKTAR_MARKET_HOSTS", h)
 	}
 	_, err = ensureBackgroundDaemon(context.Background(), backgroundDaemonOpts{
-		Network:    opts.Network,
-		WalletMode: opts.WalletMode,
-		Listen:     opts.ListenAddr,
-		DataDir:    opts.DataDir,
-		WithHub:    opts.WithHub,
-		Quiet:      true,
+		Network: opts.Network,
+		Listen:  opts.ListenAddr,
+		DataDir: opts.DataDir,
+		WithHub: opts.WithHub,
+		Quiet:   true,
 	})
 	return err
 }
@@ -570,7 +563,6 @@ func parseServiceFlags(action string, subArgs []string) (serviceInstallOpts, err
 	netFlag := fs.String("network", "", "Network (main|testnet)")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
 	listenFlag := fs.String("listen", "", "HTTP listen address (default 127.0.0.1:18420)")
-	walletFlag := fs.String("wallet", os.Getenv("NEKTAR_WALLET"), "Wallet custody mode (auto|embedded|client)")
 	publicURLFlag := fs.String("public-url", os.Getenv("NEKTAR_PUBLIC_URL"), "Publicly reachable HTTP base URL")
 	hostsFlag := fs.String("hosts", os.Getenv("NEKTAR_MARKET_HOSTS"), "Comma-separated market hub URLs")
 	withHub := fs.Bool("hub", os.Getenv("NEKTAR_EMBED_HUB") == "1", "Mount embedded overlay hub")
@@ -583,7 +575,6 @@ func parseServiceFlags(action string, subArgs []string) (serviceInstallOpts, err
 		Network:    *netFlag,
 		DataDir:    *dataDirFlag,
 		ListenAddr: *listenFlag,
-		WalletMode: *walletFlag,
 		PublicURL:  *publicURLFlag,
 		Hosts:      *hostsFlag,
 		WithHub:    *withHub,
@@ -652,7 +643,7 @@ func printServiceUsage() {
 Recommended on Windows when 'nektar up' runs inside shells/IDEs with restrictive Job Objects.
 
 Usage:
-  nektar service install   [--name nektar] [--network main|testnet] [--data-dir <dir>] [--listen 127.0.0.1:18420] [--wallet embedded|client] [--hub] [--system]
+  nektar service install   [--name nektar] [--network main|testnet] [--data-dir <dir>] [--listen 127.0.0.1:18420] [--hub] [--system]
   nektar service start     [--name nektar] [--system]
   nektar service stop      [--name nektar] [--system]
   nektar service restart   [--name nektar] [--system]

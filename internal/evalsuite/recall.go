@@ -268,7 +268,6 @@ func RunReproducibleRecallEvalSuite(targetCorpus int) (*RecallEvalReport, error)
 	}
 	port, err := chain.Open(ctx, chain.Config{
 		Network:     "memory",
-		WalletMode:  "embedded",
 		TestTracker: chain.NewSharedMemoryChain(),
 	})
 	if err != nil {

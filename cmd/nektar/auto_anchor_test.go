@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"testing"
 	"time"
 
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
@@ -78,23 +75,6 @@ func TestDirtyShardQueueBackoffAndDesktopPromptRejection(t *testing.T) {
 	q.mark("code-nektar")
 	if got := q.drain(); len(got) != 1 {
 		t.Fatalf("marked shard did not drain immediately: %v", got)
-	}
-
-	// Verify BSV Desktop rejection & timeout detection.
-	for _, msg := range []string{
-		"desktop wallet createAction: HTTP 400: The user has denied the request",
-		"desktop wallet createAction: HTTP 403: ERR_UNAUTHORIZED",
-		"user rejected spending authorization",
-	} {
-		if !nwallet.IsDesktopPromptRejected(errors.New(msg)) {
-			t.Fatalf("IsDesktopPromptRejected(%q) = false, want true", msg)
-		}
-	}
-	if !nwallet.IsDesktopPromptRejected(context.DeadlineExceeded) {
-		t.Fatal("IsDesktopPromptRejected(DeadlineExceeded) = false, want true")
-	}
-	if nwallet.IsDesktopPromptRejected(errors.New("temporary sqlite busy")) {
-		t.Fatal("IsDesktopPromptRejected(sqlite busy) = true, want false")
 	}
 }
 

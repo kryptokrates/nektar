@@ -6,10 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,13 +18,12 @@ import (
 	"github.com/kryptokrates/nektar-core/spendguard"
 )
 
-// TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndWirewallet hammers durability & wallet custody on Testnet3:
+// TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndSpendGuard hammers durability & wallet custody on Testnet3:
 //   - Real compiled `nektar serve` child OS process hard-killed (`TerminateProcess`/SIGKILL) 3 times mid-load
 //   - Rebooting against the same SQLite WAL dir: `PRAGMA integrity_check == ok`, 0 orphaned rows, 0 stuck locks
 //   - Real Testnet3 UTXO fragmentation (20 micro-outputs) -> consolidation -> 100% cash-out sweep back to treasury (0 stranded dust!)
-//   - BRC-100 `wirewallet` (`client` custody) network-mismatch fail-closed rejection (mainnet wire rejected on testnet)
 //   - `SpendGuard` fail-closed per-tx & daily spend cap enforcement
-func TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndWirewallet(t *testing.T) {
+func TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndSpendGuard(t *testing.T) {
 	h := requireHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -143,30 +139,7 @@ func TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndWirewallet(t *testing.
 	t.Logf("[Suite 08] 100%% Testnet3 cash-out sweep succeeded: before=%d swept=%d fee=%d remaining=0 (tx=%s)",
 		balBeforeSweep, sweepRes.SweptSats, sweepRes.TotalFeeSats, sweepRes.TxIDs[0])
 
-	// 3. BRC-100 `wirewallet` (`client` custody) Wrong-Network Fail-Closed Check!
-	wrongNetWire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "getNetwork") {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"network":"mainnet"}`))
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer wrongNetWire.Close()
-
-	if badPort, wErr := chain.Open(ctx, chain.Config{
-		Network:       "testnet",
-		DataDir:       t.TempDir(),
-		WalletMode:    "client",
-		WalletWireURL: wrongNetWire.URL,
-	}); wErr == nil {
-		_ = badPort.Close()
-		t.Fatal("CUSTODY VIOLATION: client wirewallet accepted mainnet wire server while configured for testnet!")
-	} else {
-		t.Logf("[Suite 08] wirewallet correctly refused mainnet/testnet mismatch: %v", wErr)
-	}
-
-	// 4. SpendGuard fail-closed daily cap enforcement!
+	// 3. SpendGuard fail-closed daily cap enforcement!
 	guardedNode := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
 		Name:     "s08-guarded",
 		FundSats: 2_500,
@@ -181,5 +154,5 @@ func TestTestnetChaos08_OSHardKillMidBroadcastUTXOSweepAndWirewallet(t *testing.
 		t.Logf("[Suite 08] SpendGuard blocked over-cap Testnet3 broadcast fail-closed: %v", gErr)
 	}
 
-	h.RecordSuiteResult("Suite 08 (OS Hard-Kill / UTXO Sweep / Wirewallet / SpendGuard)", "PASS sweep="+sweepRes.TxIDs[0][:min(12, len(sweepRes.TxIDs[0]))])
+	h.RecordSuiteResult("Suite 08 (OS Hard-Kill / UTXO Sweep / SpendGuard)", "PASS sweep="+sweepRes.TxIDs[0][:min(12, len(sweepRes.TxIDs[0]))])
 }

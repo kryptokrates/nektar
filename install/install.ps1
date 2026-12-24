@@ -15,7 +15,6 @@ param(
   [switch]$Testnet,
   [Alias('MainnetConfirm')]
   [string]$Confirm = '',
-  [string]$Wallet = '',
   [switch]$InstallService,
   [switch]$NoService,
   [switch]$Native
@@ -187,9 +186,6 @@ if ($shouldUp) {
     $upArgs += @('--network', 'main')
   } elseif ($Testnet) {
     $upArgs += @('--network', 'testnet')
-  }
-  if ($Wallet) {
-    $upArgs += @('--wallet', $Wallet)
   }
   if ($shouldService) {
     $upArgs += '--install-service'

@@ -206,7 +206,7 @@ func cmdBackupVerify(args []string) error {
 	fileFlag := fs.String("file", "", "Path to .nktbak encrypted archive")
 	dirFlag := fs.String("dir", "", "Directory containing .nktbak encrypted archives (verifies latest archive)")
 	netFlag := fs.String("network", "", "Network override")
-	dataDirFlag := fs.String("data-dir", "", "Data directory holding wallet/identity.json (or BSV Desktop mode)")
+	dataDirFlag := fs.String("data-dir", "", "Data directory holding wallet/identity.json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -235,10 +235,8 @@ func cmdBackupVerify(args []string) error {
 		dir = defaultDataDirForNetwork(netName)
 	}
 	port, err := chain.Open(ctx, chain.Config{
-		Network:       netName,
-		DataDir:       dir,
-		WalletMode:    envOr("NEKTAR_WALLET", "auto"),
-		WalletWireURL: envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
+		Network: netName,
+		DataDir: dir,
 	})
 	if err != nil {
 		return err
@@ -313,10 +311,8 @@ func cmdBackupRestore(args []string) error {
 		wDir = targetDir
 	}
 	port, err := chain.Open(ctx, chain.Config{
-		Network:       netName,
-		DataDir:       wDir,
-		WalletMode:    envOr("NEKTAR_WALLET", "auto"),
-		WalletWireURL: envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
+		Network: netName,
+		DataDir: wDir,
 	})
 	if err != nil {
 		return err

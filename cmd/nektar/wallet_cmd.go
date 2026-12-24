@@ -74,10 +74,10 @@ Subcommands:
   nektar wallet actions [--limit 20]                             List recent BRC-100 actions and settlement status
   nektar wallet ledger [--format csv|json] [--since YYYY-MM-DD]  Export accounting/tax CSV or JSON ledger joined with deals & anchors
   nektar wallet sync                                             Sync external deposits, collect proofs, compact BEEFs & clean stale holds
-  nektar wallet fund --from-desktop --sats 25000 [--wire-url ..] 1-click BRC-29 funding from local BSV Desktop (127.0.0.1:3321)
+  nektar wallet fund                                             Show P2PKH funding address, identity pubkey & bitcoin: URI
   nektar wallet import --beef <hex|@file> | --txid <txid>        Import verified BEEF/AtomicBEEF or mined txid into wallet
   nektar wallet send --to <addr|identityPub> --sats <n>          Send sats to a P2PKH address or BRC-100 identity pubkey (BRC-29)
-  nektar wallet sweep --to <addr|identityPub> | --to-desktop     Sweep 100% of spendable funds (default+reserve+fuel, fund+BRC-29 keys)
+  nektar wallet sweep --to <addr|identityPub>                    Sweep 100% of spendable funds (default+reserve+fuel, fund+BRC-29 keys)
   nektar wallet consolidate [--below 10000] [--max 100]          Merge fragmented small UTXOs into clean reserve outputs
   nektar wallet fuel [--target 64] [--sats 2000]                 Pre-warm exact-denomination fuel UTXOs for high-load bursts
   nektar wallet recovery split|combine [--threshold 2 --shares 3] Shamir GF(256) k-of-n root seed threshold recovery
@@ -154,7 +154,6 @@ func walletStatus(args []string) error {
 	spentToday, maxDay, maxFee, txCount := ch.SpendGuard().Stats()
 	return printJSON(map[string]any{
 		"network":          ch.Network(),
-		"walletMode":       ch.WalletMode(),
 		"identityPub":      ch.IdentityPubHex(),
 		"fundAddress":      addr,
 		"balanceSats":      bal.SpendableSats,

@@ -80,7 +80,7 @@ Verify all three sibling repos and live deployment definitions (`arch_test.go`, 
 4. **Live fleet & ops topology (`deploy.yml`, `release.yml`, `ops/alerts.yml`)**
    - **Hetzner EU:** `nektar-mainnet.service` (`:18430` API + `:18432` `overlay.nektar.run`), `nektar-testnet.service` (`:18420` Hub + `:18421` Faucet/Verify API), Caddy TLS edge, static site.
    - **GCP US:** `nektar-overlay2.service` (`:18432` `overlay2.nektar.run`, multi-office `BBOX_OFFICES`), `nektar-testnet2.service` (`:18431` `testnet2.nektar.run`), Caddy TLS edge.
-   - **Local desktop:** `nektar` (`:18420` mainnet / `:18430` testnet), companion `nektar-memory` (`:18422`), optional `wirewallet` (`:3321`).
+   - **Local desktop:** `nektar` (`:18420` mainnet / `:18430` testnet), companion `nektar-memory` (`:18422`), optional `nektar-signer` IPC daemon.
    - **Release/supply chain:** reproducible `CGO_ENABLED=0` binaries + `.mcpb` bundles, multi-arch `nektar` + `nektar-hub` images, Cosign keyless signing, `SHA256SUMS.ed25519`, SLSA Build Provenance attestations, 120 MiB linux binary budget.
 
 ### Phase 1 — Measure

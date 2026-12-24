@@ -20,8 +20,7 @@ const defaultReconcileEpochHorizon uint64 = 10000
 
 // reconcileLocalAgentCredentialsOnBoot keeps operator-owned local loopback agent credentials
 // (`~/.config/nektar/creds/*.cred.json`, e.g. Hermes's `hermes.cred.json`) aligned with the
-// active daemon's signing key across wallet mode switches (`embedded` <-> `client` BSV Desktop),
-// epoch rotations, or stale test-shard leftovers — strictly preserving the original holder,
+// active daemon's signing key across epoch rotations or stale test-shard leftovers — strictly preserving the original holder,
 // allowedTiers, and allowedDomains (zero privilege escalation) and never touching remote creds.
 func reconcileLocalAgentCredentialsOnBoot(ctx context.Context, rt *runtimeBundle, opts serveOptions, listenURL string) {
 	if rt == nil || rt.mem == nil || rt.mem.Chain() == nil {

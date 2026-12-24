@@ -50,7 +50,7 @@
       <h2>2. Local-First Custodial Boundary</h2>
       <ul>
         <li>Your Rules, <strong>Working Memory</strong> Markdown Spaces, <strong>Locked Vault</strong> (<code>&gt; [!LOCK]</code>) secrets, Git-DAG objects, <code>bsecret://</code> Secret Doors, and embedded BRC-100 SQLite wallet stay on your own machine (for example under <code>~/.nektar</code> and <code>~/.nektar-memory</code>).</li>
-        <li>Raw private keys stay confined to <code>nektar-core/wallet</code> and allowlisted low-level signing helpers (or your local BSV Desktop signer on <code>127.0.0.1:3321</code>).</li>
+        <li>Raw private keys stay confined to <code>nektar-core/wallet</code> and allowlisted low-level signing helpers.</li>
         <li>Fail-closed secret guards (<code>doors harvest</code>, <code>CheckPushSecretSafety</code>, and <code>brain pre-push-check</code>) block accidental pushes to public GitHub/Gitee repositories and scan pushed blobs (including <code>log/**</code>) for unencrypted API keys.</li>
       </ul>
 

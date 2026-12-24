@@ -258,7 +258,6 @@ type StartupBannerOpts struct {
 	TotalSats        uint64
 	DepthCappedSats  uint64
 	MaxUnprovenDepth int
-	WalletMode       string
 	WithHub          bool
 	ContainerMode    bool
 	GeneratedTokens  bool
@@ -281,9 +280,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 	} else {
 		fmt.Fprintf(&b, "│ MCP     : %s/mcp  (gate: nektar gate -client auto)\n", base)
 	}
-	if opts.WalletMode == "client" {
-		b.WriteString("│ Wallet  : BSV Desktop BRC-100 custody (zero local spending keys)\n")
-	} else if opts.FeeAddress != "" {
+	if opts.FeeAddress != "" {
 		if opts.BalanceSats == 0 && opts.DepthCappedSats > 0 {
 			fmt.Fprintf(&b, "│ Wallet  : %s (0 spendable now · %d sats awaiting block confirmation at depth %d)\n",
 				opts.FeeAddress, opts.DepthCappedSats, opts.MaxUnprovenDepth)

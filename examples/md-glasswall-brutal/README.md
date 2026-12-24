@@ -22,7 +22,7 @@ This showcase hammers the **Nektar + iLang + LightBSV Glass Wall** with **8 adve
 ## Run Locally (Live Headless Testnet)
 
 ```sh
-nektar serve --testnet --wallet embedded
+nektar serve --testnet
 go run ./examples/md-glasswall-brutal
 ```
 

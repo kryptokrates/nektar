@@ -34,13 +34,11 @@ nektar down                    # Graceful shutdown
 
 ### Custody & Funding Operations
 
-- **Embedded BRC-100 SQLite wallet (default):** Stored inside `<dataDir>/wallet/wallet.sqlite`. Raw private keys never leave `nektar-core/wallet`.
-- **BSV Desktop custody (`--wallet client`):** Delegates signing over loopback, verified against `GetNetwork == cfg.Network` and guarded by `SpendGuard`.
+- **Built-in BRC-100 SQLite wallet:** Stored inside `<dataDir>/wallet/wallet.sqlite`. Raw private keys never leave `nektar-core/wallet`.
 - **Common wallet commands:**
   ```sh
   nektar wallet status
   nektar wallet address --qr
-  nektar wallet fund --from-desktop --sats 10000
   nektar wallet sync
   nektar wallet sweep --to <cold-bsv-address>
   ```

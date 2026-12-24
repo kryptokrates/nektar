@@ -128,7 +128,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	var wInfo map[string]any
 	_ = json.NewDecoder(wResp.Body).Decode(&wInfo)
 	wResp.Body.Close()
-	if wInfo["walletMode"] != "embedded" || wInfo["balanceSats"].(float64) == 0 {
+	if wInfo["custody"] != "embedded" || wInfo["balanceSats"].(float64) == 0 {
 		t.Fatalf("unexpected /v1/wallet payload: %+v", wInfo)
 	}
 

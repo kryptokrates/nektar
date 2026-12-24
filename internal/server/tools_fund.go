@@ -74,7 +74,6 @@ func (tb *Toolbox) ExecFund(ctx context.Context, in FundToolInput) (map[string]a
 	spentToday, maxDay, maxFee, txCount := ch.SpendGuard().Stats()
 	out := map[string]any{
 		"network":         ch.Network(),
-		"walletMode":      ch.WalletMode(),
 		"identityPub":     ch.IdentityPubHex(),
 		"address":         addr,
 		"balanceSats":     bal.SpendableSats,
@@ -178,10 +177,8 @@ func (tb *Toolbox) verifyFaucetBEEF(ctx context.Context, base, declaredTxID, bee
 	}); vErr != nil {
 		return 0, fmt.Errorf("faucet %s SPV verification failed: %w", base, vErr)
 	}
-	if tb.mem.Chain().WalletMode() == "embedded" {
-		if _, impErr := tb.mem.Chain().ImportBEEF(ctx, rawBeef); impErr != nil {
-			return 0, fmt.Errorf("faucet %s import verified BEEF failed: %w", base, impErr)
-		}
+	if _, impErr := tb.mem.Chain().ImportBEEF(ctx, rawBeef); impErr != nil {
+		return 0, fmt.Errorf("faucet %s import verified BEEF failed: %w", base, impErr)
 	}
 	return gotSats, nil
 }

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lightwebinc/bcommon/wirewallet"
-
 	"github.com/kryptokrates/nektar-core/ipc"
 	"github.com/kryptokrates/nektar-core/signer"
 	"github.com/kryptokrates/nektar/internal/ipcutil"
@@ -69,7 +67,6 @@ func run() error {
 		Backend:        backend,
 		Seal:           seal,
 		OperatorPubHex: strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")),
-		WalletHandler:  wirewallet.Serve(backend.port.WalletInterface()),
 	})
 	if err != nil {
 		return fmt.Errorf("nektar-signer: init broker: %w", err)

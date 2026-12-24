@@ -64,13 +64,7 @@ func (tb *Toolbox) ExecAuthorize(ctx context.Context, in AuthorizeToolInput) (ma
 	}
 	rcp := policy.MakeReceipt(in.Principal, in.Action, in.Resource, pc, dec.Allow)
 	if tb.mem.Chain() != nil && tb.mem.Chain().WalletInterface() != nil {
-		signCtx := ctx
-		var cancel context.CancelFunc
-		if strings.EqualFold(strings.TrimSpace(tb.mem.Chain().WalletMode()), "client") {
-			signCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-		}
-		if sErr := policy.SignDecisionReceipt(signCtx, tb.mem.Chain().WalletInterface(), "nektar", &rcp); sErr != nil {
+		if sErr := policy.SignDecisionReceipt(ctx, tb.mem.Chain().WalletInterface(), "nektar", &rcp); sErr != nil {
 			return nil, fmt.Errorf("authorize: sign decision receipt: %w", sErr)
 		}
 	}

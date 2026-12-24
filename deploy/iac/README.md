@@ -1,6 +1,6 @@
 # Nektar Pure-IaC Hub & DNS Deployment (`deploy/iac/`)
 
-Nektar has **one single, canonical server deployment path**: declarative **OpenTofu** + **Cloud-Init** + the static zero-CGO `nektar` binary running natively under hardened `systemd` behind Caddy TLS 1.3, with **Hetzner Cloud DNS** managed in code and **BSV Desktop (BRC-100) envelope-encrypted GCS remote state** (zero passphrases!).
+Nektar has **one single, canonical server deployment path**: declarative **OpenTofu** + **Cloud-Init** + the static zero-CGO `nektar` binary running natively under hardened `systemd` behind Caddy TLS 1.3, with **Hetzner Cloud DNS** managed in code and **OpenTofu native AES-256-GCM encrypted GCS remote state** (`TF_VAR_state_passphrase`).
 
 **Zero Docker. Zero Compose files. Zero sidecars. Zero manual DNS drift.**
 
@@ -18,21 +18,15 @@ deploy/iac/
 ├── dns/
 │   ├── main.tf                     # Hetzner Cloud DNS zone (`nektar.run`) covering every Caddy hostname
 │   └── backend.hcl.example
-├── scripts/
-│   ├── bsv-desktop-key-provider.mjs      # OpenTofu external key provider using local BSV Desktop BRC-100 /encrypt & /decrypt
-│   └── bsv-desktop-key-provider.test.mjs # Unit tests (round-trip rotation, wrong-identity fail-closed, loopback guard)
 └── templates/
     ├── cloud-init.yaml.tftpl       # Shared zero-Docker VM bootstrap (sysctl, ufw, SSD mount, Caddy, systemd)
     ├── Caddyfile.hetzner           # Single source of truth for Hetzner TLS & /admin/* -> 403
     └── Caddyfile.gcp               # Single source of truth for GCP TLS & /admin/* -> 403
 ```
 
-## 0. One-Time Remote State Bucket & BSV Desktop Encryption Setup
+## 0. One-Time Remote State Bucket & Encrypted State Setup
 
-All three live stacks (`hetzner/`, `gcp/`, `dns/`) store their state in a shared GCS bucket in your existing GCP project (`nektar/hetzner`, `nektar/gcp`, `nektar/dns`) and enforce **OpenTofu native AES-256-GCM state & plan encryption** (`enforced = true`) backed by your local **BSV Desktop wallet (`http://127.0.0.1:3321`, BRC-100)**:
-
-- **Zero passphrases & zero secret files on disk:** Every write generates a fresh random 32-byte Data Encryption Key (DEK) and wraps it via BSV Desktop `POST /encrypt` (`protocolID = [2, "nektar opentofu state"]`, `keyID = "v1"`, `counterparty = "self"`). Every read unwraps it via `POST /decrypt` and verifies your wallet identity key matches.
-- **Portable across machines:** Restore your BSV Desktop seed on any workstation and OpenTofu can immediately decrypt and operate every stack.
+All three live stacks (`hetzner/`, `gcp/`, `dns/`) store their state in a shared GCS bucket in your existing GCP project (`nektar/hetzner`, `nektar/gcp`, `nektar/dns`) and enforce **OpenTofu native AES-256-GCM state & plan encryption** (`enforced = true`) via `key_provider "pbkdf2"` (`TF_VAR_state_passphrase`):
 
 Create the state bucket once:
 
@@ -42,16 +36,16 @@ tofu init
 tofu apply -var="project_id=<your-gcp-project>"
 ```
 
-Then copy `backend.hcl.example` -> `backend.hcl` (gitignored) in `hetzner/`, `gcp/`, and `dns/` with the printed `state_bucket`, and make sure **BSV Desktop is open & unlocked** on `127.0.0.1:3321`.
+Then copy `backend.hcl.example` -> `backend.hcl` (gitignored) in `hetzner/`, `gcp/`, and `dns/` with the printed `state_bucket`, and export `TF_VAR_state_passphrase` from your secret manager.
 
-### Migrating an existing unencrypted local `.tfstate` to BSV-Desktop-encrypted GCS
+### Migrating an existing unencrypted local `.tfstate` to encrypted GCS
 
-If `hetzner/` or `gcp/` already has an unencrypted local `terraform.tfstate`, temporarily supply an `unencrypted` fallback during the one-time migration so OpenTofu can read the plaintext state and re-encrypt it with BSV Desktop before uploading to GCS:
+If `hetzner/` or `gcp/` already has an unencrypted local `terraform.tfstate`, temporarily supply an `unencrypted` fallback during the one-time migration so OpenTofu can read the plaintext state and re-encrypt it before uploading to GCS:
 
 ```bash
 TF_ENCRYPTION='
-  key_provider "external" "bsv_desktop" { command = ["node", "../scripts/bsv-desktop-key-provider.mjs"] }
-  method "aes_gcm" "state" { keys = key_provider.external.bsv_desktop }
+  key_provider "pbkdf2" "state" { passphrase = "'"$TF_VAR_state_passphrase"'" }
+  method "aes_gcm" "state" { keys = key_provider.pbkdf2.state }
   method "unencrypted" "migrate" {}
   state {
     method = method.aes_gcm.state

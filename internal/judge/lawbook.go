@@ -173,9 +173,7 @@ func (s *Service) mintSignedAuthzDecisionReceipt(
 	}
 	dr := policy.MakeReceipt(principal, action, resource, pc, allow)
 	if s.port != nil && s.port.WalletInterface() != nil {
-		if err := s.runOptionalClientWalletSig(ctx, "authz decision", func(callCtx context.Context) error {
-			return policy.SignDecisionReceipt(callCtx, s.port.WalletInterface(), chain.Originator, &dr)
-		}); err != nil {
+		if err := policy.SignDecisionReceipt(ctx, s.port.WalletInterface(), chain.Originator, &dr); err != nil {
 			return nil
 		}
 		return &dr

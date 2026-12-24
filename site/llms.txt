@@ -157,7 +157,7 @@ nektar wallet address --qr   # Send a small amount (e.g. 5,000-20,000 sats) from
 nektar wallet sync           # Sync confirmed balance
 nektar wallet status         # Verify spendable balance and daily SpendGuard limits
 ```
-Note: Sending directly to `nektar wallet address` + `nektar wallet sync` is the primary reliable path across all platforms. Optional local BSV Desktop integration (`--wallet client` on `http://127.0.0.1:3321`) is also supported.
+Note: Send directly to `nektar wallet address` + `nektar wallet sync` to fund the built-in BRC-100 wallet across all platforms.
 
 ### Playbook G — Use Nektar with an Obsidian Vault (Zero Plugins Required)
 Encrypted local fragments are always the single source of truth — Obsidian vaults are plain reconstructed projections requiring zero vendor plugins:
@@ -242,7 +242,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools on `:184
 
 ### Key Environment Variables
 - `NEKTAR_NETWORK` (`main`|`testnet`|`regtest`|`memory`) & `NEKTAR_DATA_DIR`
-- `NEKTAR_WALLET` (`embedded`|`client`|`auto`) & `NEKTAR_TOOL_PROFILE` (`judge`|`strict-readonly`|`operator`)
+- `NEKTAR_TOOL_PROFILE` (`judge`|`strict-readonly`|`operator`)
 - `NEKTAR_MEMORY_URL` (default `http://127.0.0.1:18422` on Mainnet) & `NEKTAR_NO_MEMORY=1` / `NEKTAR_NO_COMPANION=1`
 - `NEKTAR_ANCHOR_CADENCE_SEC` (default `20`) & `NEKTAR_SPONSOR_RELAYS` (comma-separated failover Hubs)
 - `NEKTAR_MAX_SPEND_PER_DAY`, `NEKTAR_OPERATOR_PUBKEY`, `NEKTAR_BACKUP_DIR`, `NEKTAR_UNATTENDED=1`, `NEKTAR_SUBAGENT=1`

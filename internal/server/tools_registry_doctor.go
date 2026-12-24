@@ -12,7 +12,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/ipcutil"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
@@ -34,8 +33,6 @@ type DoctorCheck struct {
 
 type doctorWalletSummary struct {
 	network          string
-	walletMode       string
-	desktopProbe     nwallet.DesktopProbeStatus
 	addr             string
 	spendable        uint64
 	confirmed        uint64
@@ -49,20 +46,6 @@ type doctorWalletSummary struct {
 }
 
 func doctorWalletCheck(ws doctorWalletSummary, balErr error) (DoctorCheck, string) {
-	if ws.walletMode == "client" {
-		if ws.desktopProbe.Available {
-			return DoctorCheck{
-				Name:   "wallet",
-				Status: "green",
-				Detail: fmt.Sprintf("managed by BSV Desktop BRC-100 (%s · %s) — zero local spending keys", ws.desktopProbe.WireURL, ws.desktopProbe.Network),
-			}, ""
-		}
-		return DoctorCheck{
-			Name:   "wallet",
-			Status: "red",
-			Detail: fmt.Sprintf("BSV Desktop client wallet unreachable on %s", ws.desktopProbe.WireURL),
-		}, "Open and unlock BSV Desktop / Metanet Desktop so client custody can sign transactions"
-	}
 	switch {
 	case balErr != nil:
 		return DoctorCheck{Name: "wallet", Status: "red", Detail: fmt.Sprintf("wallet balance query failed: %v", balErr)}, ""
@@ -88,44 +71,11 @@ func doctorWalletCheck(ws doctorWalletSummary, balErr error) (DoctorCheck, strin
 			Detail: fmt.Sprintf("0 spendable now (%d sats across %d UTXO(s) awaiting block confirmation at unproven depth %d at %s)", ws.depthCappedSats, ws.depthCappedCount, ws.maxUnprovenDepth, ws.addr),
 		}, "Wait for the next BSV block confirmation to reset unproven chain depth (future spends auto-split change into 4-8 parallel UTXOs)"
 	default:
-		next := "Fund wallet from BSV Desktop (`nektar wallet fund --from-desktop --sats 10000`) or send BSV to " + ws.addr
+		next := "Send BSV to " + ws.addr + " — local Memories & Receipts work free at 0 sats"
 		if ws.network == "testnet" {
-			next = "Optional: send Testnet BSV to " + ws.addr + " or fund from BSV Desktop (`nektar wallet fund --from-desktop --sats 10000`) — local Memories & Receipts work free at 0 sats"
+			next = "Optional: send Testnet BSV to " + ws.addr + " — local Memories & Receipts work free at 0 sats"
 		}
 		return DoctorCheck{Name: "wallet", Status: "amber", Detail: fmt.Sprintf("0 sats at %s", ws.addr)}, next
-	}
-}
-
-func doctorDesktopCheck(walletMode string, desktopProbe nwallet.DesktopProbeStatus, spendableSats uint64) (DoctorCheck, string) {
-	switch {
-	case walletMode == "client" && desktopProbe.Available:
-		return DoctorCheck{
-			Name:   "bsv_desktop",
-			Status: "green",
-			Detail: fmt.Sprintf("direct BSV Desktop BRC-100 custody active on %s (%s) — zero spending keys in Nektar", desktopProbe.WireURL, desktopProbe.Network),
-		}, ""
-	case walletMode == "client":
-		return DoctorCheck{
-			Name:   "bsv_desktop",
-			Status: "red",
-			Detail: fmt.Sprintf("client custody mode configured but BSV Desktop not reachable on %s", desktopProbe.WireURL),
-		}, "Open and unlock BSV Desktop / Metanet Desktop on 127.0.0.1:3321"
-	case desktopProbe.Available:
-		next := ""
-		if spendableSats == 0 {
-			next = "Fund from BSV Desktop in 1 click: `nektar wallet fund --from-desktop --sats 10000` (or restart with `nektar up --wallet client`)"
-		}
-		return DoctorCheck{
-			Name:   "bsv_desktop",
-			Status: "green",
-			Detail: fmt.Sprintf("BSV Desktop detected on %s (%s) — 1-click BRC-29 bridge ready (`nektar wallet fund --from-desktop --sats 10000` | `sweep --to-desktop`, or `--wallet client` for direct custody)", desktopProbe.WireURL, desktopProbe.Network),
-		}, next
-	default:
-		return DoctorCheck{
-			Name:   "bsv_desktop",
-			Status: "green",
-			Detail: "embedded full BRC-100 wallet active (BSV Desktop not detected on 127.0.0.1:3321)",
-		}, ""
 	}
 }
 

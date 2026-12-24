@@ -156,12 +156,8 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 		BrainURL:         "http://127.0.0.1:18422",
 		BrainRunning:     true,
 		ArmedClients:     []string{"Claude Code", "Cursor"},
-		WalletAddr:       "165WeUdaAMerFHVxGhionYH6aKkWS3m19W",
-		WalletMode:       "embedded BRC-100",
-		BalanceSats:      0,
-		DesktopAvailable: true,
-		DesktopWireURL:   "https://127.0.0.1:2121",
-		DesktopNetwork:   "main",
+		WalletAddr:   "165WeUdaAMerFHVxGhionYH6aKkWS3m19W",
+		BalanceSats:  0,
 	}, false)
 
 	for _, banned := range []string{"165WeUda", "BRC-100", "0 sats", "BSV Desktop", "-ledger", "Immune-System", "40060", "18420"} {

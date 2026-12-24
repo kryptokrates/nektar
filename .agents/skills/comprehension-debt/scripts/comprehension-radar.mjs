@@ -77,7 +77,6 @@ const NEKTAR_TIERS = {
   ]),
   T2: new Set([
     'nektar:cmd/nektar',
-    'nektar:cmd/verifywasm',
     'nektar:pkg/proofgate',
     'nektar-core:module',
     'nektar-core:discovery',
@@ -133,7 +132,6 @@ const NEKTAR_THESIS_ROLES = {
   ]),
   CORE_WEDGE: new Set([
     'nektar:cmd/nektar',
-    'nektar:cmd/verifywasm',
     'nektar:internal/judge',
     'nektar:internal/reasoning',
     'nektar:internal/policy',

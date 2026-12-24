@@ -28,10 +28,10 @@ Tracks **human owner comprehension** per subsystem/package, pinned to both the r
       "treeSha": "9f8e7d6c5b4a...",
       "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
       "keyInvariants": [
-        "Single mangle-go offline replay across CLI, server, and verifycore.wasm",
+        "Single mangle-go offline replay across CLI, server, and internal/verifycore",
         "VerifyLawBookZip re-checks monotonicity and ontology consistency offline"
       ],
-      "notes": "Passed 3am offline non-monotonic archive & WASM parity drill"
+      "notes": "Passed 3am offline non-monotonic archive & verifycore drill"
     }
   }
 }
@@ -49,7 +49,7 @@ node <skill-dir>/scripts/comprehension-radar.mjs <repo-root> \
   --repo nektar \
   --status CALIBRATED \
   --spec docs/specs/02-immune-system-and-zip-proof.md \
-  --notes "Verified offline monotonicity/consistency replay + WASM parity"
+  --notes "Verified offline monotonicity/consistency replay in internal/verifycore"
 ```
 
 ---
@@ -94,7 +94,7 @@ updated: <YYYY-MM-DD>
   - Evidence: `<TestName>`.
 
 ## Silent Trade-Offs & Prior Art ("Why Not X?")
-- **Chose <A> over <B>:** <1–2 sentences on why the obvious alternative fails or was rejected, e.g., memory pressure, TOCTOU race, WASM binary budget, zero-CGO constraint>.
+- **Chose <A> over <B>:** <1–2 sentences on why the obvious alternative fails or was rejected, e.g., memory pressure, TOCTOU race, zero-CGO constraint>.
 - **Deliberate Magic Numbers / Thresholds:** `<const/flag = value>` because `<reason>`.
 
 ## Boundaries (In Scope vs. Out of Scope)

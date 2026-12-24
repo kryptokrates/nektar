@@ -30,7 +30,7 @@ type InstanceDAGVertex struct {
 }
 
 // InstanceDAGBundle is a self-contained, predicate-filtered, cryptographically signed AORG subgraph G(I, Psi) (§17)
-// verifiable 100% offline in CLI, server, and verifycore.wasm against HeadMMRRoot and IssuerPub.
+// verifiable 100% offline in CLI, server, and verifycore against HeadMMRRoot and IssuerPub.
 type InstanceDAGBundle struct {
 	Shard        string                `json:"shard"`
 	Predicates   []string              `json:"predicates,omitempty"`
@@ -59,7 +59,7 @@ func ComputeInstanceDAGDigest(b InstanceDAGBundle) ([]byte, error) {
 	return core.DSHA256(core.Concat(tagInstanceDAGSigV1, raw)), nil
 }
 
-// VerifyInstanceDAG cryptographically verifies offline (zero SQLite, zero network, WASM-compatible) that:
+// VerifyInstanceDAG cryptographically verifies offline (zero SQLite, zero network) that:
 //  1. Every vertex belongs to its anchored batch Merkle root (with CVE-2012-2459 exact tree-height bound).
 //  2. Every batch root belongs to bundle.HeadMMRRoot via MMR inclusion proof.
 //  3. The AORG edge graph is strictly acyclic and target leaves match committed vertices.

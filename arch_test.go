@@ -283,40 +283,37 @@ func TestArchGuardedBEEFParsing(t *testing.T) {
 	})
 }
 
-// TestArchVerifyWasmImportGraphFrozen locks the transitive import graph of the single-engine
-// browser verifier (`GOOS=js GOARCH=wasm go list -tags nektar_lite -deps ./cmd/verifywasm`)
-// so Brotli size headroom cannot silently erode via accidental package imports.
-func TestArchVerifyWasmImportGraphFrozen(t *testing.T) {
-	cmd := exec.Command("go", "list", "-tags", "nektar_lite", "-deps", "./cmd/verifywasm")
-	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
+// TestArchVerifyCoreImportGraphFrozen locks the import graph of the standalone offline verifier
+// (`internal/verifycore`) and its local formal packages so SQLite, wallet, MCP, or HTTP
+// dependencies cannot enter the pure verification path.
+func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "./internal/verifycore")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list -tags nektar_lite -deps ./cmd/verifywasm (js/wasm): %v\n%s", err, string(out))
+		t.Fatalf("go list -deps ./internal/verifycore: %v\n%s", err, string(out))
 	}
 
 	allowedOwn := map[string]bool{
-		"github.com/kryptokrates/nektar/cmd/verifywasm":       true,
-		"github.com/kryptokrates/nektar/internal/policy":      true,
-		"github.com/kryptokrates/nektar/internal/reasoning":   true,
-		"github.com/kryptokrates/nektar/internal/render":      true,
-		"github.com/kryptokrates/nektar/internal/verifycore":  true,
-		"github.com/kryptokrates/nektar-core/archive":         true,
-		"github.com/kryptokrates/nektar-core/artifactsig":     true,
-		"github.com/kryptokrates/nektar-core/buildinfo":       true,
-		"github.com/kryptokrates/nektar-core/contracts":       true,
-		"github.com/kryptokrates/nektar-core/core":            true,
-		"github.com/kryptokrates/nektar-core/guard":           true,
-		"github.com/kryptokrates/nektar-core/lattice":         true,
-		"github.com/kryptokrates/nektar-core/receipt":         true,
+		"github.com/kryptokrates/nektar/internal/policy":     true,
+		"github.com/kryptokrates/nektar/internal/reasoning":  true,
+		"github.com/kryptokrates/nektar/internal/render":     true,
+		"github.com/kryptokrates/nektar/internal/verifycore": true,
+		"github.com/kryptokrates/nektar-core/archive":        true,
+		"github.com/kryptokrates/nektar-core/artifactsig":    true,
+		"github.com/kryptokrates/nektar-core/buildinfo":      true,
+		"github.com/kryptokrates/nektar-core/contracts":      true,
+		"github.com/kryptokrates/nektar-core/core":           true,
+		"github.com/kryptokrates/nektar-core/guard":          true,
+		"github.com/kryptokrates/nektar-core/lattice":        true,
+		"github.com/kryptokrates/nektar-core/receipt":        true,
+		"github.com/kryptokrates/nektar-core/bstack":         true, // pulled transitively via nektar-core/lattice/clearance_transport.go
 	}
 	forbiddenTransitive := []string{
 		"modernc.org/sqlite",
-		"database/sql", // note: database/sql/driver is pulled by google/uuid, but full database/sql must remain excluded
 		"text/template",
 		"html/template",
 		"os/exec",
 		"github.com/lightwebinc/bdns",
-		"github.com/lightwebinc/bstack",
 		"github.com/modelcontextprotocol/go-sdk",
 		"github.com/kryptokrates/nektar-memory",
 		"github.com/consensys/gnark",
@@ -325,19 +322,35 @@ func TestArchVerifyWasmImportGraphFrozen(t *testing.T) {
 	}
 
 	deps := strings.Fields(string(out))
-	const maxTransitivePackages = 285
+	const maxTransitivePackages = 365
 	if len(deps) > maxTransitivePackages {
-		t.Errorf("verifycore.wasm (-tags nektar_lite) transitive package count grew to %d (max %d) — audit newly linked imports before raising ceiling", len(deps), maxTransitivePackages)
+		t.Errorf("internal/verifycore transitive package count grew to %d (max %d) — audit newly linked imports before raising ceiling", len(deps), maxTransitivePackages)
 	}
 	for _, dep := range deps {
 		if strings.HasPrefix(dep, "github.com/kryptokrates/nektar/") || strings.HasPrefix(dep, "github.com/kryptokrates/nektar-core/") {
 			if !allowedOwn[dep] {
-				t.Errorf("verifycore.wasm (-tags nektar_lite) imported unapproved internal package %q — keep WASM verifier import graph frozen", dep)
+				t.Errorf("internal/verifycore imported unapproved internal package %q — keep offline verifier import graph frozen", dep)
 			}
 		}
 		for _, bad := range forbiddenTransitive {
-			if dep == bad || (bad != "database/sql" && strings.HasPrefix(dep, bad+"/")) {
-				t.Errorf("verifycore.wasm (-tags nektar_lite) pulled forbidden dependency %q", dep)
+			if dep == bad || strings.HasPrefix(dep, bad+"/") {
+				t.Errorf("internal/verifycore pulled forbidden dependency %q", dep)
+			}
+		}
+	}
+
+	// Direct-import purity across L0-L2 formal packages (no HTTP, SQL, exec, wallet, or bstack).
+	directBanned := []string{"net/http", "database/sql", "os/exec", "github.com/kryptokrates/nektar-core/bstack", "github.com/bsv-blockchain/go-sdk/wallet"}
+	for _, pkg := range []string{"./internal/policy", "./internal/reasoning", "./internal/render", "./internal/verifycore"} {
+		dOut, dErr := exec.Command("go", "list", "-f", "{{range .Imports}}{{.}} {{end}}", pkg).CombinedOutput()
+		if dErr != nil {
+			t.Fatalf("go list imports %s: %v\n%s", pkg, dErr, string(dOut))
+		}
+		for imp := range strings.FieldsSeq(string(dOut)) {
+			for _, bad := range directBanned {
+				if imp == bad || strings.HasPrefix(imp, bad+"/") {
+					t.Errorf("%s directly imports forbidden package %q", pkg, imp)
+				}
 			}
 		}
 	}

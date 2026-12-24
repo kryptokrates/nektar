@@ -10,7 +10,7 @@ import (
 	"github.com/kryptokrates/nektar-core/guard"
 )
 
-// Re-export pure non-Mangle authz primitives available in both full and nektar_lite WASM builds.
+// Re-export pure non-Mangle authz primitives available across CLI, server, and verifycore.
 type (
 	Principal        = guard.Principal
 	Resource         = guard.Resource

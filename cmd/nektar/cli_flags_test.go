@@ -36,7 +36,7 @@ func TestParseInterspersedFlagsPreventsPositionalFlagTraps(t *testing.T) {
 		t.Fatalf("expected positional [bsv spv], got %v", posBuy)
 	}
 
-	// Trap 3: `nektar box call --url https://seller my-box --input '{"x":1}'` MUST parse both flags + positional box!
+	// Trap 3: flags after positional args MUST parse cleanly alongside positionals!
 	fsBox := flag.NewFlagSet("box call", flag.ContinueOnError)
 	u := fsBox.String("url", "", "")
 	in := fsBox.String("input", "{}", "")

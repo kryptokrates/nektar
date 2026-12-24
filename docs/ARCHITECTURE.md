@@ -11,10 +11,10 @@ Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nekta
 | **§3 Merkle Automaton (`q_{i-1}, σ_i, Π_i → q_i`)** | Unified v2 `AdjudicationTransition` (`nektar-core/core/adjudication_transition.go`, `0x02` Merkle leaf, persisted in SQLite `adjudication_transitions`) committing `(PreStateRoot, InputDigest, ABoxRoot, RulesRoot, PolicyRoot, ClearanceRoot, RevocationSMTRoot, DerivedTier, Verdict, DerivationDigest, OutputDigest, PostStateRoot)` into `BatchAnchorMeta.HeadStepStateQ → NektarAnchor.StateHash` *(the separate off-thesis `NektarAutomaton` L1 covenant is removed)*. |
 | **§§6–7 Two-Party ECDH + GGM Privilege Lattice & Domain DAG** | `nektar-core/lattice` (`ggm_epoch.go`, `keyring.go`, `clearance_transport.go`): depth-64 GGM binary-HKDF interval trees rooted per `(shard, tier)` and `(shard, domain)` + GGM-sealed `BuildManifestGGM` Domain Dominance DAG edge tokens, LightBSV `bbox` (`box\x01`) / `bsecret` (`ses\x01`) KeyRing vaulting, `borg` revocation-triggered epoch rotation, and honest `MaxDisclosedTier` (`PARTIALLY_REDACTED_ATTESTATION` + `SealedDerivations` keyless **Locked Vault** replay). |
 | **§§8–9 Append-Only AORG DAG, Prefix-Slice Proofs & Integer-Only Mangle** | `nektar-core/memrepo` + `nektar-core/core/abox_prefix_slice.go` + `internal/reasoning/proof_transform.go`: `Refines`/`Supersedes`/`Contradicts` AORG delta commits, hashed zero-leakage $O(k + \log M)$ `ABoxPrefixSliceProof` (`EntityMapRootHex`) proving completeness for `\|> do fn:group_by(...)` aggregations and `!IDB` negations without leaking sibling entities, and static ban of IEEE-754 floats (`:float:*`, `fn:float:*`) and `fn:time:now`. |
-| **§§10–12, 17, 19 Delegation, Deontic SLAs, Header Time, `InstanceDAG` & Rotation** | BRC-93 attenuated capability chains (`VerifyDelegationChain`), SPV 80-byte PoW `HeaderTimeUnix * 1000` (`consensus_clock_ms/1` with `MedianTimePast` floor), bi-temporal `ValidFromMS`/`ValidToMS` + `sla_obligation/4` rules, standalone offline `VerifyInstanceDAGBundle` (CLI + server + WASM), and transition-pinned `RevocationSMTRoot` snapshots distinguishing routine rotation from compromise. |
-| **§14 Always-On `PolicyDAG` v2 & Offline `azr\x01` Authz** | `internal/policy`: enforced on `AssertFact`, `CommitRules`, and `Adjudicate` (+ per-citation `"read"` gates), with complete `forbid`-stratum `PolicyDAGProof`s, zero-wallet BRC-43 `VerifyDecisionReceipt` (`azr\x01`) in `verifycore.wasm`, and `NEKTAR_ACCESS_LOG=1` `__access__` audit vertices. |
+| **§§10–12, 17, 19 Delegation, Deontic SLAs, Header Time, `InstanceDAG` & Rotation** | BRC-93 attenuated capability chains (`VerifyDelegationChain`), SPV 80-byte PoW `HeaderTimeUnix * 1000` (`consensus_clock_ms/1` with `MedianTimePast` floor), bi-temporal `ValidFromMS`/`ValidToMS` + `sla_obligation/4` rules, standalone offline `VerifyInstanceDAGBundle` (CLI + server + `internal/verifycore`), and transition-pinned `RevocationSMTRoot` snapshots distinguishing routine rotation from compromise. |
+| **§14 Always-On `PolicyDAG` v2 & Offline `azr\x01` Authz** | `internal/policy`: enforced on `AssertFact`, `CommitRules`, and `Adjudicate` (+ per-citation `"read"` gates), with complete `forbid`-stratum `PolicyDAGProof`s, zero-wallet BRC-43 `VerifyDecisionReceipt` (`azr\x01`) in `internal/verifycore`, and `NEKTAR_ACCESS_LOG=1` `__access__` audit vertices. |
 | **§18 Closed-Grammar Output Compiler & `OutputDAG`** | `internal/render`: hash-committed polarity/deontic-preserving templates, closed finite discourse-connector/heading grammar for `slot_compiled` transition glue, and 5-property topological `OutputDAG` (`VerifyOutputDAG` + terminal ECDSA $\sigma_i$). |
-| **LightBSV Native Settlement, Identity & Replication** | Optional creator `BRC-105` AtomicBEEF pay-per-verdict headers & 3-payer anti-poisoning Community Pools (legacy L1 `DisclosureSale` commercial `.zip` selling is retired), strictly offline `bfinger` (`bf\x01` + `bfr\x01`) handle SPV proofs in `verifycore.wasm` (`net/http` & `bdns` statically banned in `verifycore`), and `blogs` / `bstore` / `beefcat` / `ls_nektar` (`lawbook_release`, `adjudication_head`) / BRC-223 `fabric` replication. |
+| **LightBSV Native Settlement, Identity & Replication** | Optional creator `BRC-105` AtomicBEEF pay-per-verdict headers & 3-payer anti-poisoning Community Pools (legacy L1 `DisclosureSale` commercial `.zip` selling is retired), strictly offline `bfinger` (`bf\x01` + `bfr\x01`) handle SPV proofs in `internal/verifycore` (`net/http` & `bdns` statically banned in `verifycore`), and `blogs` / `bstore` / `beefcat` / `ls_nektar` (`lawbook_release`, `adjudication_head`) / BRC-223 `fabric` replication. |
 | **Honest Scope (Selective Disclosure vs. §13 ZK)** | Nektar uses **cryptographic selective disclosure** (committed atoms + Merkle inclusion, adjacent-leaf non-membership, and hashed prefix-slice paths), **not** ZK-SNARKs (`gnark` is excluded and prohibited by `arch_test.go`). |
 
 ## 2. Layered Pure-Go Architecture (`arch_test.go`)
@@ -23,8 +23,8 @@ Nektar enforces strict directed package layering and Rules purity via CI fitness
 
 ```mermaid
 flowchart TB
-  subgraph L5["Layer 5 — Headless Glass Wall Transport (internal/server, cmd/nektar, cmd/verifywasm)"]
-    SRV["3-Tool Rules MCP (9-Tool Unified Bridge) · Headless JSON REST API · Single-Engine verifycore.wasm"]
+  subgraph L5["Layer 5 — Headless Glass Wall Transport (internal/server, cmd/nektar)"]
+    SRV["3-Tool Rules MCP (9-Tool Unified Bridge) · Headless JSON REST API · Single-Engine internal/verifycore"]
   end
   subgraph L4["Layer 4 — Lean Formal Store (internal/verdictstore)"]
     VST["Optional Creator Live Oracle (BRC-105 HTTP 402) · 3-Payer Community Pool · HMAC Checkout (legacy DisclosureSale retired)"]
@@ -74,7 +74,7 @@ sequenceDiagram
   participant K as lattice.KeyRingSession (Zero Master Key)
   participant E as Canonical Precompiled mangle-go + PolicyDAG v2
   participant O as internal/render (Output Compiler)
-  participant V as verifycore / verifycore.wasm (Same mangle-go)
+  participant V as verifycore (Same mangle-go)
   R->>M: Adjudicate(shard, queryAtom, atAnchor, KeyRing, optional PresentationPlan)
   M->>K: Decrypt ONLY ground atoms & rules unlockable by KeyRing (L0..allowedTiers, Min..MaxEpoch)
   M->>E: Inject consensus_time/2 · Evaluate prohibition query & target query · EntailsManyWithProof

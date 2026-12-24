@@ -82,13 +82,11 @@ var (
 	FinalizeTriple            = receipt.FinalizeTriple
 	IsAssertoricModality      = receipt.IsAssertoricModality
 	IsReservedSystemPredicate = receipt.IsReservedSystemPredicate
-	MangleFullCalls           = receipt.MangleFullCalls
 	ParseNTripleLine          = receipt.ParseNTripleLine
 	ParseReceiptToken         = receipt.ParseReceiptToken
 	ReceiptHash               = receipt.ReceiptHash
 	ReceiptSignDigest         = receipt.ReceiptSignDigest
 	ReceiptToken              = receipt.ReceiptToken
-	RecordMangleFullRequired  = receipt.RecordMangleFullRequired
 	ValidateCausalTimeOrder   = receipt.ValidateCausalTimeOrder
 	VerifyDelegations         = receipt.VerifyDelegations
 	VerifyReceiptSignature    = receipt.VerifyReceiptSignature

@@ -73,7 +73,7 @@ Expected architectural shape:
 - **Stable roots (low `I`):** `nektar-core/{buildinfo,core,eventbus,ilangcore,store,telemetry}`, `nektar/internal/{shellcanon,reasoning,policy,render,ilangpack}`, `nektar-memory/internal/{ilang,memindex,judgebridge}`.
 - **Mid-layer custody/crypto/wire:** `nektar-core/{artifactsig,autonomy,bstack,contracts,fabric,guard,lattice,receipt,wallet,chain,memrepo,archive,backup,module,p2pgasp}`, `nektar/internal/{verifycore,offers}`.
 - **Services & hosts (higher `I`):** `nektar-core/{discovery,hub,memengine}`, `nektar/internal/{judge,verdictstore,server}`, `nektar-memory/internal/{dock,doors,mdsync,materialize,ingest,hooks,service,server,gitremote}`.
-- **Composition roots / tests (`I = 1.0`):** `cmd/nektar`, `cmd/verifywasm`, `cmd/nektar-memory`, `*/internal/e2e`.
+- **Composition roots / tests (`I = 1.0`):** `cmd/nektar`, `cmd/nektar-memory`, `*/internal/e2e`.
 
 Flag any package >3,500 non-test LOC or >60 exported symbols as a god-package candidate.
 
@@ -81,15 +81,15 @@ Flag any package >3,500 non-test LOC or >60 exported symbols as a god-package ca
 
 ## 3. Architectural fitness gates & boundary invariants
 
-Run all three repos' `arch_test.go` suites plus `nektar` WASM/drift/vet checks in `GOWORK=off` mode:
+Run all three repos' `arch_test.go` suites plus `nektar` verifier-fence/drift/vet checks in `GOWORK=off` mode:
 
 **Bash:**
 ```bash
 (GOWORK=off go test -v .)
 (cd ../nektar-core && GOWORK=off go test -v -run TestArch .)
 (cd ../nektar-memory && GOWORK=off go test -v -run TestArch .)
-# Verify WASM verifier transitive package count & frozen import graph
-GOWORK=off GOOS=js GOARCH=wasm go list -tags nektar_lite -deps ./cmd/verifywasm | wc -l
+# Verify offline verifier transitive package count & frozen import graph
+GOWORK=off go list -deps ./internal/verifycore | wc -l
 ```
 
 **PowerShell 5.1:**
@@ -98,7 +98,7 @@ $env:GOWORK='off'
 go test -v .
 Push-Location ..\nektar-core; go test -v -run TestArch .; Pop-Location
 Push-Location ..\nektar-memory; go test -v -run TestArch .; Pop-Location
-$env:GOOS='js'; $env:GOARCH='wasm'; (go list -tags nektar_lite -deps ./cmd/verifywasm).Count; Remove-Item Env:GOOS,Env:GOARCH
+(go list -deps ./internal/verifycore).Count
 ```
 
 Also inspect for gaps `arch_test.go` does **not** catch (current baseline `TestArch*` counts: `nektar` = `10` incl. `TestArchNoOffThesisPackagesReintroduced`, `nektar-core` = `5`, `nektar-memory` = `4`):
@@ -116,7 +116,7 @@ Inspect every runtime boundary where repos talk without a shared Go import:
 2. **Companion autostart (`nektar` ↔ `nektar-memory`):** inspect `companion_autostart` logic, binary lookup, `NEKTAR_NO_MEMORY`, default port (`:18422`), data-dir/lock isolation (`instance.lock`), and Windows child-process cleanup.
 3. **Shared `nektar-core` hooks & types:** check whether `nektar` (`internal/judge`) and `nektar-memory` (`internal/service`) duplicate wrappers or diverge in `memengine.Service` configuration, SQLite pragmas, `SpendGuard` defaults, or anchor cadence.
 4. **Hub & federation contracts:** `POST /v1/notarize/root`, BRC-88 GASP sync, `BBOX_OFFICES` (`nektar_cjfgyopwmq` / `nektar_lkzvmbwrnv` / `nektar_vbssaqkmyh`), `OVERLAY_AUTO_MIGRATE_PEBBLE`.
-5. **Artifact & release parity:** compare `contracts/src/*.runar.go` vs compiled artifacts in `nektar-core/contracts/artifacts/*.json{,.gz}`, `./cmd/verifywasm` (`-tags nektar_lite`) WASM import-graph/parity gates, and `release.yml` vs `deploy.yml` (tags, checksums, Ed25519, Cosign, rollback units).
+5. **Artifact & release parity:** compare `contracts/src/*.runar.go` vs compiled artifacts in `nektar-core/contracts/artifacts/*.json{,.gz}`, `internal/verifycore` import-graph/fence gates, and `release.yml` vs `deploy.yml` (tags, checksums, Ed25519, Cosign, rollback units).
 
 **Bash:**
 ```bash
@@ -225,6 +225,6 @@ At architectural altitude, check where the **same domain contract** is implement
 - BEEF / BRC-29 / BRC-104 / BRC-105 / BRC-181 verification & `SpendGuard` reservation paths
 - Auth token loading & `ConstantTimeCompare` (`operator-token`, `http-token`, HMAC checkout)
 - Retry / backoff / circuit-breaker loops (`gobreaker`, `cenkalti/backoff`, custom tickers)
-- Offline archive / receipt verification (`nektar-core/archive`, `nektar-core/receipt`, `nektar/internal/verifycore`, `cmd/verifywasm`)
+- Offline archive / receipt verification (`nektar-core/archive`, `nektar-core/receipt`, `nektar/internal/verifycore`)
 
 For line-level `deadcode`, `dupl` clone clusters, orphaned SQLite tables/KV keys, migration ghosts, and `go fix -diff ./...`, hand off to **[`debt-hunter`](../../debt-hunter/SKILL.md)**.

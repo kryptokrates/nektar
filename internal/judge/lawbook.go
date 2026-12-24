@@ -183,7 +183,7 @@ func (s *Service) mintSignedAuthzDecisionReceipt(
 
 // AssertFact validates strict ground atoms / typed CanonicalAssertions, enforces L0 prohibition
 // lattice monotonicity, runs a transactional active-ABox consistency + schema check inside the
-// shard write lock (zero TOCTOU), seals under SchemeV5GGM, and commits atomically to SQLite + Git.
+// shard write lock (zero TOCTOU), seals under SchemeGGM, and commits atomically to SQLite + Git.
 func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookCommitResult, error) {
 	shard, dom, err := normalizeLawBookTarget(in.Shard, in.Domain, in.Tier)
 	if err != nil {
@@ -291,7 +291,6 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 		Level:         in.Tier,
 		Class:         ClassLawBookFact,
 		Domain:        dom,
-		UseGGM:        true,
 		Claims:        claimSpecs,
 		Refines:       in.Refines,
 		CodePins:      in.CodePins,
@@ -336,7 +335,7 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 }
 
 // CommitRules parses & stratifies Horn clauses, enforces L0 prohibition lattice monotonicity,
-// checks transactional active-ABox consistency inside the shard lock, seals under SchemeV5GGM,
+// checks transactional active-ABox consistency inside the shard lock, seals under SchemeGGM,
 // and updates per-tier TieredRulesDAG commitments.
 func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBookCommitResult, error) {
 	shard, dom, err := normalizeLawBookTarget(in.Shard, in.Domain, in.Tier)
@@ -473,7 +472,6 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		Level:         in.Tier,
 		Class:         ClassLawBookRule,
 		Domain:        dom,
-		UseGGM:        true,
 		Refines:       in.Refines,
 		CodePins:      in.CodePins,
 		CommitMessage: fmt.Sprintf("lawbook: commit %d rule(s) at L%d", len(normRules), in.Tier),

@@ -24,7 +24,7 @@ type InstanceDAGOptions struct {
 	KeyRing     *lattice.KeyRing
 }
 
-// InstanceDAGVertex aliases verifycore.InstanceDAGVertex so CLI, server, and verifycore.wasm share one schema.
+// InstanceDAGVertex aliases verifycore.InstanceDAGVertex so CLI, server, and verifycore share one schema.
 type InstanceDAGVertex = verifycore.InstanceDAGVertex
 
 // InstanceDAGBundle aliases verifycore.InstanceDAGBundle (§17).

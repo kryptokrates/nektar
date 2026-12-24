@@ -9,7 +9,7 @@ import (
 )
 
 // Standalone offline AuditBundle verification lives in internal/verifycore: one SQLite-free source of
-// truth shared by `nektar verify`, POST /v1/verify/bundle, and the js/wasm browser verifier
+// truth shared by `nektar verify` and POST /v1/verify/bundle.
 // offline verification (CLI & local server). These aliases keep the historical memory.* API stable.
 type (
 	AuditBundle             = verifycore.AuditBundle

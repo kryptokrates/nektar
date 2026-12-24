@@ -1,10 +1,13 @@
 package verifycore_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -18,6 +21,47 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
+
+func mutateZipFileEntry(t *testing.T, rawZip []byte, matchSuffix string, fn func([]byte) []byte) []byte {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(rawZip), int64(len(rawZip)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	mutated := false
+	for _, f := range zr.File {
+		rc, oErr := f.Open()
+		if oErr != nil {
+			t.Fatal(oErr)
+		}
+		data, rErr := io.ReadAll(rc)
+		_ = rc.Close()
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		if strings.HasSuffix(f.Name, matchSuffix) {
+			data = fn(data)
+			mutated = true
+		}
+		hdr := f.FileHeader
+		w, cErr := zw.CreateHeader(&hdr)
+		if cErr != nil {
+			t.Fatal(cErr)
+		}
+		if _, wErr := w.Write(data); wErr != nil {
+			t.Fatal(wErr)
+		}
+	}
+	if !mutated {
+		t.Fatalf("no zip entry matching suffix %q found", matchSuffix)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
 
 type reorgRejectTracker struct{}
 

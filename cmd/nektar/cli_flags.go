@@ -6,7 +6,7 @@ import (
 )
 
 // parseInterspersedFlags parses args into fs even when flags appear AFTER positional arguments
-// (e.g. `nektar dock claude --dry`, `nektar buy "query" --max 50`, `nektar box call --url u my-box --input '{}'`).
+// (e.g. `nektar dock claude --dry`, `nektar rules glass-wall allow --agent claude "go test"`).
 // It inspects fs.VisitAll to accurately distinguish bool flags from value-taking flags and honors `--`.
 func parseInterspersedFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 	boolFlags := make(map[string]bool)

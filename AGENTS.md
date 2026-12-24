@@ -6,22 +6,21 @@
 
 - **Use plain-English Access Zones in user docs & UX:** **`Public`** (wire `0`, safe for Memory-Packs & base Rule bans), **`Working Memory`** (wire `25`, private notes shared across connected local agents), and **`Locked Vault`** (wire `80`, `[!LOCK]` secrets hidden from search, chat bots, and exports).
 - **Fragment-centric truth (zero file/sidecar split-brain):** Immutable, hash-addressed **Memory Fragments** (`space#seq`, `HDP`, Access Zone, Domain, Epoch, `Refines` DAG edges) are the single unit of truth across storage, rules, sync, and clients. SQLite secondary/KV tables are disposable rebuildable projections; files are strictly one-way edges (`ingest` in, `readOnlyChmod` `materialize` out to a separate folder). Never gate governance, quarantine, or Secret Door harvesting on caller-chosen `Path`.
-- **Zero probabilistic logic inside the trust boundary:** One canonical `codeberg.org/TauCeti/mangle-go` engine powers CLI, server, and `cmd/verifywasm` (zero LLM calls, zero embeddings, zero `net/http` in L0–L2 formal/offline packages — enforced by `arch_test.go`).
+- **Zero probabilistic logic inside the trust boundary:** One canonical `codeberg.org/TauCeti/mangle-go` engine powers CLI, server, and `internal/verifycore` (zero LLM calls, zero embeddings, zero `net/http` in L0–L2 formal/offline packages — enforced by `arch_test.go`).
 - **Three formal outcomes only:** `PROVEN` (full derivation + Merkle proofs), `DENIED` (base `Public`-zone prohibition proof; higher zones never bypass base bans), or `UNPROVABLE` (hard silence — label partial receipts as *"Signed operator non-derivation attestation (requires full Rules .zip snapshot for independent replay)"*; never omit `TruthNote`).
 - **Never fabricate receipts or hosted links:** Only emit `nektarr1.*` tokens literally returned by `adjudicate`/`verify`. Never link to retired hosted verifier URLs (use offline `.proof.html` / `.zip` / local `GET /v1/verify/{tok}`).
 - **Selective disclosure, not ZK:** Proofs establish *recorded + unaltered + derivable from the locked archive*, never real-world truth of external axioms.
 - **Scoped `.zip` audit exports & offline checks:** Commercial `.zip` selling is intentionally removed (BSV commerce uses Live Pay-Per-Answer `BRC-105` Oracles + 3-Payer Anti-Poisoning Community Pools — zero `.zip` copy-piracy). Offline `KeyRing`-scoped audit/handoff exports and public Hub starter packs omit node-global `PolicyDAG` rules; `VerifyLawBookZip` enforces `ValidateLatticeMonotonicity` + `CheckOntologyConsistency` offline.
 - **Keyless evaluation & custody:** `EvaluateLawBookWithKeyRing` holds **zero** wallet/master-key reference (`KeyRing` bounds `MinEpoch..MaxEpoch`). Raw private keys stay confined to `nektar-core` allowlisted custody packages (`wallet` primary; `core`, `bstack`, `contracts`, `module` low-level helpers per `nektar-core/arch_test.go`).
 
-## 2. Build, WASM Parity & CI Gates
+## 2. Build, Purity & CI Gates
 
 - **Build & test:** `CGO_ENABLED=0 go build -o nektar ./cmd/nektar` · `go vet ./...` · `go test -race ./...` *(Linux/CI `CGO_ENABLED=1`; Windows zero-CGO: `go test -count=1 ./...`)*
 - **Fitness & lint gates:** `go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .` · `golangci-lint run --new-from-rev=origin/master ./...` (`0` new issues; production files `<= 750` LOC)
 - **Standalone CI parity:** Always verify with **`GOWORK=off`** before tagging/pushing so `../go.work` never masks unreleased `nektar-core` drift.
-- **WASM verifier parity (when touching `reasoning`, `policy`, `render`, or `verifycore`):**
-  `go test -v -run "TestArchVerifyWasmImportGraphFrozen" .`
-  `go test -v -run "TestWASMDifferentialParity" ./internal/verifycore`
-  `GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -tags nektar_lite -trimpath -ldflags="-s -w" -o <tmp>/verifycore.wasm ./cmd/verifywasm` (do **not** recreate removed `site/verify/`)
+- **Offline verifier purity (when touching `reasoning`, `policy`, `render`, or `verifycore`):**
+  `go test -v -run "TestArchVerifyCoreImportGraphFrozen" .`
+  `go test -v -run "TestVerifycoreImportFence" ./internal/verifycore`
 
 ## 3. Operational & Windows Test Traps (Earned Friction)
 

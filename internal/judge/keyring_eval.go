@@ -15,7 +15,7 @@ import (
 )
 
 // LawBookRulesShardPrefix isolates per-shard encrypted Horn-clause rule records when stored in SQLite/memrepo.
-// Rules for shard S live under class "lawbook_rule" inside shard S (sealed under SchemeV5GGM at their exact tier)
+// Rules for shard S live under class "lawbook_rule" inside shard S (sealed under SchemeGGM at their exact tier)
 // so each tier's rules share the exact same GGM epoch/domain/tier isolation as its facts.
 const (
 	ClassLawBookFact = "lawbook_fact"

@@ -116,7 +116,7 @@ Supporting features, not the headline:
 
 - **Local mode is \$0 and MIT-licensed forever:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in encrypted **Device sync**, and Hub-sponsored **Timestamping** require zero account, zero subscription, and zero wallet. Wallets/satoshis only ever enter if you choose to self-host an on-chain Hub (`nektar hub up`) or buy/sell specialist answers on the optional Creator Exchange (`nektar store`).
 - **Plain-Markdown exit in one command:** Encrypted local fragments never trap your notes. `nektar materialize ~/Notes -format md` (or `-format obsidian`, plus `-unseal` when you explicitly want **Locked Vault** blocks written out in plaintext) reconstructs clean folders with `[[wikilinks]]` and `#tags` requiring zero Nektar plugins.
-- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.proof.html` **Proof Cards**, `.receipt.json` bundles, and `.zip` **Rules** snapshots continue to verify 100% offline forever via the standalone MIT-licensed pure-Go/WASM `nektar verify` engine.
+- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.proof.html` **Proof Cards**, `.receipt.json` bundles, and `.zip` **Rules** snapshots continue to verify 100% offline forever via the standalone MIT-licensed pure-Go `nektar verify` engine.
 
 ### Spec Card Map
 
@@ -149,7 +149,7 @@ Only measurable, reproducible claims belong here.
 | Remembering a note costs `~0.47 ms` locally | [`BENCHMARKS.md`](../../BENCHMARKS.md) |
 | Guardrails block red-team command rewrites with a receipt | Red-team cases in `cmd/nektar/gate_cmd_test.go` |
 | Reproducible zero-LLM memory-poisoning, Stock-Scam cherry-picking & secret-exfiltration corpus blocks 15/15 attacks (`0` false positives) | `nektar eval poison` (`cmd/nektar/eval_cmd.go:55`, `TestEvalPoisonReproducibleSuite`) |
-| Every proof replays offline with one engine (CLI, server, browser) | WASM differential parity tests (Spec Card `02`, I4) |
+| Every proof replays offline with one engine (CLI, server, `internal/verifycore`) | `TestVerifycoreImportFence` + `TestArchVerifyCoreImportGraphFrozen` (Spec Card `02`, I4) |
 
 ## 6. Hard Non-Goals & Anti-Drift Boundaries
 

@@ -20,7 +20,7 @@ type TemplateSpec struct {
 
 // Registry is an immutable-style hash-committed lookup table of approved predicate templates.
 // Uses a zero-reflection deterministic slot expander (no text/template -> zero template injection
-// surface and zero Go reflect method-table bloat in verifycore.wasm).
+// surface and zero Go reflect method-table bloat in verifycore).
 type Registry struct {
 	byID       map[string]TemplateSpec
 	defaultIDs map[string]string // predicate -> default template ID

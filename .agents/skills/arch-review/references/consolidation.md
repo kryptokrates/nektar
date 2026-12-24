@@ -6,7 +6,7 @@ Load after Phase 1–2 censuses and cross-repo contract checks finish. Turns sme
 
 1. **What invariant does this code maintain?** If it takes 3 sentences, split by invariant.
 2. **Which recent fixes were the same failure in a new costume?** Name the missing abstraction.
-3. **What makes the bug class unrepresentable?** Atomic Reserve/Commit, keyless `EvaluateLawBookWithKeyRing`, single canonical `mangle-go` + `verifycore.wasm`, strict `guard.ParseBEEF`, kernel `Flock`/`LockFileEx`, shared `nektar-core` contract types.
+3. **What makes the bug class unrepresentable?** Atomic Reserve/Commit, keyless `EvaluateLawBookWithKeyRing`, single canonical `mangle-go` + `internal/verifycore`, strict `guard.ParseBEEF`, kernel `Flock`/`LockFileEx`, shared `nektar-core` contract types.
 4. **Why did fixes land at callers instead of the seam?** Missing seam in `nektar-core`, unenforced invariant (`S2`), or cross-repo version lag (`S13`).
 5. **Who else implements this?** Consolidate convergent twins into the single canonical layer (`nektar-core` if shared; `nektar` if formal-only; `nektar-memory` if UX/sync-only) and delete the duplicate.
 
@@ -21,7 +21,7 @@ Output per site: `[<owner-repo>] <site> keeps breaking because <missing abstract
 | Atomic Reserve/Commit | Spend/payment/UTXO TOCTOU or post-broadcast rollback | `SpendGuard.Reserve`/commit (kill-switch before `overrideGuard`), durable pre-broadcast persist |
 | Fail-closed boundary | Swallowed errors, unverified proofs, or permissive config fallback | Latch error state, reject malformed `PresentationPlan`/`queryFacts`/SPV, fail-closed checksums |
 | Kernel lock & awaited drain | TOCTOU PID locks, unawaited `Shutdown`, orphan `nektar-memory` | `Flock`/`LockFileEx`, `detectDaemon` routing, ordered shutdown + `wg.Wait()` / `goleak` |
-| Fitness gate (`S2`) | Unenforced invariant or 3-repo CI asymmetry | Add Go AST check (`arch_test.go`), `TestMetricsAlertsParity`, WASM fence, or align all 3 `ci.yml` + `.golangci.yml` |
+| Fitness gate (`S2`) | Unenforced invariant or 3-repo CI asymmetry | Add Go AST check (`arch_test.go`), `TestMetricsAlertsParity`, `verifycore` import fence, or align all 3 `ci.yml` + `.golangci.yml` |
 | Pin & version-sync (`S13`) | `nektar-core` semver skew, `judgebridge` drift, `go.work` masking | Tag `nektar-core`, bump both consumers in lockstep, verify `GOWORK=off`, add contract test |
 | Immutable digest + rollback | Unpinned image/deploy or non-idempotent rollout | Reproducible binary + SHA-256 + Ed25519 + Cosign + atomic swap + `/readyz` rollback |
 

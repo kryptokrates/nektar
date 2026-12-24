@@ -60,7 +60,7 @@
       "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
       "treeSha": "448a89863917c4506c032c48ceaf93abfb5a58ac",
       "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
-      "notes": "Pillar 2: offline .zip & WASM verifier"
+      "notes": "Pillar 2: offline .zip & verifycore verifier"
     },
     "nektar:internal/ilangpack": {
       "repo": "nektar",

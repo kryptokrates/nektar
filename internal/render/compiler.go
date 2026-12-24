@@ -37,7 +37,7 @@ type PlanBlock struct {
 }
 
 // CompiledSpan is one emitted presentation unit separating cryptographically proven facts
-// from non-evidential transition glue so UIs and verifycore.wasm can style them distinctly.
+// from non-evidential transition glue so UIs and verifiers can style them distinctly.
 type CompiledSpan struct {
 	Kind          string `json:"kind"` // "verified_fact" | "transition"
 	Text          string `json:"text"`
@@ -239,7 +239,7 @@ func ComputeCompiledOutputDigest(out CompiledOutput) string {
 }
 
 // VerifyCompiledOutput offline-verifies every span in a CompiledOutput against provenAssertions
-// and the approved template registry (used inside verifycore and verifycore.wasm).
+// and the approved template registry (used inside verifycore).
 func VerifyCompiledOutput(out CompiledOutput, provenAssertions []core.CanonicalAssertion, registry *Registry) error {
 	if registry == nil {
 		registry = DefaultRegistry()

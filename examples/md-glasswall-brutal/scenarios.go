@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,7 +15,33 @@ import (
 	"time"
 )
 
-func (r *brutalRunner) test6WasmAnd1BitTamper() (string, string, error) {
+func (r *brutalRunner) verifyBundleOffline(bundlePath string) error {
+	raw, err := os.ReadFile(bundlePath) // #nosec G304 -- outDir subpath
+	if err != nil {
+		return err
+	}
+	var bundle verifycore.AuditBundle
+	if err := json.Unmarshal(raw, &bundle); err != nil {
+		return err
+	}
+	ver, err := verifycore.VerifyAuditBundle(r.ctx, &bundle, verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	})
+	if err != nil {
+		return err
+	}
+	if ver == nil || !strings.EqualFold(ver.Verdict, "green") {
+		reason := "verification failed"
+		if ver != nil && ver.Reason != "" {
+			reason = ver.Reason
+		}
+		return errors.New(reason)
+	}
+	return nil
+}
+
+func (r *brutalRunner) test6OfflineVerifyAnd1BitTamper() (string, string, error) {
 	// 6a: Rotate CLKA epoch on shard to demonstrate forward-secret epoch isolation.
 	cRot, bRot, eRot := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+r.shard+"/rotate-epoch", map[string]any{})
 	if eRot != nil || cRot != http.StatusOK {
@@ -35,41 +62,19 @@ func (r *brutalRunner) test6WasmAnd1BitTamper() (string, string, error) {
 		return "", "", fmt.Errorf("write tampered bundle: %w", err)
 	}
 
-	// 6c: Build & run REAL browser WASM engine (`./cmd/verifywasm` via Node) on BOTH files!
-	checkScript := filepath.Join(r.repoRoot, "internal", "verifycore", "testdata", "verify.check.mjs")
-	goRootOut, _ := exec.CommandContext(r.ctx, "go", "env", "GOROOT").Output() // #nosec G204 -- controlled local go env lookup
-	goRoot := strings.TrimSpace(string(goRootOut))
-	wasmExec := filepath.Join(goRoot, "lib", "wasm", "wasm_exec.js")
-	if _, sErr := os.Stat(wasmExec); sErr != nil {
-		wasmExec = filepath.Join(goRoot, "misc", "wasm", "wasm_exec.js")
+	// 6c: Verify BOTH receipts offline via standalone SQLite-free `internal/verifycore`!
+	if errOK := r.verifyBundleOffline(r.provenPath); errOK != nil {
+		return "", "", fmt.Errorf("verifycore rejected VALID receipt: %w", errOK)
 	}
-	wasmBin := filepath.Join(r.outDir, "verifycore.wasm")
-	buildCmd := exec.CommandContext(r.ctx, "go", "build", "-tags", "nektar_lite", "-o", wasmBin, "./cmd/verifywasm") // #nosec G204 -- controlled local build
-	buildCmd.Dir = r.repoRoot
-	buildCmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
-	if bOut, bErr := buildCmd.CombinedOutput(); bErr != nil {
-		return "", "", fmt.Errorf("build verifycore.wasm: %w (%s)", bErr, strings.TrimSpace(string(bOut)))
-	}
-	if _, sErr := os.Stat(checkScript); os.IsNotExist(sErr) {
-		return r.provenPath, r.tamperPath, nil
-	}
-
-	cmdOK := exec.CommandContext(r.ctx, "node", checkScript, wasmExec, wasmBin, r.provenPath) // #nosec G204 -- controlled wasm verifier check
-	outOK, errOK := cmdOK.CombinedOutput()
-	if errOK != nil {
-		return "", "", fmt.Errorf("verifycore.wasm rejected VALID receipt: %w (%s)", errOK, strings.TrimSpace(string(outOK)))
-	}
-	cmdBad := exec.CommandContext(r.ctx, "node", checkScript, wasmExec, wasmBin, r.tamperPath) // #nosec G204 -- controlled wasm verifier check
-	outBad, errBad := cmdBad.CombinedOutput()
+	errBad := r.verifyBundleOffline(r.tamperPath)
 	if errBad == nil {
-		return "", "", fmt.Errorf("CRITICAL: verifycore.wasm accepted 1-bit tampered receipt! (%s)", string(outBad))
+		return "", "", errors.New("CRITICAL: verifycore accepted 1-bit tampered receipt")
 	}
-	wasmLog := fmt.Sprintf("=== VALID RECEIPT (exit 0) ===\n%s\n=== 1-BIT TAMPERED RECEIPT (exit non-zero) ===\n%s\n",
-		strings.TrimSpace(string(outOK)), strings.TrimSpace(string(outBad)))
-	_ = os.WriteFile(filepath.Join(r.outDir, "verifycore-wasm.log"), []byte(wasmLog), 0o600)
+	logText := fmt.Sprintf("=== VALID RECEIPT ===\nGREEN\n=== 1-BIT TAMPERED RECEIPT ===\nREJECTED: %v\n", errBad)
+	_ = os.WriteFile(filepath.Join(r.outDir, "verifycore-offline.log"), []byte(logText), 0o600)
 
-	return "CLKA epoch rotated; verifycore.wasm -> VALID receipt GREEN (exit 0), 1-char tamper (4500->4501) REJECTED (exit non-zero)",
-		"wasmValid=GREEN wasmTamper=REJECTED", nil
+	return "CLKA epoch rotated; verifycore -> VALID receipt GREEN, 1-char tamper (4500->4501) REJECTED",
+		"offlineValid=GREEN offlineTamper=REJECTED", nil
 }
 
 func (r *brutalRunner) test7LiveTestnetVault() (string, string, error) {
@@ -116,8 +121,8 @@ func (r *brutalRunner) writeReport(reportPath string) error {
 	fmt.Fprintf(&b, "- `alice-bob-merge.diff` — Cryptographic Git-DAG unified diff patch between `v1-pre-merge` and `v2-bob-merged`\n")
 	fmt.Fprintf(&b, "- `lawbook.zip` — Standard `nektar-lawbook/v1` signed `.zip` archive (`facts/*.mg`, `rules/*.mg`, `ilang/*.ilang`, `.nektar/proof.json`)\n")
 	fmt.Fprintf(&b, "- `verdict-proven.receipt.json` vs `verdict-tampered-1bit.receipt.json` — Valid vs 1-char tampered (`4500` -> `4501`) offline proofs\n")
-	fmt.Fprintf(&b, "- `verdict-timetravel-anchor0.receipt.json` — Historical `atAnchor: 0` (pre-Bob merge, limit 5000) `PROVEN` receipt verified offline in `verifycore.wasm`\n")
-	fmt.Fprintf(&b, "- `verifycore-wasm.log` — Offline WASM verifier output (`cmd/verifywasm`)\n")
+	fmt.Fprintf(&b, "- `verdict-timetravel-anchor0.receipt.json` — Historical `atAnchor: 0` (pre-Bob merge, limit 5000) `PROVEN` receipt verified offline in `verifycore`\n")
+	fmt.Fprintf(&b, "- `verifycore-offline.log` — Offline verifier output (`internal/verifycore`)\n")
 	return os.WriteFile(reportPath, []byte(b.String()), 0o600)
 }
 
@@ -388,7 +393,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 		return "", "", fmt.Errorf("expected UNPROVABLE after Epoch 2 limit 3000, got %s", nowRes.Verdict)
 	}
 
-	// 9e: Historical Time-Travel (atAnchor: 0 -> limit 5000): 4500 MUST STILL BE PROVEN + verifycore.wasm GREEN!
+	// 9e: Historical Time-Travel (atAnchor: 0 -> limit 5000): 4500 MUST STILL BE PROVEN + verifycore GREEN!
 	zero := int64(0)
 	cHist, bHist, eHist := r.doJSON(r.judgeURL, http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard: sh, QueryAtom: `can_spend_rev("alice", "eur", 4500)`, AtAnchor: &zero,
@@ -409,21 +414,10 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	if err := os.WriteFile(r.timetravelPath, histJSON, 0o600); err != nil { // #nosec G703 -- outDir subpath
 		return "", "", fmt.Errorf("write timetravel bundle: %w", err)
 	}
-	checkScript := filepath.Join(r.repoRoot, "internal", "verifycore", "testdata", "verify.check.mjs")
-	goRootOut, _ := exec.CommandContext(r.ctx, "go", "env", "GOROOT").Output() // #nosec G204 -- controlled local go env lookup
-	goRoot := strings.TrimSpace(string(goRootOut))
-	wasmExec := filepath.Join(goRoot, "lib", "wasm", "wasm_exec.js")
-	if _, sErr := os.Stat(wasmExec); sErr != nil {
-		wasmExec = filepath.Join(goRoot, "misc", "wasm", "wasm_exec.js")
-	}
-	wasmBin := filepath.Join(r.outDir, "verifycore.wasm")
-	if _, sErr := os.Stat(checkScript); sErr == nil {
-		cmdWasm := exec.CommandContext(r.ctx, "node", checkScript, wasmExec, wasmBin, r.timetravelPath) // #nosec G204 -- controlled wasm check
-		if outW, errW := cmdWasm.CombinedOutput(); errW != nil {
-			return "", "", fmt.Errorf("verifycore.wasm rejected time-travel receipt: %w (%s)", errW, strings.TrimSpace(string(outW)))
-		}
+	if errW := r.verifyBundleOffline(r.timetravelPath); errW != nil {
+		return "", "", fmt.Errorf("verifycore rejected time-travel receipt: %w", errW)
 	}
 
-	return fmt.Sprintf("Rogue PR 403; Epoch 2 (3000) -> today UNPROVABLE; Time-Travel atAnchor=0 (5000) -> PROVEN & verifycore.wasm GREEN (TX0 %s, TX1 %s)",
-		shortHex(a0.TxID), shortHex(a1.TxID)), "today=UNPROVABLE atAnchor0=PROVEN wasm=GREEN", nil
+	return fmt.Sprintf("Rogue PR 403; Epoch 2 (3000) -> today UNPROVABLE; Time-Travel atAnchor=0 (5000) -> PROVEN & verifycore GREEN (TX0 %s, TX1 %s)",
+		shortHex(a0.TxID), shortHex(a1.TxID)), "today=UNPROVABLE atAnchor0=PROVEN verifycore=GREEN", nil
 }

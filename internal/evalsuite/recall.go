@@ -157,7 +157,6 @@ func seedRecallEvalCorpus(ctx context.Context, db *store.DB, eng *memengine.Serv
 			Level:  g.level,
 			Source: "owner",
 			Class:  "note",
-			UseGGM: g.level > 0,
 		}); err != nil {
 			return err
 		}

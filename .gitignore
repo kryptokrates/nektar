@@ -48,12 +48,6 @@ __pycache__/
 .lint-*.json
 .cache/
 
-# Built at deploy/CI time from ./cmd/verifywasm (never committed)
-/verifywasm
-site/verify/verifycore.wasm
-site/verify/wasm_exec.js
-site/verify/verifycore-full.wasm
-
 # Showcase / E2E output artifacts
 out/
 

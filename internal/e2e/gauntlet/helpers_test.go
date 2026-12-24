@@ -1,5 +1,5 @@
 // Package gauntlet_test runs the 5-scenario Mainnet Chaos, Adversarial & Lifecycle Gauntlet
-// verifying Nektar's survival against Sybil drainers, disk floods, SSRF, 1-sat WASM bombs,
+// verifying Nektar's survival against Sybil drainers, disk floods, SSRF, payload bombs,
 // UTXO fragmentation + 100% cash-out sweeps, multi-ARC blackouts + block reorgs + SQLite upgrades,
 // and Dual-Hub BRC-88 GASP + EU HTTP 451 takedowns.
 package gauntlet_test

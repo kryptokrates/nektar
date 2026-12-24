@@ -19,7 +19,6 @@ const (
 	OriginTierSelf                = memengine.OriginTierSelf
 	OriginTierPurchased           = memengine.OriginTierPurchased
 	OriginTierImportedCapsule     = memengine.OriginTierImportedCapsule
-	OriginTierWasmSkill           = memengine.OriginTierWasmSkill
 	OriginTierExternal            = memengine.OriginTierExternal
 	MaxTracePayloadRawBytes       = memengine.MaxTracePayloadRawBytes
 	MaxTraceDecompressedBytes     = memengine.MaxTraceDecompressedBytes

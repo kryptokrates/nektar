@@ -80,7 +80,7 @@ func parseMangleLines(raw []byte) []string {
 }
 
 // VerifyLawBookZip performs 100% pure offline cryptographic verification of a `.zip` Rules archive
-// (zero SQLite, zero daemon, WASM-compatible). It recomputes ABoxRoot, RulesRoot, and PolicyRoot
+// (zero SQLite, zero daemon). It recomputes ABoxRoot, RulesRoot, and PolicyRoot
 // straight from the human-readable `.mg` files and verifies the ECDSA manifest signature.
 func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZipVerifyResult, error) {
 	files, err := readLawBookZipEntries(zipBytes)
@@ -344,7 +344,7 @@ func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBo
 
 // ReplayQueryAgainstLawBookZip verifies a complete signed `.zip` Rules snapshot offline and
 // independently evaluates `queryAtom` under canonical mangle-go (including BuiltinLawBookRules).
-// Enables 100% independent third-party verification of `UNPROVABLE` verdicts in CLI and verifycore.wasm.
+// Enables 100% independent third-party verification of `UNPROVABLE` verdicts in CLI and verifycore.
 func ReplayQueryAgainstLawBookZip(zipBytes []byte, queryAtom, expectedIssuerPubHex string) (*LawBookReplayResult, error) {
 	ver, err := VerifyLawBookZip(zipBytes, expectedIssuerPubHex)
 	if err != nil {

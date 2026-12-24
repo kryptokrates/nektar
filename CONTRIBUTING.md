@@ -7,7 +7,7 @@ Bug fixes, AI client hooking improvements, deterministic Rules, LightBSV overlay
 - **Go 1.27 pure-Go core (`CGO_ENABLED=0`, standalone CI parity with `GOWORK=off`):**
   - `go vet ./...` and `go test -race ./...` must be green before pushing.
   - `CGO_ENABLED=0 go build -o nektar ./cmd/nektar` must compile cleanly across Linux, macOS, and Windows.
-  - If you modify `internal/reasoning`, `internal/policy`, `internal/render`, or `internal/verifycore`, run `TestArchVerifyWasmImportGraphFrozen`, `TestWASMDifferentialParity ./internal/verifycore`, and verify `GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -tags nektar_lite -trimpath -ldflags="-s -w" -o /tmp/verifycore.wasm ./cmd/verifywasm` (do not recreate removed `site/verify/`).
+  - If you modify `internal/reasoning`, `internal/policy`, `internal/render`, or `internal/verifycore`, run `go test -v -run "TestArchVerifyCoreImportGraphFrozen" .` and `go test -v -run "TestVerifycoreImportFence" ./internal/verifycore`.
 - **Architectural fitness invariants (enforced in CI via `arch_test.go` and `drift_guard_test.go`):**
   - Raw `ec.PrivateKey` custody stays strictly confined to allowlisted `nektar-core` custody packages (`wallet` primary; `core`, `bstack`, `contracts`, `module`).
   - Outbound HTTP in `discovery`, `hub`, `verdictstore`, and `backup` must use SSRF-safe `core.SafeHTTPClientForNetwork` (never `http.DefaultClient`).

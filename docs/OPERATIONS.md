@@ -7,7 +7,6 @@
 ## 1. Prerequisites & Build (Zero CGO, Single Binary)
 
 - **Go 1.27+** (zero CGO required — pure-Go SQLite via `modernc.org/sqlite`)
-- **Node.js 24+** *(optional — used to execute `TestWASMDifferentialParity` against `./cmd/verifywasm`)*
 
 ```sh
 # Build native static binary
@@ -66,10 +65,10 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 
 | Gate | Command / Check | Pass Criterion |
 |---|---|---|
-| **Vet, Arch, Drift & Tests** | `GOWORK=off go vet ./... && go test -v . && go test -race ./...` | All packages, frozen WASM import graph, and zero-drift checks pass |
+| **Vet, Arch, Drift & Tests** | `GOWORK=off go vet ./... && go test -v . && go test -race ./...` | All packages, frozen offline verifier import graph, and zero-drift checks pass |
 | **BRC-179 Capability Pins** | `nektar ops manifest verify -profile strict-readonly\|judge\|operator` | All 3 build-pinned digests verified |
 | **Mainnet Pre-Flight** | `nektar doctor --mainnet --strict` | `>= 2` PoW header witnesses, ARC broadcasters, `SpendGuard`, and `NEKTAR_OPERATOR_PUBKEY` green |
-| **WASM Verifier Parity** | `go test -v -run "TestArchVerifyWasmImportGraphFrozen" . && go test -v -run "TestWASMDifferentialParity" ./internal/verifycore` | Frozen import graph passes; Go and Node WASM agree on valid, tampered, and contradictory `.zip` archives |
+| **Offline Verifier Purity** | `go test -v -run "TestArchVerifyCoreImportGraphFrozen" . && go test -v -run "TestVerifycoreImportFence" ./internal/verifycore` | Frozen import graph passes; zero SQLite, wallet, or HTTP dependencies enter `internal/verifycore` |
 | **Mainnet Canary** | Complete [MAINNET-CANARY.md](MAINNET-CANARY.md) | Anchored verdict + 0-sat Sponsored Notarization + backup/kill-switch drill verified |
 | **Backup & Kill-Switch** | `nektar ops backup now && nektar ops backup verify` + `~/.nektar/KILL` | Encrypted `NKTBAK02` snapshot verifies and kill switch halts spending immediately |
 

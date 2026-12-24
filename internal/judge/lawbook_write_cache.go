@@ -360,7 +360,7 @@ func (s *Service) commitLawBookIncrementalLocked(
 		}
 	}
 
-	// Prepare, seal under SchemeV5GGM, and commit atomically inside RunRepoTx while holding shard lock!
+	// Prepare, seal under SchemeGGM, and commit atomically inside RunRepoTx while holding shard lock!
 	remIn.AutoAnchor = false
 	prep, err := s.prepareRememberItem(ctx, remIn)
 	if err != nil {

@@ -57,7 +57,6 @@ func TestReconcileLocalAgentCredentialsAutoHealsIssuerAndShardDrift(t *testing.T
 		KeyRing: &lattice.KeyRing{
 			IssuerPubHex: wrongIssuerHex,
 			Scope: lattice.KeyRingScope{
-				Version:         1,
 				PrincipalPubHex: holderHex,
 				Grants: []lattice.ClearanceGrantScope{{
 					Shard:          "hermes-gate-emb",

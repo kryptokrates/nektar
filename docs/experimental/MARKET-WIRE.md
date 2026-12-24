@@ -195,7 +195,7 @@ Canonical Go source: `internal/memrepo/{capsule,archive_zip,objects_cbor}.go` an
 - **Container Format:** Standard deterministic `.zip` (`application/zip`, DEFLATE, sorted paths) containing human-readable `README.md`, `MEMORY.md`, `notes/<path>` (Markdown stored once with zero duplication), optional `traces/<session>.jsonl` (NDJSON `CanonicalTransition` steps), and hidden `.nektar/manifest.json` + `.nektar/proof.json`.
 - **Integrity & Authentication:** `.nektar/manifest.json` (`format: "nektar-archive/v2"`) commits SHA-256 digests of every file in the archive (unlisted injected files fail closed) and an optional low-S DER ECDSA signature over `DSHA256(TagArchiveManifestV2 || CanonicalJSON(manifestWithoutSig))`.
 - **Encrypted Vault Mode (`--vault`):** Standard `.zip` containing `README.md`, `.nektar/envelope.json` (`format: "nektar-vault/v2"`, BRC-42 wrapped DEK + cipher/salt), and `.nektar/vault.enc` (chunked 256 KiB AES-256-GCM ciphertext over an inner plain Open Memory Archive `.zip`, authenticated with `TagArchiveVaultV2`).
-- **Offline Browser Verification:** Uses Go stdlib `archive/zip` only (zero Zstd), enabling `verifycore.VerifySpaceArchive` to verify Space `.zip` archives identically in `nektar verify` and `verifycore.wasm`.
+- **Offline Verification:** Uses Go stdlib `archive/zip` only (zero Zstd), enabling `verifycore.VerifySpaceArchive` to verify Space `.zip` archives identically in `nektar verify` and `internal/verifycore`.
 
 ---
 

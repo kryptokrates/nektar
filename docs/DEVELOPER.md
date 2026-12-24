@@ -19,7 +19,7 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 | Package | Responsibility |
 | --- | --- |
 | `cmd/nektar` | Single static zero-CGO CLI (`setup`, `serve`, `up`, `down`, `protect`, `rules`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate`, `verify`, `ledger`, `trace`, `store`, `sync`, `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`) |
-| `cmd/verifywasm` | Canonical single-engine WASM verifier (zero SQLite, frozen import graph tested by `TestArchVerifyWasmImportGraphFrozen` + `TestWASMDifferentialParity`) |
+| `internal/verifycore` | Canonical single-engine offline verifier (zero SQLite, frozen import graph tested by `TestArchVerifyCoreImportGraphFrozen` + `TestVerifycoreImportFence`) |
 | `internal/ilangpack` | Canonical Hermes/OpenClaw base `Public`-zone iLang v5.0 Rules & pool packs compiled deterministically to Mangle |
 | `internal/reasoning` | Single canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine, precompiled cone-of-influence `CompiledProgram`, `TieredRulesDAG`, Public-zone prohibition monotonicity, `nektarr1.*` receipts (zero `net/http`) |
 | `internal/policy` | Paper §14 Merkle-committed v2 Mangle `PolicyDAG` with precompiled `forbid`-stratum evaluation, conflict detector, and signed `azr\x01` decision receipts (zero `net/http`) |

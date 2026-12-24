@@ -36,7 +36,7 @@ On Windows PowerShell 5.1, chain commands with `;` and check `$LASTEXITCODE` (ne
 
 ## 3. Standalone Verification & Secret Preflight (`GOWORK=off`)
 1. Run `golangci-lint run --allow-parallel-runners --new-from-rev=origin/master ./...` in both Go consumer repos (`0 issues.` required).
-2. Run architecture/drift ratchets (`go test -count=1 . ./skills`), WASM parity (`TestWASMDifferentialParity`), installer supply-chain (`TestInstallerSupplyChain`), and live Mainnet smoke (`go test -tags=live_smoke -run TestLiveMainnetOverlayAndQuorumSmoke ./internal/e2e`).
+2. Run architecture/drift ratchets (`go test -count=1 . ./skills`), offline verifier fence (`go test -v -run TestVerifycoreImportFence ./internal/verifycore`), installer supply-chain (`TestInstallerSupplyChain`), and live Mainnet smoke (`go test -tags=live_smoke -run TestLiveMainnetOverlayAndQuorumSmoke ./internal/e2e`).
 3. Scan `git grep` for literal `sk-proj-`, `sk_live_`, `ghp_`, `AKIA` patterns to prevent `GH013` push blocks.
 
 ## 4. Stage Zero-CGO Binaries & Hot-Swap Local Daemons (Windows PowerShell 5.1)

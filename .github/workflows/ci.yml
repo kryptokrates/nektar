@@ -105,12 +105,11 @@ jobs:
           go test -race -short -p 2 ./...
       - name: Mainnet Chaos, Adversarial & Lifecycle Gauntlet
         run: go test -race -timeout 10m -v ./internal/e2e/gauntlet/...
-      - name: static cross-compile smoke (CGO_ENABLED=0) & WASM verifier build
+      - name: static cross-compile smoke (CGO_ENABLED=0)
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/kryptokrates/nektar-core/buildinfo.Version=0.6.0-ci -X github.com/kryptokrates/nektar-core/buildinfo.Commit=ci" -o /tmp/nektar-linux ./cmd/nektar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-darwin ./cmd/nektar
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-win.exe ./cmd/nektar
-          GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -tags nektar_lite -trimpath -ldflags="-s -w" -o /tmp/verifycore.wasm ./cmd/verifywasm
           /tmp/nektar-linux version | grep -q '0.6.0-ci'
           # Smoke-test reproducible offline Poisoning & Recall eval benchmarks on the compiled static binary.
           /tmp/nektar-linux eval poison --json | grep -q '"allPassed": true'
@@ -155,7 +154,7 @@ jobs:
         run: |
           go test -v ./internal/reasoning -run 'TestDelegationAndReceiptHardening|TestR1|TestR2|TestR3|TestP1'
           go test -v ./internal/policy -run 'TestDecisionReceiptSigning|TestR1PolicyDAG|TestR1DetectPolicyConflicts'
-          go test -v ./internal/verifycore -run 'TestCompositeNotarization|TestVerifycoreWASMImportFence|TestR3LawBookZip'
+          go test -v ./internal/verifycore -run 'TestCompositeNotarization|TestVerifycoreImportFence|TestR3LawBookZip'
           go test -v ./pkg/proofgate
       - name: Fuzz smoke (3s each)
         run: |

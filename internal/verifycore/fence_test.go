@@ -1,25 +1,23 @@
 package verifycore
 
 import (
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
 )
 
-// TestVerifycoreWASMImportFence keeps the browser verifier (GOOS=js) free of heavyweight or
+// TestVerifycoreImportFence keeps the standalone offline verifier free of heavyweight or
 // custody-bearing packages. verifycore runs the single canonical Google Mangle engine
-// (codeberg.org/TauCeti/mangle-go) across CLI, server, and browser while banning SQLite,
-// store/memory/wallet/chain/server, MCP SDK, prose NLP, agenthooks, goredact, Zstd, and wazero.
-func TestVerifycoreWASMImportFence(t *testing.T) {
+// (codeberg.org/TauCeti/mangle-go) across CLI and server while banning SQLite,
+// store/judge/wallet/chain/server, MCP SDK, prose NLP, agenthooks, goredact, and wazero.
+func TestVerifycoreImportFence(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns `go list`; run without -short")
 	}
 	cmd := exec.Command("go", "list", "-deps", "./")
-	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list (js/wasm) failed: %v\n%s", err, out)
+		t.Fatalf("go list failed: %v\n%s", err, out)
 	}
 	forbidden := []string{
 		"modernc.org/sqlite",
@@ -37,26 +35,18 @@ func TestVerifycoreWASMImportFence(t *testing.T) {
 	for dep := range strings.FieldsSeq(string(out)) {
 		for _, bad := range forbidden {
 			if dep == bad || strings.HasPrefix(dep, bad+"/") {
-				t.Errorf("verifycore (js/wasm) must not depend on %s", dep)
+				t.Errorf("verifycore must not depend on %s", dep)
 			}
 		}
 	}
-
-	liteCmd := exec.Command("go", "list", "-tags", "nektar_lite", "-deps", "../../cmd/verifywasm")
-	liteCmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
-	liteOut, err := liteCmd.CombinedOutput()
+	directOut, err := exec.Command("go", "list", "-f", "{{range .Imports}}{{.}} {{end}}", "./").CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list -tags nektar_lite (js/wasm) failed: %v\n%s", err, liteOut)
+		t.Fatalf("go list direct imports failed: %v\n%s", err, directOut)
 	}
-	forbiddenLite := append(append([]string(nil), forbidden...),
-		"github.com/bsv-blockchain/go-sdk/wallet",
-		"github.com/stretchr/testify",
-		"net/http/httptest",
-	)
-	for dep := range strings.FieldsSeq(string(liteOut)) {
-		for _, bad := range forbiddenLite {
-			if dep == bad || strings.HasPrefix(dep, bad+"/") {
-				t.Errorf("cmd/verifywasm -tags nektar_lite (js/wasm) must not depend on %s", dep)
+	for _, bad := range []string{"net/http", "database/sql", "os/exec", "github.com/bsv-blockchain/go-sdk/wallet", "github.com/stretchr/testify"} {
+		for imp := range strings.FieldsSeq(string(directOut)) {
+			if imp == bad || strings.HasPrefix(imp, bad+"/") {
+				t.Errorf("verifycore must not directly import %s", imp)
 			}
 		}
 	}

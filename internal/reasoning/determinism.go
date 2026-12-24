@@ -8,10 +8,10 @@ import (
 	"codeberg.org/TauCeti/mangle-go/parse"
 )
 
-// ValidateDeterministicMangleBaseTerm enforces strict cross-platform (amd64/arm64/wasm32) consensus
+// ValidateDeterministicMangleBaseTerm enforces strict cross-platform (amd64/arm64) consensus
 // determinism on Mangle BaseTerms: bans IEEE-754 `/float64` constants, `fn:float:*` functions, and
 // wall-clock `fn:time:now` calls. Fixed-point int64 (`ast.NumberType`), string, `/name`, bytes,
-// epoch-ns time, and duration are 100% associative and bit-exact across native Go and WASM.
+// epoch-ns time, and duration are 100% associative and bit-exact across platforms.
 func ValidateDeterministicMangleBaseTerm(t ast.BaseTerm) error {
 	if t == nil {
 		return nil

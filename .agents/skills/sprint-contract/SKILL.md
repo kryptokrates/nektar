@@ -14,7 +14,7 @@ description: >
 Grounded in Addy Osmani's *Agentic Engineering* (Chapters 1, 2, 4, 5 & 13):
 your audit skills (`arch-review`, `spec-delta`, `comprehension-debt`, `debt-hunter`, `crypto-audit`) catch drift *after* code exists. **`sprint-contract` prevents drift upstream** before a single line of production code is written — and verifies completion with an independent maker-checker evidence packet before commit.
 
-> **When to skip (<30-minute rule, Ch. 5):** Skip formal contract negotiation for trivial `<3`-file edits in `T1`/`T2` packages that leave public interfaces, wire schemas, and `docs/specs/*.md` invariants untouched. Never skip on `T3` (durable state / wire / consensus) or `T4` (satoshis / custody / formal soundness / `Locked Vault` / `verifycore.wasm`).
+> **When to skip (<30-minute rule, Ch. 5):** Skip formal contract negotiation for trivial `<3`-file edits in `T1`/`T2` packages that leave public interfaces, wire schemas, and `docs/specs/*.md` invariants untouched. Never skip on `T3` (durable state / wire / consensus) or `T4` (satoshis / custody / formal soundness / `Locked Vault` / `internal/verifycore`).
 
 ---
 
@@ -62,7 +62,7 @@ Before declaring done, run the verification gauntlet (or spawn a fresh `research
    - Windows zero-CGO: `CGO_ENABLED=0 GOWORK=off go test -count=1 -timeout=60s <touched-packages>` + `go vet ./...` *(pass `NEKTAR_NO_MEMORY=1` only for isolated `internal/e2e` runs on Windows, never for `./cmd/nektar`; pin sibling `nektar-core` SHA before `GOWORK=off` CI runs if `nektar-core` changed)*
    - `golangci-lint run --allow-parallel-runners --new-from-rev=origin/master ./...` (`0 issues.` required)
    - `go test -run "TestArch|TestNoLegacyTerminologyDrift" .` (across every touched Go repo; enforces `TestArchNoOffThesisPackagesReintroduced` and `<= 750` LOC)
-   - WASM parity (if touching `reasoning`, `policy`, `render`, `verifycore`, or `nektar-core/{archive,artifactsig,buildinfo,contracts,core,guard,lattice,receipt}`): `TestArchVerifyWasmImportGraphFrozen` + `TestWASMDifferentialParity` + `GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -tags nektar_lite -trimpath -ldflags="-s -w" -o <tmp>/verifycore.wasm ./cmd/verifywasm`
+   - Offline verifier purity (if touching `reasoning`, `policy`, `render`, `verifycore`, or `nektar-core/{archive,artifactsig,buildinfo,contracts,core,guard,lattice,receipt}`): `TestArchVerifyCoreImportGraphFrozen` + `TestVerifycoreImportFence`
    - `nektar eval poison` (if touching `hooks`, `doors`, `shellcanon`, `gate_cmd`, `judgebridge`, `reasoning`, or `service`)
    - `node .agents/skills/spec-delta/scripts/spec-delta-scanner.mjs . --with-siblings` → **`alignmentScore: 100/100`** (`0` broken/drifted citations; *floor check only — pair with Criterion-to-Diff + Mutation proof above, because `100/100` does not prove semantic compliance*)
 4. **Spec & Comprehension Sync:** If a Spec Card's `file:line` shifted or a calibrated package changed, update `docs/specs/*.md` in the **same diff** so specs never rot behind code.

@@ -126,7 +126,7 @@ func runShowcase(ctx context.Context, judgeURL, memoryURL, outDir string) error 
 	if err := r.execStep("Test #5", "Cross-Tier L25 KeyRing vs. L80 Secret & L0 Revocation Monotonicity", r.test5CrossTierKeyRing); err != nil {
 		return err
 	}
-	if err := r.execStep("Test #6", "CLKA Epoch Rotation + Offline verifycore.wasm GREEN vs. 1-Bit Tamper EXPLODE", r.test6WasmAnd1BitTamper); err != nil {
+	if err := r.execStep("Test #6", "CLKA Epoch Rotation + Offline verifycore GREEN vs. 1-Bit Tamper EXPLODE", r.test6OfflineVerifyAnd1BitTamper); err != nil {
 		return err
 	}
 	if err := r.execStep("Test #7", "Live BSV Testnet Money Wall (NektarAnchor Genesis+Append + 2-of-2 Spend Vault)", r.test7LiveTestnetVault); err != nil {
@@ -135,7 +135,7 @@ func runShowcase(ctx context.Context, judgeURL, memoryURL, outDir string) error 
 	if err := r.execStep("Test #8", "Multi-Author Git Versioning (Alice/Bob/Mallory 3 Clones + 3-Way Conflict 409 + Diff + Tags)", r.test8MultiAuthorGitBranches); err != nil {
 		return err
 	}
-	if err := r.execStep("Test #9", "Rogue PR Quarantine + Epoch Revision (5000->3000) + Live Testnet Time-Travel atAnchor:0 + WASM", r.test9RoguePRAndTimeTravel); err != nil {
+	if err := r.execStep("Test #9", "Rogue PR Quarantine + Epoch Revision (5000->3000) + Live Testnet Time-Travel atAnchor:0", r.test9RoguePRAndTimeTravel); err != nil {
 		return err
 	}
 

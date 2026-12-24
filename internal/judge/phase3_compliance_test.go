@@ -14,8 +14,8 @@ func TestPhase3AutomatonTransitionsDecisionChainAnd80BHeaders(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := openPhase2TestService(t)
 
-	// 1. O-11: Wall-clock invariance of v2 StateQ + finite control delta(FromPhase, Symbol) = ToPhase.
-	qA, err := core.NextStepStateQDeterministic(
+	// 1. O-11: Wall-clock invariance of StateQ + finite control delta(FromPhase, Symbol) = ToPhase.
+	qA, err := core.NextStepStateQ(
 		core.Zero32Bytes(),
 		core.SHA256([]byte("in")),
 		core.SHA256([]byte("commit")),
@@ -24,10 +24,9 @@ func TestPhase3AutomatonTransitionsDecisionChainAnd80BHeaders(t *testing.T) {
 		core.SHA256([]byte("ont")),
 	)
 	if err != nil {
-		t.Fatalf("NextStepStateQDeterministic: %v", err)
+		t.Fatalf("NextStepStateQ: %v", err)
 	}
 	trEarly := core.TransitionRecord{
-		Version:      2,
 		Shard:        "auto",
 		Seq:          1,
 		PrevStateQ:   core.Zero32Bytes(),

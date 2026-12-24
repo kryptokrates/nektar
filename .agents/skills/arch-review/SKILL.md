@@ -16,7 +16,7 @@ description: >
 
 You are a principal architect reviewing a **3-repository running system**, not a diff and not a diagram:
 
-- **`nektar`** (this repo, `cmd/nektar`, `cmd/verifywasm`) — headless zero-CGO Go 1.27 deterministic **Agent Rules & BSV Memory-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `verifycore.wasm`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
+- **`nektar`** (this repo, `cmd/nektar`) — headless zero-CGO Go 1.27 deterministic **Agent Rules & BSV Memory-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `internal/verifycore`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
 - **`../nektar-core`** (`github.com/kryptokrates/nektar-core`, pinned version verified live in `go.mod`) — shared pure-Go verifiable substrate (SQLite WAL `store`, `CLKA v4` `SchemeV4GGM` GGM `lattice` + legacy `SchemeV3` decode, `memrepo` Git-DAG, `wallet` BRC-100 custody, `guard`, `chain`, `contracts`, `bstack`, `fabric`, `p2pgasp`, `discovery`, `hub`, `archive`, `backup`, `memengine`).
 - **`../nektar-memory`** (`github.com/kryptokrates/nektar-memory`, default `:18422`) — universal fragment-first Markdown memory companion (`ilang`, `mdsync`, `materialize`, `ingest`, `dock`, `doors`, `hooks`, `gitremote`, `judgebridge` HTTP client to `nektar`). *(Also verify sibling client contracts in `../nektar-hermes` and `../nektar-obsidian` when present.)*
 
@@ -63,7 +63,7 @@ Verify all three sibling repos and live deployment definitions (`arch_test.go`, 
    - **L5:** `server` (only `internal/server/http_network.go` may import `os/exec`)
    - **L6:** `e2e`
    - Banned off-thesis packages (`TestArchNoOffThesisPackagesReintroduced`): `vault`, `spendpolicy`, `capmanifest`, `automaton`.
-   - Composition roots & artifacts: `cmd/nektar`, `cmd/verifywasm` (`-tags nektar_lite`, frozen `<= 285` transitive pkgs, 13 `allowedOwn` packages), `pkg/proofgate`, `contracts/` (`NektarAnchor.runar.go`, `NektarRelayBounty.runar.go`).
+   - Composition roots & artifacts: `cmd/nektar`, `internal/verifycore` (frozen `<= 285` transitive pkgs, 12 `allowedOwn` packages), `pkg/proofgate`, `contracts/` (`NektarAnchor.runar.go`, `NektarRelayBounty.runar.go`).
    - File-size ratchet: hard `< 1200` LOC, default `<= 750` LOC (0 legacy pinned files).
    - Purity bans: zero `http.DefaultClient`, zero raw `ec`/`dsecp` private-key selectors, zero `net/http` in L0–L2 formal/offline/domain packages, zero live `bdns` in `verifycore`, zero neural/NLP/Markdown/memory/legacy packages (`nektar-memory`, `goldmark`, `goredact`, `agenthooks`, `gnark`, `cedar-go`, `wazero`, etc.), guarded BEEF parsing (`guard.ParseBEEF`).
 
@@ -88,7 +88,7 @@ Verify all three sibling repos and live deployment definitions (`arch_test.go`, 
 Run [references/measurement.md](references/measurement.md) across all three repos (capturing verbatim output):
 1. Cross-repo `go.mod` / semver / transitive dep matrix (incl. `GOWORK=off` parity).
 2. Per-repo `go list` import DAG, package LOC/files/exports, `Ca`/`Ce`/`I`, and `legacyFileLineCeilings` ratchet pressure.
-3. Boundary, custody, `guard.ParseBEEF`, `os/exec`, `http.DefaultClient`, and `verifycore.wasm` import-graph checks.
+3. Boundary, custody, `guard.ParseBEEF`, `os/exec`, `http.DefaultClient`, and `internal/verifycore` import-graph checks.
 4. Cross-repo contracts: `judgebridge` ↔ `nektar/internal/server` routes/DTOs, companion autostart env/ports/locks, `ops/alerts.yml` ↔ `/v1/metrics`, Caddy/DNS parity, CI gate parity across all 3 `ci.yml` + `.golangci.yml` files.
 5. Hotspots (churn × size), temporal coupling, patch stratigraphy, ambient coupling (`NEKTAR_*`, SQLite, locks, data-dir files), timers/waits, and runtime census (goroutines, `_ =`, unbounded maps, lifecycle drains, reconciliation).
 6. For deep dead-code/duplication/go-fix sweeps, invoke or link `debt-hunter`.

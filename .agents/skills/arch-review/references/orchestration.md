@@ -15,7 +15,7 @@ How a whole-system `arch-review` fans out across `nektar`, `../nektar-core`, and
 | --- | --- | --- |
 | `core-substrate-money` | `nektar-core` | `core`, `store`, `eventbus`, `ilangcore`, `telemetry`, `buildinfo`, `artifactsig`, `autonomy`, `guard`, `lattice`, `receipt`, `wallet`, `chain`, `contracts` |
 | `hub-mesh-fabric` | `nektar-core` | `bstack`, `fabric`, `p2pgasp`, `discovery`, `memrepo`, `backup`, `archive`, `module`, `memengine`, `hub`, `testkit` |
-| `judge-formal-core` | `nektar` | `internal/{shellcanon,ilangpack,policy,reasoning,render,verifycore,offers,judge,verdictstore}`, `pkg/proofgate`, `contracts/` (`NektarAnchor`, `NektarRelayBounty`), `cmd/verifywasm/` |
+| `judge-formal-core` | `nektar` | `internal/{shellcanon,ilangpack,policy,reasoning,render,verifycore,offers,judge,verdictstore}`, `pkg/proofgate`, `contracts/` (`NektarAnchor`, `NektarRelayBounty`) |
 | `companion-memory` | `nektar-memory` | `cmd/nektar-memory/`, `internal/{ilang,memindex,extract,importer,judgebridge,dock,doors,mdsync,materialize,ingest,hooks,service,server,gitremote,e2e}`, `ui_dist`, `integrations/hermes/` |
 | `runtime-edge-ops` | `nektar` + fleet/CI | `cmd/nektar/`, `internal/server/` (incl. companion autostart, REST/MCP, loopback hardening), `deploy/iac/`, `ops/alerts.yml`, `install/`, `packaging/mcpb/`, and `.github/workflows/*.yml` + `.golangci.yml` + `arch_test.go` across **all 3 repos** |
 
@@ -26,7 +26,7 @@ Lenses: `smells` ([smells.md](smells.md)) — including `S13` cross-repo contrac
 - Wave 1 (parallel hunters):
   - `core-substrate-money` (`failure` + `smells` — split into 2 hunters if >20 files in scope)
   - `hub-mesh-fabric` (`failure` + `smells`)
-  - `judge-formal-core` (`failure` + `smells` — focus formal soundness, Glass Wall, WASM fence, `BRC-105` Live Oracles, 3-Payer Community Pools)
+  - `judge-formal-core` (`failure` + `smells` — focus formal soundness, Glass Wall, `verifycore` fence, `BRC-105` Live Oracles, 3-Payer Community Pools)
   - `companion-memory` (`smells` + `failure` — focus `judgebridge` contract, `hooks`, `mdsync`/`materialize`, `gitremote`, `doors`)
   - `runtime-edge-ops` (`smells` + `failure` — focus daemon lifecycle, companion autostart, loopback security, Hetzner/GCP deploy/rollback, 3-repo CI & `go.mod` parity)
 - Wave 2: mandatory **Coverage Critic** (1–2 targeted re-waves max for genuine gaps; explicitly confirm `nektar-core` ↔ `nektar` and `nektar-core` ↔ `nektar-memory` and `nektar-memory/judgebridge` ↔ `nektar/server` edges were all traced on *both* sides).

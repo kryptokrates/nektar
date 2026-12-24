@@ -11,7 +11,7 @@ All notable changes to `nektar` are documented in this file.
 - **1-Command Rules (`nektar protect` & `nektar rules`):** Zero-Datalog activation of the 5 built-in rule packs (`soul_baseline`, `--autopilot`, `--web-shield`, `--spend-limit 50eur`, `community_md_pool`) with built-in golden self-tests, plain-English 1:1 Mangle explanation (`nektar rules`), automatic `0600` local credential provisioning, and non-destructive IDE hook wiring.
 
 ### Core Formal Engine & Selective Disclosure
-- **Pure-Go Deterministic Immune System (`CGO_ENABLED=0`):** Single static binary grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246) with one canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine across CLI, HTTP/MCP server, and offline WASM verifier (`cmd/verifywasm`).
+- **Pure-Go Deterministic Immune System (`CGO_ENABLED=0`):** Single static binary grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246) with one canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine across CLI, HTTP/MCP server, and standalone offline verifier (`internal/verifycore`).
 - **Three Verifiable Outcomes:** `PROVEN` (full derivation tree $\Pi$ + Merkle/SPV proofs), `DENIED` (formal `forbid`/`revoked` proof), and `UNPROVABLE` (hard epistemic silence, zero LLM fallback).
 - **Cryptographic Access Control (`CLKA v3` GGM `KeyRing`):** Time-, tier-, and domain-bounded keyless evaluation with L0 prohibition monotonicity, per-tier `RulesRoot` ($\Psi$) and `ABoxIndexRoot`, `ABoxPrefixSliceProof`, and v2 `PolicyDAGProof` ($\pi$).
 - **Output-as-a-Compiler (`internal/render`):** Zero-reflect template compiler guarding external LLM presentation plans against numeric/negation injection.

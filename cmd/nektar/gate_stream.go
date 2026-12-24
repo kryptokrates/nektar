@@ -17,6 +17,8 @@ import (
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/firewall"
 )
 
 type gateStreamDecision struct {
@@ -56,6 +58,7 @@ func writeGateStreamLine(bw *bufio.Writer, d gateStreamDecision) error {
 type gateStreamWorker struct {
 	clientFlag     string
 	mode           string
+	modeExplicit   bool
 	effCred        string
 	effID          string
 	serverOverride string
@@ -109,39 +112,21 @@ func (w *gateStreamWorker) ensureSession(ctx context.Context, forceReload bool) 
 	return nil
 }
 
-func (w *gateStreamWorker) mapVerdict(act normalizedGateAction, verdict, rcptTok string) gateStreamDecision {
+func (w *gateStreamWorker) mapVerdict(ctx context.Context, act normalizedGateAction, verdict, rcptTok string) gateStreamDecision {
 	switch verdict {
 	case "PROVEN":
-		return gateStreamDecision{
-			Action:  "allow",
-			Message: fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, w.targetSh),
-			Receipt: rcptTok,
-		}
+		return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, w.targetSh), Receipt: rcptTok}
 	case "DENIED":
-		return gateStreamDecision{
-			Action:  "block",
-			Message: fmt.Sprintf("DENIED by Law Book %q for %s(%q)", w.targetSh, act.ToolClass, act.Target),
-			Receipt: rcptTok,
-		}
+		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("DENIED by Law Book %q for %s(%q)", w.targetSh, act.ToolClass, act.Target), Receipt: rcptTok}
 	case "UNPROVABLE":
-		if w.mode == "guardrail" {
-			return gateStreamDecision{
-				Action:  "allow",
-				Message: fmt.Sprintf("UNPROVABLE allowed in guardrail mode (%s)", w.targetSh),
-				Receipt: rcptTok,
-			}
+		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: w.bundle.PrincipalPubHex, Space: w.targetSh, ToolClass: act.ToolClass, Target: act.Target, TargetServer: w.targetSrv, CLIMode: w.mode, CLIExplicit: w.modeExplicit, AuthFetch: w.af})
+		action := "block"
+		if allow {
+			action = "allow"
 		}
-		return gateStreamDecision{
-			Action:  "block",
-			Message: fmt.Sprintf("UNPROVABLE blocked in strict fail-closed mode (%s)", w.targetSh),
-			Receipt: rcptTok,
-		}
+		return gateStreamDecision{Action: action, Message: msg, Receipt: rcptTok}
 	default:
-		return gateStreamDecision{
-			Action:  "block",
-			Message: fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", verdict),
-			Receipt: rcptTok,
-		}
+		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", verdict), Receipt: rcptTok}
 	}
 }
 
@@ -174,8 +159,10 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 	}
 
 	var cKey string
+	fwCfg, _ := firewall.Load(firewall.DefaultConfigPath())
+	liveMode := firewall.ResolveEffectiveMode(fwCfg, act.Harness, w.targetSh, w.mode, w.modeExplicit)
 	if w.cacheTTL > 0 && w.cache != nil {
-		cKey = gateStreamCacheKey(w.credModSec, w.targetSrv, w.targetSh, w.mode, act)
+		cKey = gateStreamCacheKey(w.credModSec, w.targetSrv, w.targetSh, liveMode, act)
 		if hit, ok := w.cache.Get(cKey); ok && time.Now().Before(hit.expiresAt) {
 			d := hit.dec
 			d.Cached = true
@@ -194,7 +181,7 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 		return gateStreamDecision{Action: "block", Message: errMsg}
 	}
 
-	dec := w.mapVerdict(act, verdict, rcptTok)
+	dec := w.mapVerdict(ctx, act, verdict, rcptTok)
 	if w.cacheTTL > 0 && w.cache != nil && cKey != "" {
 		w.cache.Add(cKey, cachedGateDecision{dec: dec, expiresAt: time.Now().Add(w.cacheTTL)})
 	}
@@ -204,6 +191,7 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 type gateStreamConfig struct {
 	ClientFlag     string
 	Mode           string
+	ModeExplicit   bool
 	EffCred        string
 	EffID          string
 	ServerOverride string
@@ -224,6 +212,7 @@ func runGateStream(cfg gateStreamConfig, stdin io.Reader, stdout io.Writer) erro
 	w := &gateStreamWorker{
 		clientFlag:     cfg.ClientFlag,
 		mode:           cfg.Mode,
+		modeExplicit:   cfg.ModeExplicit,
 		effCred:        cfg.EffCred,
 		effID:          cfg.EffID,
 		serverOverride: cfg.ServerOverride,

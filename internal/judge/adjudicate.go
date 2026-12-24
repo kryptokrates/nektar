@@ -57,6 +57,7 @@ type AdjudicateInput struct {
 	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
 	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
 	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
+	skipGateEscalationCheck   bool                     `json:"-"` // internal gate_strict re-entry check flag
 	selfTestNoRecord          bool                     `json:"-"` // internal pack self-test: formal verdict with zero ledger/audit/transparency writes
 	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
 }
@@ -376,6 +377,24 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 				}
 				ilangFailure = &fail
 			}
+		}
+	}
+
+	if !in.selfTestNoRecord && !in.skipGateEscalationCheck && !polDenied && verdict == core.VerdictUnprovable && !ilangcore.RequiresHardStop(effectiveILangMode) {
+		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+		effSMTRoot := p.pinnedSMTRoot
+		if effSMTRoot == "" {
+			effSMTRoot = s.RevocationSMTRoot()
+		}
+		if gr, approved := s.consumeApprovedGateEscalation(gateGrantLookup{shard: shard, actorPub: actorPub, normQuery: normQuery, polRoot: polRoot, rulesRoot: evalRes.RulesDAG.RootHex(), revSMTRoot: effSMTRoot, nowUnix: p.nowUnix}); approved {
+			verdict = core.VerdictProven
+			sum := sha256.Sum256([]byte("nektar:gate-escalation-proven:v1\x00" + shard + "\x00" + gr.EscalationID + "\x00" + normQuery))
+			derivDigest = hex.EncodeToString(sum[:])
+			ilangEscID = gr.EscalationID
+			if in.ContextAttrs == nil {
+				in.ContextAttrs = make(map[string]string, 1)
+			}
+			in.ContextAttrs["ilang_operator_approved"] = gr.EscalationID
 		}
 	}
 

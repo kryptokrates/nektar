@@ -130,6 +130,7 @@ func buildRulesGroup(h Handlers) *cobra.Command {
 		legacyLeaf("gate", "PreToolUse harness hook or proof-gated HTTP proxy", h.Gate),
 		legacyLeaf("eval", "Run offline memory-poisoning & exfiltration eval suite", h.Eval),
 		legacyLeaf("clearance", "Mint a scoped, expiring Handoff Key", h.Clearance),
+		prefixedLegacyLeaf("glass-wall", "Manage the 3-Zone Glass Wall (status, mode, allow, remove, allow-once, deny, learn, suggest)", []string{"glass-wall"}, h.Rules),
 	)
 	return grp
 }

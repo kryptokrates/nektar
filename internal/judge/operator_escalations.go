@@ -113,6 +113,8 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 			detail = "An operator explicitly declined this escalated door unlock request. The secret remained sealed in bsecret://."
 		case "ilang_judge":
 			detail = "An operator explicitly declined this escalated iLang judgment referral. No PROVEN receipt was issued."
+		case "gate_strict":
+			detail = "An operator explicitly declined this strict Glass Wall tool request. No PROVEN receipt was issued."
 		}
 		fail := core.NewPermissionDeniedFailure("ERR_OPERATOR_DECLINED", "Declined by Operator", detail)
 		fail.EscalationID = rec.ID
@@ -132,8 +134,10 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 		return s.reenterDoorUnlockEscalation(ctx, rec, finalize), nil
 	case "ilang_judge":
 		return s.reenterILangJudgeEscalation(ctx, rec, finalize), nil
+	case "gate_strict":
+		return s.reenterGateStrictEscalation(ctx, rec, finalize), nil
 	default:
-		fail := core.NewInvalidRequestFailure("ERR_UNSUPPORTED_ESCALATION_KIND", "Unsupported Escalation Kind", "Only door_unlock and ilang_judge operator escalations are supported.")
+		fail := core.NewInvalidRequestFailure("ERR_UNSUPPORTED_ESCALATION_KIND", "Unsupported Escalation Kind", "Only door_unlock, ilang_judge, and gate_strict operator escalations are supported.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "unsupported escalation kind: "+rec.Kind, &fail, nil, nil), nil
 	}

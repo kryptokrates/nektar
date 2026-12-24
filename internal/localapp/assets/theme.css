@@ -446,16 +446,27 @@ code, pre, .mono {
 .dia-group.vault { fill: var(--vault); }
 .dia-line { fill: none; stroke-width: 2; stroke-linecap: round; }
 .dia-line.ok { stroke: rgba(247, 153, 27, 0.36); }
-.dia-line.bad { stroke: rgba(248, 113, 113, 0.32); stroke-dasharray: 5 5; }
-.dia-line.warn { stroke: rgba(196, 181, 253, 0.32); stroke-dasharray: 5 5; }
+.dia-line.bad { stroke: rgba(248, 113, 113, 0.34); stroke-dasharray: 5 5; }
+.dia-line.pub { stroke: rgba(74, 222, 128, 0.34); }
+.dia-line.work { stroke: rgba(247, 153, 27, 0.34); }
+.dia-line.warn { stroke: rgba(196, 181, 253, 0.34); stroke-dasharray: 5 5; }
+.dia-line.hot { stroke-width: 2.8; stroke-dasharray: 6 6; animation: dia-flow 0.9s linear infinite; }
+.dia-line.ok.hot { stroke: var(--amber-hi); }
+.dia-line.pub.hot { stroke: var(--ok); }
+.dia-line.work.hot { stroke: var(--amber-hi); }
+.dia-line.bad.hot { stroke: var(--bad); }
+.dia-line.warn.hot { stroke: var(--vault); }
+@keyframes dia-flow { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 .dia-dot { fill: var(--amber-hi); filter: drop-shadow(0 0 6px var(--amber)); }
 .dia-dot.bad { fill: var(--bad); filter: drop-shadow(0 0 6px var(--bad)); }
 .dia-dot.warn { fill: var(--vault); filter: drop-shadow(0 0 6px var(--vault)); }
 .dia-node { cursor: pointer; }
 .dia-node rect { fill: var(--surf2); stroke: var(--line2); stroke-width: 1.3; transition: stroke 150ms var(--ease), fill 150ms var(--ease); }
 .dia-node:hover rect { stroke: var(--amber); fill: var(--hover); }
-.dia-node.pulse-hot rect { stroke: var(--amber-hi); stroke-width: 2; }
+.dia-node.pulse-hot rect { stroke: var(--amber-hi); stroke-width: 2.2; }
 .dia-node.bad rect { stroke: var(--bad-line); fill: var(--bad-soft); }
+.dia-node.zone-public-node rect { stroke: var(--ok-line); fill: var(--ok-soft); }
+.dia-node.zone-work-node rect { stroke: var(--amber-line); fill: var(--amber-soft); }
 .dia-node.warn rect { stroke: var(--vault-line); fill: var(--vault-soft); }
 .dia-name { font-size: 14px; font-weight: 600; fill: var(--ink); }
 .dia-sub { font-size: 12px; fill: var(--mut); font-family: 'JetBrains Mono', monospace; }
@@ -732,10 +743,15 @@ code, pre, .mono {
 
 .todo-item { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .todo-item:last-child { border-bottom: 0; }
-.pulse-item { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 12.5px; cursor: pointer; }
+.pulse-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.pulse-filters .select-input { padding: 4px 7px; font-size: 12px; }
+.pulse-scroll { max-height: 360px; overflow-y: auto; padding-right: 3px; }
+.pulse-item { display: flex; align-items: center; gap: 7px; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 12px; cursor: pointer; }
+.pulse-item:hover { background: var(--surf2); }
 .pulse-item:last-child { border-bottom: 0; }
-.pulse-time { font-family: 'JetBrains Mono', monospace; color: var(--mut2); font-size: 11.5px; }
-.pulse-topic { font-weight: 600; color: var(--ink); }
+.pulse-time { font-family: 'JetBrains Mono', monospace; color: var(--mut2); font-size: 11px; flex-shrink: 0; }
+.pulse-topic { font-weight: 600; color: var(--ink); flex-shrink: 0; }
+.pulse-zone { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--mut2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; flex-shrink: 0; }
 .pulse-msg { flex: 1; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty-quiet { color: var(--mut2); font-size: 12.5px; padding: 8px 2px; }
 

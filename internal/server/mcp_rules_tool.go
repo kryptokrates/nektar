@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 const dockedWorkingMemoryMaxTier = 25
@@ -55,6 +56,9 @@ type MCPRulesInput struct {
 	OfferID            string            `json:"offerId,omitempty"`
 	Title              string            `json:"title,omitempty"`
 	Summary            string            `json:"summary,omitempty"`
+	ILangSource        string            `json:"ilangSource,omitempty"`
+	Prose              string            `json:"prose,omitempty"`
+	Scope              string            `json:"scope,omitempty"`
 	Tunnel             bool              `json:"tunnel,omitempty"`
 	VerdictPriceSats   uint64            `json:"verdictPriceSats,omitempty"`
 	Query              string            `json:"query,omitempty"`
@@ -274,6 +278,17 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 			Anchor:  in.Anchor,
 		})
 
+	case "draft_rule":
+		draft, err := tb.mem.CreateRuleDraft(ctx, judge.CreateRuleDraftInput{
+			Space: in.Space, Shard: in.Shard, Scope: in.Scope, Prose: in.Prose, ILangSource: in.ILangSource, DraftedBy: CallerLabelFromContext(ctx),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "draft": draft, "note": "Queued as pending draft for human confirmation in Needs You (not armed yet)."}, nil
+	case "list_drafts":
+		drafts := tb.mem.ListRuleDrafts("pending")
+		return map[string]any{"ok": true, "count": len(drafts), "drafts": drafts}, nil
 	default:
 		maxT, err := resolveJudgeMaxZoneCap(ctx, in.MaxZone, in.MaxTier)
 		if err != nil {

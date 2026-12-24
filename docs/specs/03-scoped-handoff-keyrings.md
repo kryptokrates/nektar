@@ -46,7 +46,7 @@ Let an agent owner or team hand off or audit **one exact slice of an Agent Brain
 
 1. **Seal on Write:** `Manager.SealFragmentGGM` (`nektar-core/lattice/keyring.go:141`) derives `(AccessZone, Epoch)` + `(Domain, Epoch)` keys from `shardMaster` and seals ciphertext (`SchemeV4GGM`).
 2. **Mint Scoped Handoff Key:** `Manager.IssueKeyRing` (`keyring.go:308`) -> `buildClearanceGrant` (`:230`) computes `CoverGGMEpochInterval` seeds for only the allowed zones (e.g. `Public` + `Working Memory`, omitting `Locked Vault`) and `[MinEpoch..MaxEpoch]`, commits secret-free `ClearanceRoot`, and signs with the node authority key.
-3. **Keyless Open / Replay Across Both Memory Spaces & LawBooks:** Teammate or auditor passes `KeyRing` into `App.ExportScopedBrainZip` (`nektar-memory/internal/service/keyring_brain_zip.go:219`, verified offline by `VerifyScopedBrainZip` at `:289`), `ExportLawBookZip` (`nektar/internal/judge/lawbook_export.go:120`), or `EvaluateLawBookWithKeyRing`; records outside `[MinEpoch..MaxEpoch]` or in `Locked Vault` stay cryptographically opaque.
+3. **Keyless Open / Replay Across Both Memory Spaces & LawBooks:** Teammate or auditor passes `KeyRing` into `App.ExportScopedBrainZip` (`nektar-memory/internal/service/keyring_brain_zip.go:78`, verified offline by `VerifyScopedBrainZip` at `:82`), `ExportLawBookZip` (`nektar/internal/judge/lawbook_export.go:120`), or `EvaluateLawBookWithKeyRing`; records outside `[MinEpoch..MaxEpoch]` or in `Locked Vault` stay cryptographically opaque.
 
 ## 3am Incident Runbook
 

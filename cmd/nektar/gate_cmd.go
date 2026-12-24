@@ -20,6 +20,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -607,6 +608,12 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	if mode != "strict" && mode != "guardrail" {
 		return fmt.Errorf("invalid -mode %q (expected strict or guardrail)", *modeFlag)
 	}
+	modeExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" {
+			modeExplicit = true
+		}
+	})
 	effCred := strings.TrimSpace(*credPath)
 	if effCred == "" {
 		_, protectCred := resolveLocalGateIdentityAndCredPaths()
@@ -620,15 +627,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 	}
 	if *streamFlag {
-		return runGateStream(gateStreamConfig{
-			ClientFlag:     *clientFlag,
-			Mode:           mode,
-			EffCred:        effCred,
-			EffID:          strings.TrimSpace(*identityOverride),
-			ServerOverride: strings.TrimSpace(*serverOverride),
-			LedgerOverride: strings.TrimSpace(*ledgerOverride),
-			CacheTTL:       *cacheTTLFlag,
-		}, stdin, stdout)
+		return runGateStream(gateStreamConfig{ClientFlag: *clientFlag, Mode: mode, ModeExplicit: modeExplicit, EffCred: effCred, EffID: strings.TrimSpace(*identityOverride), ServerOverride: strings.TrimSpace(*serverOverride), LedgerOverride: strings.TrimSpace(*ledgerOverride), CacheTTL: *cacheTTLFlag}, stdin, stdout)
 	}
 
 	fallbackHarness := detectGateHarness(*clientFlag, gateHookPayload{})
@@ -692,10 +691,8 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	case "DENIED":
 		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Law Book %q for %s(%q)", targetShard, act.ToolClass, act.Target), rcptTok, stdout, stderr)
 	case "UNPROVABLE":
-		if mode == "guardrail" {
-			return emitGateDecision(act.Harness, true, fmt.Sprintf("UNPROVABLE allowed in guardrail mode (%s)", targetShard), rcptTok, stdout, stderr)
-		}
-		return emitGateDecision(act.Harness, false, fmt.Sprintf("UNPROVABLE blocked in strict fail-closed mode (%s)", targetShard), rcptTok, stdout, stderr)
+		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: bundle.PrincipalPubHex, Space: targetShard, ToolClass: act.ToolClass, Target: act.Target, TargetServer: targetServer, CLIMode: mode, CLIExplicit: modeExplicit, AuthFetch: af})
+		return emitGateDecision(act.Harness, allow, msg, rcptTok, stdout, stderr)
 	default:
 		return emitGateDecision(act.Harness, false, fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", verdict), rcptTok, stdout, stderr)
 	}

@@ -34,6 +34,7 @@ export const state = {
   clients: [],
   grants: {},
   escalations: [],
+  ruleDrafts: [],
   undoQueue: [],
   accessLog: [],
   activeSpace: "personal",
@@ -45,6 +46,10 @@ export const state = {
   lawOpts: {},
   lastPulseAgent: "",
   lastPulseAt: 0,
+  lastPulseByAgent: {},
+  lastPulseZoneAt: {},
+  lastPulseLawAt: 0,
+  liveEvents: [],
 };
 
 export function esc(val) {
@@ -171,12 +176,13 @@ async function safeGet(path, fallback = {}) {
 
 export async function refreshAll() {
   const sp = state.activeSpace || "personal";
-  const [host, jSt, wPay, escRes, mHealth, spRes, hygRes, defRes, lawRes, doorsRes, tdRes, clRes, grRes, graceRes, accRes] =
+  const [host, jSt, wPay, escRes, draftRes, mHealth, spRes, hygRes, defRes, lawRes, doorsRes, tdRes, clRes, grRes, graceRes, accRes, roCandRes] =
     await Promise.all([
       safeGet("/api/host/state", {}),
       safeGet("/api/judge/v1/status", { offline: true }),
       safeGet("/api/judge/v1/wallet/payments?limit=30", {}),
       safeGet("/api/judge/v1/escalations", {}),
+      safeGet("/api/judge/v1/rules/drafts?status=pending", { drafts: [] }),
       safeGet("/api/memory/v1/health", { offline: true }),
       safeGet("/api/memory/v1/spaces", {}),
       safeGet("/api/memory/v1/hygiene/summary", {}),
@@ -187,7 +193,8 @@ export async function refreshAll() {
       safeGet("/api/memory/v1/dock/clients", {}),
       safeGet("/api/memory/v1/dock/grants", {}),
       safeGet("/api/memory/v1/grace", {}),
-      safeGet("/api/memory/v1/access-log?limit=20", {}),
+      safeGet("/api/memory/v1/access-log?limit=200", {}),
+      safeGet(`/api/memory/v1/spaces/${encodeURIComponent(sp)}/ruled-out/candidates?limit=4`, {}),
     ]);
 
   state.host = host || {};
@@ -210,8 +217,10 @@ export async function refreshAll() {
   state.clients = clRes.clients || [];
   state.grants = grRes.grants || {};
   state.escalations = (escRes.escalations || []).filter((e) => !e.status || e.status === "pending");
+  state.ruleDrafts = (draftRes.drafts || []).filter((d) => !d.status || d.status === "pending");
   state.undoQueue = graceRes.items || graceRes.pending || [];
   state.accessLog = accRes.entries || accRes.records || [];
+  state.ruledOutCandidates = roCandRes.candidates || [];
 
   if (!state.spaceUserSelected) {
     const cwdSp = state.host.cwdSpace || "personal";
@@ -236,7 +245,7 @@ function renderShellChrome() {
   if (totalFrags > 0) { bBadge.textContent = String(totalFrags); bBadge.classList.remove("hidden"); }
   else bBadge.classList.add("hidden");
 
-  const lawCnt = ((state.activeLaw && state.activeLaw.activeLaw) || []).length;
+  const lawCnt = ((state.activeLaw && state.activeLaw.activeLaw) || []).length + (state.ruleDrafts || []).length;
   const lBadge = document.getElementById("badge-law");
   if (lawCnt > 0) { lBadge.textContent = String(lawCnt); lBadge.classList.remove("hidden"); }
   else lBadge.classList.add("hidden");
@@ -434,6 +443,65 @@ export function openNewFragmentModal(opts = {}) {
   );
 }
 
+export function openNewRuledOutModal(opts = {}) {
+  const sp = opts.space || state.activeSpace || "personal";
+  openModal(
+    `Rule Out a Dead End · ${sp}`,
+    `<form id="ro-form" class="form-stack">
+      <div class="section-sub">Stops future AI sessions from re-suggesting something you already rejected. Saved as a plain-English warning by default.</div>
+      <div>
+        <label class="field-label">What we ruled out</label>
+        <input id="ro-rejected" class="text-input" required type="text" value="${esc(opts.rejected || "")}" placeholder="e.g. Redis cache for billing retries">
+      </div>
+      <div>
+        <label class="field-label">Why</label>
+        <input id="ro-reason" class="text-input" required type="text" value="${esc(opts.reason || "")}" placeholder="e.g. caused double charges on restart">
+      </div>
+      <div>
+        <label class="field-label">Use instead (optional)</label>
+        <input id="ro-instead" class="text-input" type="text" value="${esc(opts.useInstead || "")}" placeholder="e.g. SQLite WAL queue">
+      </div>
+      <label class="section-sub" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input id="ro-all" type="checkbox"${opts.allProjects ? " checked" : ""}>
+        Apply across <strong>all projects</strong> (Personal Space)
+      </label>
+      <label class="section-sub" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input id="ro-gate" type="checkbox">
+        Also enforce in <code>nektar gate</code> (hard-blocks matching tool calls outside the AI)
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px">
+        <button type="button" class="ghost-btn sm" id="ro-cancel">Cancel</button>
+        <button type="submit" class="primary-btn sm">Save Ruled Out</button>
+      </div>
+    </form>`,
+    (root) => {
+      root.querySelector("#ro-cancel").onclick = closeModal;
+      root.querySelector("#ro-form").onsubmit = async (ev) => {
+        ev.preventDefault();
+        try {
+          const allProjects = root.querySelector("#ro-all").checked;
+          const res = await apiFetch(`/api/memory/v1/spaces/${encodeURIComponent(sp)}/ruled-out`, {
+            method: "POST",
+            body: {
+              space: sp,
+              allProjects,
+              rejected: root.querySelector("#ro-rejected").value.trim(),
+              reason: root.querySelector("#ro-reason").value.trim(),
+              useInstead: root.querySelector("#ro-instead").value.trim(),
+              enforceGate: root.querySelector("#ro-gate").checked,
+            },
+          });
+          closeModal();
+          const label = res.card?.enforcedGate ? "Saved & enforced in gate" : "Saved Ruled Out card";
+          showToast(`${label} (${res.card?.space || sp}#${res.card?.seq || ""})`);
+          await refreshAll();
+          if (state.activeTab === "brain") renderBrainView({ selectSeq: res.card?.seq });
+        } catch (e) { showToast(e.message, true); }
+      };
+    }
+  );
+}
+
 /* ---------------- PROMOTE FRAGMENT TO ACTIVE LAW MODAL ---------------- */
 export function openPromoteToLawModal(space, seq, previewText = "") {
   openModal(
@@ -597,18 +665,100 @@ export function applyTheme(pref) {
   document.documentElement.dataset.theme = pref === "auto" ? (sysDark ? "dark" : "light") : pref;
 }
 
-function connectSSE() {
+function normalizeAgentKey(raw) {
+  const s = String(raw || "").toLowerCase().trim();
+  if (["claude", "claude-code", "claudecode"].includes(s)) return "claude";
+  if (["codex", "codex-cli", "codexcli"].includes(s)) return "codex";
+  if (["gemini", "gemini-cli", "geminicli"].includes(s)) return "gemini";
+  if (["antigravity", "agy"].includes(s)) return "antigravity";
+  if (["hermes", "hermes-agent", "hermesagent"].includes(s)) return "hermes";
+  if (["openclaw", "open-claw", "open_claw", "openbot", "open-bot", "open_bot"].includes(s)) return "openclaw";
+  return s;
+}
+
+function recordIncomingLiveEvent(source, raw) {
+  const topic = String(raw.topic || source || "");
+  if (topic === "connected" || topic === "keepalive") return false;
+  const p = (raw.payload && typeof raw.payload === "object") ? raw.payload : raw;
+  const now = Date.now();
+  const ts = Number(p.atUnix || raw.atUnix || 0) > 0
+    ? Number(p.atUnix || raw.atUnix) * 1000
+    : (Number(raw.ts || 0) > 0 ? Number(raw.ts) * 1000 : now);
+  const rawAgent = p.agent || p.client || p.actor || raw.agent || raw.client || (source === "judge" ? "judge" : "");
+  const agKey = normalizeAgentKey(rawAgent);
+
+  if (agKey) {
+    state.lastPulseAgent = agKey;
+    state.lastPulseAt = now;
+    state.lastPulseByAgent[agKey] = now;
+  }
+  const tier = p.derivedTier !== undefined ? Number(p.derivedTier) : (raw.tier !== undefined ? Number(raw.tier) : NaN);
+  const kindLow = String(raw.kind || p.verdict || p.decision || p.op || "").toLowerCase();
+  const topicLow = topic.toLowerCase();
+  let zone = "";
+  if (kindLow === "unseal" || topicLow.includes("vault") || topicLow.includes("door") || (!Number.isNaN(tier) && tier >= 80)) {
+    zone = "Locked Vault";
+  } else if (kindLow === "export" || topicLow.includes("public") || (!Number.isNaN(tier) && tier === 0 && !topicLow.startsWith("adjudication:"))) {
+    zone = "Public";
+  } else if (topicLow.startsWith("shard:") || source === "memory") {
+    zone = "Working Memory";
+  }
+  if (zone) state.lastPulseZoneAt[zone] = now;
+  if (source === "gate" || source === "judge" || topicLow.startsWith("adjudication:") || topicLow.startsWith("policy:") || topicLow.includes("brc181")) {
+    state.lastPulseLawAt = now;
+  }
+
+  let badge = String(p.verdict || p.decision || p.op || raw.kind || source || "EVENT").toUpperCase();
+  if (badge === "ALLOW" || badge === "ALLOWED") badge = "PROVEN";
+  if (badge === "BLOCK") badge = "BLOCKED";
+  if (topicLow.includes("escalation_created")) badge = "ESCALATED";
+  const shard = p.shard || p.ruleSpace || p.space || "";
+  const label = p.why || (shard ? `${shard}${p.toolClass ? ` · ${p.toolClass}` : ""}` : topic || source);
+  const evKey = `${source}|${raw.seq || 0}|${ts}|${agKey}|${badge}|${label}`;
+  if (state.liveEvents.some((e) => e.key === evKey)) return true;
+
+  state.liveEvents.unshift({
+    key: evKey,
+    source,
+    ts,
+    agent: agKey || source,
+    zone,
+    badge,
+    label,
+    topic,
+    receipt: p.receipt || "",
+  });
+  if (state.liveEvents.length > 200) state.liveEvents.length = 200;
+  return true;
+}
+
+let sseRefreshTimer = null;
+function scheduleSSERefresh() {
+  clearTimeout(sseRefreshTimer);
+  sseRefreshTimer = setTimeout(() => { refreshAll(); }, 220);
+}
+
+function connectSSEStream(url, source) {
   try {
-    const es = new EventSource(`/api/memory/events?s=${encodeURIComponent(boot.session || "")}`);
+    const es = new EventSource(url);
     es.onmessage = (ev) => {
       try {
         const d = JSON.parse(ev.data || "{}");
-        state.lastPulseAgent = d.client || d.actor || "agent";
-        state.lastPulseAt = Date.now();
-      } catch {}
-      refreshAll();
+        if (!recordIncomingLiveEvent(source, d)) return;
+      } catch {
+        return;
+      }
+      if (state.activeTab === "live") renderCurrentView(false);
+      scheduleSSERefresh();
     };
   } catch {}
+}
+
+function connectSSE() {
+  const s = encodeURIComponent(boot.session || "");
+  connectSSEStream(`/api/host/memory-events?s=${s}`, "memory");
+  connectSSEStream(`/api/host/judge-events?s=${s}`, "judge");
+  connectSSEStream(`/api/host/gate-events?s=${s}`, "gate");
 }
 
 function bindShellEvents() {

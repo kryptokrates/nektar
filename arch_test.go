@@ -21,7 +21,8 @@ var packageLayer = map[string]int{
 	// Layer 0: pure-Go shell AST canonicalizer.
 	"shellcanon": 0,
 
-	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, iLang compiler packs.
+	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, iLang compiler packs, 3-Zone Firewall.
+	"firewall":  1,
 	"ilangpack": 1,
 	"policy":    1,
 	"reasoning": 1,
@@ -189,8 +190,8 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 					t.Errorf("%s: forbidden dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, render, shellcanon, ilangpack, offers, and offline verifycore packages must never make outbound HTTP calls.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "shellcanon" || pkg == "ilangpack" || pkg == "offers") && p == "net/http" {
+			// Glass Wall invariant: formal logic, policy, render, shellcanon, firewall, ilangpack, offers, and offline verifycore packages must never make outbound HTTP calls.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "shellcanon" || pkg == "firewall" || pkg == "ilangpack" || pkg == "offers") && p == "net/http" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
 			if pkg == "verifycore" && (p == "github.com/lightwebinc/bdns" || strings.HasPrefix(p, "github.com/lightwebinc/bdns/")) {
@@ -455,6 +456,7 @@ func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
 func TestArchAllowedDependencies(t *testing.T) {
 	allowed := map[string]map[string]bool{
 		"shellcanon":   {},
+		"firewall":     {"reasoning": true, "shellcanon": true},
 		"reasoning":    {},
 		"policy":       {"reasoning": true},
 		"render":       {"reasoning": true},
@@ -462,11 +464,11 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"verifycore":   {"policy": true, "reasoning": true, "render": true},
 		"offers":       {"reasoning": true, "verifycore": true},
 		"evalsuite":    {},
-		"judge":        {"ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "verifycore": true},
+		"judge":        {"firewall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "verifycore": true},
 		"verdictstore": {"ilangpack": true, "judge": true},
-		"server":       {"ilangpack": true, "judge": true, "policy": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
-		"cli":          {},
-		"localapp":     {},
+		"server":       {"firewall": true, "ilangpack": true, "judge": true, "policy": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
+		"cli":          {"firewall": true, "reasoning": true},
+		"localapp":     {"firewall": true},
 		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
 	}
 

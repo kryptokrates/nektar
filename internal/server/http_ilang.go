@@ -18,7 +18,11 @@ import (
 
 func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/rules/explain", a.withAuth(http.HandlerFunc(a.handleExplainRules)))
+	mux.Handle("GET /v1/rules/drafts", a.withAuth(http.HandlerFunc(a.handleListRuleDrafts)))
+	mux.Handle("POST /v1/rules/drafts", a.withAuth(http.HandlerFunc(a.handleCreateRuleDraft)))
+	mux.Handle("POST /v1/rules/drafts/{id}/decide", a.withOperatorAuth(http.HandlerFunc(a.handleDecideRuleDraft)))
 	mux.Handle("POST /v1/ilang/compile", a.withAuth(http.HandlerFunc(a.handleILangCompile)))
+	mux.Handle("POST /v1/ilang/apply-source", a.withOperatorAuth(http.HandlerFunc(a.handleILangApplySource)))
 	mux.Handle("GET /v1/ilang/packs", a.withAuth(http.HandlerFunc(a.handleILangPacksList)))
 	mux.Handle("POST /v1/ilang/packs/install-hub", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackInstallHub)))
 	mux.Handle("POST /v1/ilang/packs/{id}/apply", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackApply)))
@@ -403,4 +407,58 @@ func (a *App) handleHubOfferQueryPaid(w http.ResponseWriter, r *http.Request) {
 		"ok":     true,
 		"result": res,
 	})
+}
+
+func (a *App) handleListRuleDrafts(w http.ResponseWriter, r *http.Request) {
+	st := strings.TrimSpace(r.URL.Query().Get("status"))
+	if st == "" {
+		st = "pending"
+	}
+	drafts := a.mem.ListRuleDrafts(st)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(drafts), "drafts": drafts})
+}
+
+func (a *App) handleCreateRuleDraft(w http.ResponseWriter, r *http.Request) {
+	var in judge.CreateRuleDraftInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.DraftedBy) == "" {
+		in.DraftedBy = CallerLabelFromContext(r.Context())
+	}
+	draft, err := a.mem.CreateRuleDraft(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "draft": draft})
+}
+
+func (a *App) handleDecideRuleDraft(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Approve bool `json:"approve"` }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := a.mem.DecideRuleDraft(r.Context(), r.PathValue("id"), req.Approve)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleILangApplySource(w http.ResponseWriter, r *http.Request) {
+	var in judge.CommitILangRuleInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := a.mem.CommitOwnerILangRule(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

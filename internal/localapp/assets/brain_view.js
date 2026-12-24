@@ -9,6 +9,7 @@ import {
   closeModal,
   switchTab,
   openNewFragmentModal,
+  openNewRuledOutModal,
   openPromoteToLawModal,
   refreshAll,
 } from "./app.js";
@@ -22,6 +23,7 @@ const brainState = {
   since: "",
   domain: "",
   zone: "",
+  ruledOutOnly: false,
   whyOpen: false,
   selectedSeq: 0,
   revealedVaultSeq: 0,
@@ -120,7 +122,9 @@ function zoneBadgeClass(z) {
 
 function paintBrainStage(root, sp) {
   const vr = brainState.viewRes || { fragments: [] };
-  const frags = vr.fragments || [];
+  const allFrags = vr.fragments || [];
+  const isRuledOut = (f) => f && (f.class === "ruled_out" || String(f.previewText || "").includes("::EXCLUDE{"));
+  const frags = brainState.ruledOutOnly ? allFrags.filter(isRuledOut) : allFrags;
   const sel = frags.find((f) => f.seq === brainState.selectedSeq) || null;
   const laws = (state.activeLaw && state.activeLaw.activeLaw) || [];
   const spObj = state.spaces.find((s) => (s.repo || s.name) === sp) || { state: "active" };
@@ -192,10 +196,11 @@ function paintBrainStage(root, sp) {
           <div class="frag-meta">
             <span class="pill ${zoneBadgeClass(f.accessZone)}">${esc(f.accessZone)}</span>
             <span class="pill mono">${esc(f.domain || "default")}</span>
+            ${isRuledOut(f) ? `<span class="pill pill-bad">RULED OUT</span>` : ""}
             ${f.enforcedGate ? `<span class="pill pill-ok">ACTIVE LAW</span>` : ""}
             ${f.isAuthority ? `<span class="pill pill-amber">AUTHORITY</span>` : ""}
             ${f.authorityConflictSeq ? `<span class="pill pill-bad">⚠ CONFLICTS #${f.authorityConflictSeq}</span>` : ""}
-            ${f.freshnessStatus === "drifted" || f.freshnessStatus === "stale" ? `<span class="pill pill-warn">${esc(f.freshnessStatus)}</span>` : ""}
+            ${f.freshnessStatus === "drifted" || f.freshnessStatus === "stale" ? `<span class="pill pill-warn">${isRuledOut(f) ? "RE-CHECK" : esc(f.freshnessStatus)}</span>` : ""}
             ${f.paused ? `<span class="pill pill-warn">PAUSED</span>` : ""}
             ${sigPills}
           </div>
@@ -226,6 +231,8 @@ function paintBrainStage(root, sp) {
           <option value="untrusted"${viewerVal === "untrusted" ? " selected" : ""}>View as: Untrusted Webpage/DM</option>
           ${krOpts}
         </select>
+        <button id="br-ro-btn" class="${brainState.ruledOutOnly ? "primary-btn" : "ghost-btn"} sm" type="button">Ruled Out</button>
+        <button id="br-ro-new" class="ghost-btn sm" type="button">+ Ruled Out</button>
         <button id="br-why-btn" class="ghost-btn sm" type="button">${brainState.whyOpen ? "Hide Signals" : "Why these?"}</button>
         <button id="br-keys-btn" class="ghost-btn sm" type="button">Handoff Keys (${brainState.keyrings.length})</button>
         <button id="br-triage-btn" class="ghost-btn sm" type="button">Hygiene</button>
@@ -333,6 +340,8 @@ function bindBrainEvents(root, sp, sel, spPaused) {
     brainState.revealedVaultSeq = 0;
     renderBrainView();
   };
+  root.querySelector("#br-ro-btn").onclick = () => { brainState.ruledOutOnly = !brainState.ruledOutOnly; brainState.selectedSeq = 0; renderBrainView(); };
+  root.querySelector("#br-ro-new").onclick = () => openNewRuledOutModal({ space: sp });
   root.querySelector("#br-why-btn").onclick = () => { brainState.whyOpen = !brainState.whyOpen; renderBrainView(); };
   root.querySelector("#br-keys-btn").onclick = () => openHandoffKeysManagerModal(sp);
   root.querySelector("#br-triage-btn").onclick = () => openHygieneTriageModal(sp);
@@ -402,14 +411,44 @@ function bindBrainEvents(root, sp, sel, spPaused) {
 
   const actRef = root.querySelector("#br-act-refute");
   if (actRef) {
-    actRef.onclick = async () => {
-      try {
-        await apiFetch("/api/memory/v1/hygiene/supersede", { method: "POST", body: { space: sp, seq: sel.seq, newText: "", reason: "Refuted by Owner in Brain view" } });
-        showToast(`Refuted fragment ${sp}#${sel.seq} append-only`);
-        brainState.selectedSeq = 0;
-        await refreshAll();
-        renderBrainView();
-      } catch (e) { showToast(e.message, true); }
+    actRef.onclick = () => {
+      openModal(
+        `Refute Fragment ${sp}#${sel.seq}`,
+        `<div class="form-stack">
+          <div class="section-sub">Retracts <code>${esc(sp)}#${sel.seq}</code> append-only (history stays auditable).</div>
+          <label class="field-label">Why is this wrong or ruled out?</label>
+          <input id="rf-why" class="text-input" type="text" value="Refuted by Owner in Brain view">
+          <label class="section-sub" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input id="rf-ro" type="checkbox" checked>
+            Also save a <strong>Ruled Out</strong> warning so future AIs stop retrying it
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button id="rf-cancel" type="button" class="ghost-btn sm">Cancel</button>
+            <button id="rf-go" type="button" class="primary-btn sm">Refute</button>
+          </div>
+        </div>`,
+        (mroot) => {
+          mroot.querySelector("#rf-cancel").onclick = closeModal;
+          mroot.querySelector("#rf-go").onclick = async () => {
+            const why = mroot.querySelector("#rf-why").value.trim() || "Refuted by Owner";
+            const saveRO = mroot.querySelector("#rf-ro").checked;
+            try {
+              await apiFetch("/api/memory/v1/hygiene/supersede", { method: "POST", body: { space: sp, seq: sel.seq, newText: "", reason: why } });
+              if (saveRO) {
+                await apiFetch(`/api/memory/v1/spaces/${encodeURIComponent(sp)}/ruled-out`, {
+                  method: "POST",
+                  body: { space: sp, rejected: firstLineSummary(sel.previewText, `Fragment #${sel.seq}`), reason: why },
+                });
+              }
+              closeModal();
+              showToast(saveRO ? `Refuted ${sp}#${sel.seq} & saved Ruled Out warning` : `Refuted fragment ${sp}#${sel.seq}`);
+              brainState.selectedSeq = 0;
+              await refreshAll();
+              renderBrainView();
+            } catch (e) { showToast(e.message, true); }
+          };
+        }
+      );
     };
   }
   const actPause = root.querySelector("#br-act-pause");

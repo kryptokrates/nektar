@@ -24,9 +24,9 @@ Intercept destructive tool actions and secret leaks **outside** the LLM before d
 - **I1 — Shell & Symlink Canonicalization Before Adjudication:** Obfuscation (launchers, flag aliases, pipes-to-shell, symlinked paths) is normalized before any rule or fence check.
   - Mechanism: `shellcanon.Analyze` (`nektar/internal/shellcanon/canonicalize.go:68`) unwraps `env`/`command`/`nohup`/`timeout`/`xargs`/`sudo`, normalizes `rm -fr` → `rm -rf`, `git push +ref` → `--force`, `curl|bash`/`eval` → `pipe-to-sh`; `resolveGateSymlinks` (`nektar/cmd/nektar/gate_cmd.go:122`) resolves symlinks via nearest existing ancestor *before* the fence or Mangle rules.
 - **I2 — Fail-Closed PreToolUse Gate & Self-Protection Fence:** Malformed input, missing credentials, unreachable Rules daemon (`:18420`), or credential/hook-config targets are rejected.
-  - Mechanism: `runGatePreToolUse` (`nektar/cmd/nektar/gate_cmd.go:562`) rejects empty/malformed stdin + `isSelfProtectedGateTarget` (`:621`) blocks `.cred.json`/`.identity.json`/`.env`/hook-config writes; bare permissive `ilang_mode` (`M1..M4`) from callers is ignored (`queryGateJudge`, `:512`).
+  - Mechanism: `runGatePreToolUse` (`nektar/cmd/nektar/gate_cmd.go:590`) rejects empty/malformed stdin + `isSelfProtectedGateTarget` (`:650`) blocks `.cred.json`/`.identity.json`/`.env`/hook-config writes; bare permissive `ilang_mode` (`M1..M4`) from callers is ignored (`queryGateJudge`, `:512`).
 - **I3 — Fail-Closed Secret Door Harvest & Push Scrub:** Plaintext `.env` / `env/ledger.env` and unharvested vendor tokens are blocked; `> [!LOCK]` blocks pass through to Locked Vault siphoning; harvest stores zero plaintext.
-  - Mechanism: `CheckPushSecretSafety` (`nektar-memory/internal/doors/doors.go:135`) raises `ErrPlaintextSecretRefused`; `HarvestMarkdownMap` (`harvest.go:220`) seals secrets into `bsecret://`, zeros raw buffers (`core.ZeroBytes`), stores zero plaintext in `HarvestReport`.
+  - Mechanism: `CheckPushSecretSafety` (`nektar-memory/internal/doors/doors.go:135`) raises `ErrPlaintextSecretRefused`; `HarvestMarkdownMap` (`harvest.go:173`) seals secrets into `bsecret://`, zeros raw buffers (`core.ZeroBytes`), stores zero plaintext in `HarvestReport`.
 - **I4 — Zero-Trusted-Boolean Governed Door Unlock:** Active device membership + revocation root are verified before decryption; owner-key pinning and `handoff_seq` ratchets are enforced server-side so unprivileged callers can never override or replay.
   - Mechanism: `VerifyMemberAndLookup` (`nektar-memory/internal/doors/doors.go:564`) checks hall membership (active, non-revoked devices) + `RevocationSMTRoot`; `ResolveOrPinDoorOwnerPub` / `AdvanceDoorHandoffSeqFloor` (`nektar/internal/judge/door_gate.go:130, 175`) pin owner pub and ratchet the floor against `::PROGRESS` replay.
 - **I5 — Bounded Pre-Hook Latency & Stale-Note Suppression:** Hooks stay invisible and never inject stale notes into prompts.
@@ -45,7 +45,7 @@ Intercept destructive tool actions and secret leaks **outside** the LLM before d
 
 ## Execution Spine
 
-1. **Hook Entry:** Agent fires `PreToolUse` JSON into `runGatePreToolUse` (`cmd/nektar/gate_cmd.go:562`) → `normalizeGatePayload` (`:293`).
+1. **Hook Entry:** Agent fires `PreToolUse` JSON into `runGatePreToolUse` (`cmd/nektar/gate_cmd.go:590`) → `normalizeGatePayload` (`:293`).
 2. **AST + Symlink Unwrap:** `resolveGateSymlinks` (`:122`) + `shellcanon.Analyze` (`shellcanon/canonicalize.go:68`) decompose compound commands and redirects into atomic `SubActions`.
 3. **Fence & Adjudicate:** Self-protection fence (`:621`) blocks credential/hook tampering locally; `queryGateJudge` (`:487`) evaluates every sub-action at `:18420` (`/v1/adjudicate`).
 4. **Secret Door Unlock (When Needed):** `VerifyMemberAndLookup` (`doors.go:564`) + `/v1/doors/adjudicate` (`door_gate.go:251`) verify active device, `handoff_seq` floor, and single-use `Top` Door OTP/grant before resolving `bsecret://` strictly in RAM.

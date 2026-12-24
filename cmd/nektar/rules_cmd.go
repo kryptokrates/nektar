@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/firewall"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -18,17 +20,16 @@ import (
 // cmdRules translates active safety rules and PolicyDAG clauses into plain human language
 // via render.ExplainMangleClauses (zero LLM, 1:1 deterministic AST translation).
 func cmdRules(args []string) error {
+	if len(args) > 0 && (strings.EqualFold(args[0], "glass-wall") || strings.EqualFold(args[0], "firewall")) {
+		var u, tok string
+		if info, ok := detectDaemon("", ""); ok && info != nil {
+			u, tok = info.URL, resolveLiveOperatorToken(info)
+		}
+		return firewall.RunRulesFirewallCLI(context.Background(), args[1:], cli.BuildFirewallCLIDeps(u, tok, os.Stdout, os.Stderr))
+	}
 	fs := flag.NewFlagSet("rules", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), `Usage: nektar rules [flags]
-
-Inspect your active Safety Shield rules in plain English (or list built-in zero-Datalog packs):
-  nektar rules           Show active safety rules in plain English
-  nektar rules --packs   List the 5 built-in zero-Datalog safety packs
-  nektar rules --raw     Include underlying Mangle Horn clauses & Merkle roots
-
-Flags:
-`)
+		fmt.Fprintf(fs.Output(), "Usage: nektar rules [glass-wall|flags]\n  nektar rules | --packs | --raw | glass-wall <status|mode|allow|remove|allow-once|deny|learn|suggest>\n")
 		fs.PrintDefaults()
 	}
 

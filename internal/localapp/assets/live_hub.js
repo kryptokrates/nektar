@@ -11,36 +11,237 @@ import {
   refreshAll,
 } from "./app.js";
 
+const liveFilterState = {
+  agent: "",
+  zone: "",
+  outcome: "",
+};
+
+const KNOWN_AGENT_LABELS = {
+  claude: "Claude Code",
+  cursor: "Cursor",
+  codex: "Codex CLI",
+  gemini: "Gemini CLI",
+  antigravity: "Antigravity",
+  hermes: "Hermes",
+  openclaw: "OpenClaw",
+};
+
+function normAgentID(raw) {
+  const s = String(raw || "").toLowerCase().trim();
+  if (["claude", "claude-code", "claudecode"].includes(s)) return "claude";
+  if (["codex", "codex-cli", "codexcli"].includes(s)) return "codex";
+  if (["gemini", "gemini-cli", "geminicli"].includes(s)) return "gemini";
+  if (["antigravity", "agy"].includes(s)) return "antigravity";
+  if (["hermes", "hermes-agent", "hermesagent"].includes(s)) return "hermes";
+  if (["openclaw", "open-claw", "open_claw", "openbot", "open-bot", "open_bot"].includes(s)) return "openclaw";
+  return s;
+}
+
+function collectConnectedAgents(nowMs) {
+  const byId = new Map();
+  const upsert = (rawId, patch) => {
+    const id = normAgentID(rawId);
+    if (!id || id === "gate" || id === "judge" || id === "memory") return;
+    const prev = byId.get(id) || {
+      id,
+      label: KNOWN_AGENT_LABELS[id] || String(rawId || id),
+      docked: false,
+      armed: false,
+      calls: 0,
+      lastSeenMs: 0,
+    };
+    if (patch.label) prev.label = patch.label;
+    if (patch.docked) prev.docked = true;
+    if (patch.armed) prev.armed = true;
+    if (patch.calls && patch.calls > prev.calls) prev.calls = patch.calls;
+    if (patch.lastSeenMs && patch.lastSeenMs > prev.lastSeenMs) prev.lastSeenMs = patch.lastSeenMs;
+    byId.set(id, prev);
+  };
+
+  for (const c of state.clients || []) {
+    const ls = Number(c.lastSeenAt || c.lastSeenUnix || 0);
+    const seen = Boolean(c.docked || c.calls > 0 || ls > 0);
+    if (!seen) continue;
+    upsert(c.id || c.name, {
+      label: c.label || "",
+      docked: Boolean(c.docked),
+      calls: Number(c.calls || 0),
+      lastSeenMs: ls > 0 ? (ls > 1e12 ? ls : ls * 1000) : 0,
+    });
+  }
+  for (const rawArmed of state.host.armedClients || []) {
+    upsert(rawArmed, { armed: true });
+  }
+  for (const g of state.host.gate || []) {
+    upsert(g.agent, { lastSeenMs: Number(g.atUnix || 0) * 1000 });
+  }
+  for (const a of state.accessLog || []) {
+    upsert(a.client, { lastSeenMs: Number(a.ts || 0) * 1000 });
+  }
+  for (const ev of state.liveEvents || []) {
+    upsert(ev.agent, { lastSeenMs: Number(ev.ts || 0) });
+  }
+
+  const list = Array.from(byId.values()).map((a) => {
+    const pulseAt = Number((state.lastPulseByAgent && state.lastPulseByAgent[a.id]) || 0);
+    const hot = nowMs - pulseAt < 4000;
+    const statusParts = [];
+    if (a.docked && a.armed) statusParts.push("MCP + hooks");
+    else if (a.docked) statusParts.push("connected");
+    else if (a.armed) statusParts.push("hooks armed");
+    else statusParts.push("seen live");
+    if (a.lastSeenMs > 0) statusParts.push(formatAge(Math.floor(a.lastSeenMs / 1000)));
+    else if (a.calls > 0) statusParts.push(`${a.calls} session(s)`);
+    return Object.assign(a, { hot, sub: statusParts.join(" · ") });
+  });
+  list.sort((a, b) => (b.lastSeenMs - a.lastSeenMs) || a.label.localeCompare(b.label));
+  return list;
+}
+
+function buildUnifiedEvents() {
+  const events = [];
+  const seenGate = new Set();
+
+  for (const g of state.host.gate || []) {
+    const blocked = String(g.decision || "").toUpperCase() === "BLOCKED";
+    const why = String(g.why || g.ruleSpace || g.category || "Active Law");
+    const ts = Number(g.atUnix || 0) * 1000;
+    const ag = normAgentID(g.agent || "gate");
+    const badge = blocked ? "DENIED" : "PROVEN";
+    const lowWhy = why.toLowerCase();
+    const zone = (lowWhy.includes("vault") || lowWhy.includes("[!lock]")) ? "Locked Vault" : "Active Law";
+    seenGate.add(`${ts}|${ag}|${why}`);
+    events.push({
+      ts,
+      agent: ag || "gate",
+      zone,
+      label: why,
+      badge,
+      cls: blocked ? "pill-bad" : "pill-ok",
+      tab: "law",
+      source: "gate",
+    });
+  }
+
+  for (const a of state.accessLog || []) {
+    const fragRef = a.seq ? `${a.shard}#${a.seq}` : (a.shard || "brain");
+    const op = String(a.op || "recall").toLowerCase();
+    let zone = "Working Memory";
+    let badge = op.toUpperCase();
+    let cls = "pill-amber";
+    if (op === "unseal") { zone = "Locked Vault"; badge = "UNSEAL"; cls = "pill-vault"; }
+    else if (op === "export") { zone = "Public"; badge = "EXPORT"; cls = "pill-ok"; }
+    else if (op === "read") { badge = "RECALL"; cls = ""; }
+    else if (op === "write") { badge = "SAVED"; cls = "pill-ok"; }
+    events.push({
+      ts: Number(a.ts || 0) * 1000,
+      agent: normAgentID(a.client || "agent") || "agent",
+      zone,
+      label: fragRef,
+      badge,
+      cls,
+      tab: "brain",
+      seq: a.seq || 0,
+      source: "memory",
+    });
+  }
+
+  for (const ev of state.liveEvents || []) {
+    if (ev.source === "gate" && seenGate.has(`${ev.ts}|${ev.agent}|${ev.label}`)) continue;
+    const badge = String(ev.badge || "EVENT").toUpperCase();
+    let cls = "";
+    if (badge === "DENIED" || badge === "BLOCKED") cls = "pill-bad";
+    else if (badge === "PROVEN" || badge === "SAVED") cls = "pill-ok";
+    else if (badge === "UNPROVABLE" || badge === "ESCALATED") cls = "pill-amber";
+    else if (ev.zone === "Locked Vault") cls = "pill-vault";
+    events.push({
+      ts: Number(ev.ts || 0),
+      agent: normAgentID(ev.agent || ev.source) || ev.source,
+      zone: ev.zone || (ev.source === "judge" ? "Active Law" : "Working Memory"),
+      label: ev.label || ev.topic || ev.source,
+      badge,
+      cls,
+      tab: ev.source === "memory" ? "brain" : "law",
+      source: ev.source,
+    });
+  }
+
+  events.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  return events;
+}
+
 export function renderLiveView() {
   const root = document.getElementById("view-live");
   if (!root) return;
 
+  const nowMs = Date.now();
+  const cutoff24hSec = Math.floor(nowMs / 1000) - 86400;
   const sp = state.activeSpace || "personal";
   const h = state.hygiene || {};
-  const totalFrags = Number(h.publicNotes || 0) + Number(h.workingMemoryNotes || 0) + Number(h.lockedVaultNotes || 0);
+  const publicCnt = Number(h.publicNotes || 0);
+  const workingCnt = Number(h.workingMemoryNotes || 0);
   const lockedCnt = Number(h.lockedVaultNotes || 0);
+  const totalFrags = publicCnt + workingCnt + lockedCnt;
   const doorsCnt = Object.keys((state.doorsHall && state.doorsHall.doors) || {}).length;
   const lawCnt = ((state.activeLaw && state.activeLaw.activeLaw) || []).length;
 
   const dig = state.defenseDigest || {};
-  const gateBlocked = (state.host.gate || []).filter((g) => String(g.decision || "").toUpperCase() === "BLOCKED").length;
+  const gateBlocked24h = (state.host.gate || []).filter(
+    (g) => String(g.decision || "").toUpperCase() === "BLOCKED" && Number(g.atUnix || 0) >= cutoff24hSec
+  ).length;
   const defBlocked = Number(dig.blockedInjections || 0) + Number(dig.blockedSizeAnomalies || 0) + Number(dig.blockedTamperAttempts || 0);
-  const totalBlocked24h = gateBlocked + defBlocked;
+  const totalBlocked24h = gateBlocked24h + defBlocked;
 
-  // Pick 3 representative agents on the left of the Startpage Hub SVG.
-  const docked = (state.clients || []).filter((c) => c.docked);
-  const defaults = [
-    { id: "claude", label: "Claude Code", sub: "saves & recalls fragments" },
-    { id: "cursor", label: "Cursor", sub: "recalls verified fixes" },
-    { id: "hermes", label: "Hermes", sub: "guarded 24/7 assistant" },
+  const agents = collectConnectedAgents(nowMs);
+  const leftCount = Math.max(1, agents.length);
+  const rightNodes = [
+    {
+      id: "hub-node-denied",
+      cls: "bad",
+      title: "Active Law Gate",
+      sub: `${totalBlocked24h} blocked (24h) · ${lawCnt} armed`,
+      hot: nowMs - Number(state.lastPulseLawAt || 0) < 4000,
+    },
+    {
+      id: "hub-node-public",
+      cls: "zone-public-node",
+      title: "Public Zone",
+      sub: `${publicCnt} fragment(s) · safe to share`,
+      hot: nowMs - Number((state.lastPulseZoneAt && state.lastPulseZoneAt["Public"]) || 0) < 4000,
+    },
+    {
+      id: "hub-node-working",
+      cls: "zone-work-node",
+      title: "Working Memory",
+      sub: `${workingCnt} private shared fragment(s)`,
+      hot: nowMs - Number((state.lastPulseZoneAt && state.lastPulseZoneAt["Working Memory"]) || 0) < 4000,
+    },
+    {
+      id: "hub-node-vault",
+      cls: "warn",
+      title: "Locked Vault & Doors",
+      sub: `${lockedCnt} [!LOCK] · ${doorsCnt} Secret Doors`,
+      hot: nowMs - Number((state.lastPulseZoneAt && state.lastPulseZoneAt["Locked Vault"]) || 0) < 4000,
+    },
   ];
-  const slots = [0, 1, 2].map((i) => {
-    const c = docked[i] || (state.clients || [])[i] || defaults[i];
-    const id = c.id || defaults[i].id;
-    const hot = Date.now() - (state.lastPulseAt || 0) < 4000 && String(state.lastPulseAgent || "").toLowerCase().includes(id);
-    const sub = c.docked ? (c.calls ? `${c.calls} session(s) · connected` : "connected · MCP + hooks") : (c.sub || "click to connect");
-    return { id, label: c.label || id, sub, hot };
-  });
+
+  const rowStep = 66;
+  const topPad = 68;
+  const bottomPad = 42;
+  const maxRows = Math.max(leftCount, rightNodes.length);
+  const innerH = Math.max(264, (maxRows - 1) * rowStep + 54);
+  const vbHeight = topPad + innerH + bottomPad;
+  const centerY = topPad + innerH / 2;
+
+  const agentY = (idx, total) => {
+    const span = (total - 1) * rowStep;
+    return centerY - span / 2 + idx * rowStep - 26;
+  };
+  const rightY = (idx) => {
+    const span = (rightNodes.length - 1) * rowStep;
+    return centerY - span / 2 + idx * rowStep - 26;
+  };
 
   const onlineLabel = state.judge.online && state.memory.online
     ? "Protected · Brain & Active Law"
@@ -51,15 +252,15 @@ export function renderLiveView() {
       <div class="stage-head">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="pill ${state.judge.online && state.memory.online ? "pill-ok" : "pill-warn"}">${esc(onlineLabel)}</span>
-          <span class="section-sub mono">${esc(sp)} · ${totalFrags} fragment(s) · ${lawCnt} Active Law gate(s)</span>
+          <span class="section-sub mono">${esc(sp)} · ${agents.length} agent(s) · ${totalFrags} fragment(s) · ${lawCnt} Active Law gate(s)</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px">
-          <span class="section-sub">${state.host.offline ? "Offline mode" : "Local loopback only"} · v${esc(state.host.version || "")}</span>
+          <span class="section-sub">${state.host.offline ? "Offline mode" : "Live SSE (Memory + Judge + Gate)"} · v${esc(state.host.version || "")}</span>
         </div>
       </div>
 
       <div class="dia-wrap" aria-label="Interactive Nektar Hub">
-        <svg class="dia" viewBox="0 22 1000 326" role="img">
+        <svg class="dia" viewBox="0 16 1000 ${vbHeight}" role="img">
           <defs>
             <radialGradient id="liveHubGlow" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stop-color="#f7991b" stop-opacity="0.28" />
@@ -67,53 +268,47 @@ export function renderLiveView() {
             </radialGradient>
           </defs>
 
-          <text class="dia-group" x="150" y="46" text-anchor="middle">Connected agents · click to simulate View-As</text>
-          <text class="dia-group bad" x="850" y="72" text-anchor="middle">Enforced outside the LLM</text>
-          <text class="dia-group vault" x="850" y="336" text-anchor="middle">Mathematically isolated</text>
+          <text class="dia-group" x="150" y="42" text-anchor="middle">Connected agents (${agents.length}) · click to inspect View-As</text>
+          <text class="dia-group" x="850" y="42" text-anchor="middle">Active Law &amp; 3 Access Zones</text>
 
-          <path id="lpA" class="dia-line ok" d="M260 100 C350 100 360 196 436 196" />
-          <path id="lpB" class="dia-line ok" d="M260 196 L436 196" />
-          <path id="lpC" class="dia-line ok" d="M260 292 C350 292 360 196 436 196" />
-          <path id="lpD" class="dia-line bad" d="M740 118 C650 118 640 196 564 196" />
-          <path id="lpE" class="dia-line warn" d="M740 274 C650 274 640 196 564 196" />
+          ${agents.length
+            ? agents.map((a, idx) => {
+                const y = agentY(idx, agents.length);
+                const cy = y + 26;
+                return `<path class="dia-line ok ${a.hot ? "hot" : ""}" d="M260 ${cy} C350 ${cy} 360 ${centerY} 436 ${centerY}" />
+                  <g class="dia-node ${a.hot ? "pulse-hot" : ""}" data-hub-agent="${esc(a.id)}">
+                    <rect x="34" y="${y}" width="226" height="52" rx="11" />
+                    <text class="dia-name" x="50" y="${y + 22}">${esc(a.label)}</text>
+                    <text class="dia-sub" x="50" y="${y + 39}">${esc(a.sub)}</text>
+                  </g>`;
+              }).join("")
+            : (() => {
+                const y = centerY - 26;
+                return `<g class="dia-node" id="hub-connect-empty">
+                  <rect x="34" y="${y}" width="226" height="52" rx="11" />
+                  <text class="dia-name" x="50" y="${y + 22}">No agents connected</text>
+                  <text class="dia-sub" x="50" y="${y + 39}">click to connect Claude / Cursor…</text>
+                </g>`;
+              })()}
 
-          <circle class="dia-dot" r="4.8"><animateMotion dur="2.4s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#lpA" /></animateMotion></circle>
-          <circle class="dia-dot" r="4.8"><animateMotion dur="2.4s" begin="0.8s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#lpB" /></animateMotion></circle>
-          <circle class="dia-dot" r="4.8"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#lpC" /></animateMotion></circle>
-          <circle class="dia-dot bad" r="4.8"><animateMotion dur="1.8s" repeatCount="indefinite" keyPoints="0;0.47" keyTimes="0;1" calcMode="linear"><mpath href="#lpD" /></animateMotion></circle>
-          <circle class="dia-dot warn" r="4.8"><animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" keyPoints="0;0.47" keyTimes="0;1" calcMode="linear"><mpath href="#lpE" /></animateMotion></circle>
-
-          ${slots.map((s, idx) => {
-            const y = [72, 168, 264][idx];
-            return `<g class="dia-node ${s.hot ? "pulse-hot" : ""}" data-hub-agent="${esc(s.id)}">
-              <rect x="40" y="${y}" width="220" height="56" rx="12" />
-              <text class="dia-name" x="58" y="${y + 24}">${esc(s.label)}</text>
-              <text class="dia-sub" x="58" y="${y + 43}">${esc(s.sub)}</text>
-            </g>`;
+          ${rightNodes.map((n, idx) => {
+            const y = rightY(idx);
+            const cy = y + 26;
+            const lineKind = n.cls === "bad" ? "bad" : n.cls === "warn" ? "warn" : n.cls === "zone-public-node" ? "pub" : "work";
+            return `<path class="dia-line ${lineKind} ${n.hot ? "hot" : ""}" d="M740 ${cy} C650 ${cy} 640 ${centerY} 564 ${centerY}" />
+              <g class="dia-node ${n.cls} ${n.hot ? "pulse-hot" : ""}" id="${esc(n.id)}">
+                <rect x="740" y="${y}" width="226" height="52" rx="11" />
+                <text class="dia-name" x="756" y="${y + 22}">${esc(n.title)}</text>
+                <text class="dia-sub" x="756" y="${y + 39}">${esc(n.sub)}</text>
+              </g>`;
           }).join("")}
 
-          <g class="dia-node bad" id="hub-node-denied">
-            <rect x="740" y="90" width="220" height="56" rx="12" />
-            <text class="dia-name" x="758" y="114">Active Law Gate</text>
-            <text class="dia-sub" x="758" y="133">${totalBlocked24h} blocked (24h) · ${lawCnt} armed</text>
-          </g>
-          <g class="dia-node warn" id="hub-node-vault">
-            <rect x="740" y="246" width="220" height="56" rx="12" />
-            <text class="dia-name" x="758" y="270">Locked Vault &amp; Doors</text>
-            <text class="dia-sub" x="758" y="289">${lockedCnt} [!LOCK] · ${doorsCnt} Secret Doors</text>
-          </g>
-
-          <g class="dia-badge bad"><circle cx="647" cy="158" r="13" /><path d="M642 153 L652 163 M652 153 L642 163" /></g>
-          <text class="dia-tag bad" x="647" y="186" text-anchor="middle">DENIED</text>
-          <g class="dia-badge warn"><circle cx="647" cy="236" r="13" /><rect x="641.5" y="235" width="11" height="8" rx="1.5" /><path d="M644 235 v-3 a3 3 0 0 1 6 0 v3" /></g>
-          <text class="dia-tag warn" x="647" y="218" text-anchor="middle">HIDDEN</text>
-
           <g class="dia-hub-hit" id="hub-center-core">
-            <circle cx="500" cy="196" r="112" fill="url(#liveHubGlow)" />
-            <circle class="dia-hub" cx="500" cy="196" r="58" />
-            <image href="/logo.svg" x="470" y="166" width="60" height="60" />
-            <text class="dia-name" x="500" y="282" text-anchor="middle">${esc(sp)}</text>
-            <text class="dia-sub" x="500" y="301" text-anchor="middle">${totalFrags} fragments · click to inspect</text>
+            <circle cx="500" cy="${centerY}" r="108" fill="url(#liveHubGlow)" />
+            <circle class="dia-hub" cx="500" cy="${centerY}" r="56" />
+            <image href="/logo.svg" x="470" y="${centerY - 30}" width="60" height="60" />
+            <text class="dia-name" x="500" y="${centerY + 82}" text-anchor="middle">${esc(sp)}</text>
+            <text class="dia-sub" x="500" y="${centerY + 100}" text-anchor="middle">${totalFrags} fragments · click to inspect</text>
           </g>
         </svg>
       </div>
@@ -139,16 +334,21 @@ export function renderLiveView() {
 
       <section class="card">
         <div class="section-head">
-          <h2 class="section-title">Live Fragment &amp; Gate Pulse</h2>
+          <h2 class="section-title">Live Event Stream <span class="pill mono" id="live-pulse-cnt">0</span></h2>
           <button id="live-all-proofs" class="ghost-btn sm" type="button">Proofs →</button>
         </div>
-        <div id="live-pulse-list"></div>
+        <div id="live-pulse-filters" class="pulse-filters"></div>
+        <div id="live-pulse-list" class="pulse-scroll"></div>
       </section>
     </div>`;
 
   root.querySelector("#hub-center-core").onclick = () => switchTab("brain");
   root.querySelector("#hub-node-denied").onclick = () => switchTab("law");
+  root.querySelector("#hub-node-public").onclick = () => switchTab("brain", { zone: "Public" });
+  root.querySelector("#hub-node-working").onclick = () => switchTab("brain", { zone: "Working Memory" });
   root.querySelector("#hub-node-vault").onclick = () => switchTab("brain", { zone: "Locked Vault" });
+  const emptyConn = root.querySelector("#hub-connect-empty");
+  if (emptyConn) emptyConn.onclick = () => openOverflowView("agents");
   root.querySelectorAll("[data-hub-agent]").forEach((g) => {
     g.onclick = () => switchTab("brain", { viewer: "agent", clientId: g.dataset.hubAgent });
   });
@@ -175,7 +375,7 @@ export function renderLiveView() {
 
   renderNeedsYouAndDefenseDigest(root.querySelector("#live-needs-you"));
   renderLiveTodos(root.querySelector("#live-todos-list"), root.querySelector("#live-todo-cnt"));
-  renderLivePulse(root.querySelector("#live-pulse-list"));
+  renderLivePulse(root.querySelector("#live-pulse-list"), root.querySelector("#live-pulse-filters"), root.querySelector("#live-pulse-cnt"));
 }
 
 function renderNeedsYouAndDefenseDigest(container) {
@@ -183,11 +383,49 @@ function renderNeedsYouAndDefenseDigest(container) {
   const dismissed = state.host.dismissed || {};
 
   for (const e of state.escalations) {
+    if (e.kind === "gate_strict" || e.escalationKind === "gate_strict") {
+      const m = String(e.destSummary || "").match(/^([^·]+)·\s*([^:]+):\s*(.*)$/);
+      const ag = (m ? m[1] : "agent").trim();
+      const tc = (m ? m[2] : "shell").trim();
+      const prefMatch = String(e.escalationReason || "").match(/suggest prefix "([^"]+)"/);
+      const pref = prefMatch ? prefMatch[1] : (m ? m[3] : "").trim();
+      rows.push(`<div class="alert-row" data-esc-row="${esc(e.id)}">
+        <div style="flex:1;min-width:0">
+          <div><strong>Strict Glass Wall Held:</strong> ${esc(e.destSummary || e.escalationReason || e.id)}</div>
+          <label class="section-sub" style="display:inline-flex;gap:4px;align-items:center;margin-top:2px">
+            <input type="checkbox" data-esc-allproj="${esc(e.id)}"> All my projects (base safety shard)
+          </label>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="ghost-btn sm" data-esc="${esc(e.id)}" data-act="approve" type="button">Allow Once</button>
+          ${pref ? `<button class="primary-btn sm" data-esc-always="${esc(e.id)}" data-esc-ag="${esc(ag)}" data-esc-tc="${esc(tc)}" data-esc-sp="${esc(e.shard || state.activeSpace)}" data-esc-pref="${esc(pref)}" type="button">Allow Always</button>` : ""}
+          <button class="ghost-btn sm" data-esc="${esc(e.id)}" data-act="deny" type="button">Deny</button>
+        </div>
+      </div>`);
+      continue;
+    }
     rows.push(`<div class="alert-row">
-      <span><strong>Operator Confirmation Held:</strong> ${esc(e.summary || e.command || e.id)}</span>
+      <span><strong>Operator Confirmation Held:</strong> ${esc(e.summary || e.escalationReason || e.command || e.id)}</span>
       <div style="display:flex;gap:6px">
         <button class="primary-btn sm" data-esc="${esc(e.id)}" data-act="approve" type="button">Allow</button>
         <button class="ghost-btn sm" data-esc="${esc(e.id)}" data-act="deny" type="button">Deny</button>
+      </div>
+    </div>`);
+  }
+
+  for (const d of (state.ruleDrafts || []).slice(0, 4)) {
+    const expl = (d.explainedRules || []).map((x) => x.plainSentence || x.rawClause || "").filter(Boolean).join(" · ");
+    rows.push(`<div class="alert-row">
+      <div style="flex:1;min-width:0">
+        <div><strong>Agent Rule Draft (${esc(d.draftedBy || "agent")}):</strong> ${esc(expl || d.prose || d.id)}</div>
+        ${d.prose ? `<div class="section-sub">Prose: "${esc(d.prose)}" · Scope: ${esc(d.scope === "system" ? "All Agents" : d.shard)}</div>` : ""}
+        <details style="margin-top:3px"><summary class="section-sub" style="cursor:pointer">Inspect iLang draft</summary>
+          <pre class="mono" style="font-size:11px;margin-top:4px;white-space:pre-wrap">${esc(d.ilangSource || "")}</pre>
+        </details>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="primary-btn sm" data-draft-id="${esc(d.id)}" data-draft-act="approve" type="button">Confirm &amp; Arm</button>
+        <button class="ghost-btn sm" data-draft-id="${esc(d.id)}" data-draft-act="deny" type="button">Dismiss</button>
       </div>
     </div>`);
   }
@@ -223,6 +461,18 @@ function renderNeedsYouAndDefenseDigest(container) {
     </div>`);
   }
 
+  for (const cand of (state.ruledOutCandidates || []).slice(0, 2)) {
+    const key = `ro:${cand.sessionId}`;
+    if (dismissed[key]) continue;
+    rows.push(`<div class="alert-row">
+      <span><strong>Failed attempt noticed:</strong> ${esc(cand.rejected)} <span class="section-sub">(${esc(cand.space || state.activeSpace)})</span></span>
+      <div style="display:flex;gap:6px">
+        <button class="primary-btn sm" data-ro-sid="${esc(cand.sessionId)}" data-ro-sp="${esc(cand.space || state.activeSpace)}" type="button">Save as Ruled Out</button>
+        <button class="ghost-btn sm" data-ro-dismiss="${esc(key)}" type="button">Dismiss</button>
+      </div>
+    </div>`);
+  }
+
   const bal = Number(state.wallet.summary.balanceSats ?? state.judge.balanceSats ?? 0);
   if (state.wallet.hasPaidMounts && bal < (state.wallet.lowAlertSats || 500)) {
     rows.push(`<div class="alert-row">
@@ -239,7 +489,45 @@ function renderNeedsYouAndDefenseDigest(container) {
   container.querySelectorAll("[data-esc]").forEach((b) => {
     b.onclick = async () => {
       try {
-        await apiFetch(`/api/judge/v1/escalations/${encodeURIComponent(b.dataset.esc)}/${b.dataset.act}`, { method: "POST", body: {} });
+        await apiFetch(`/api/judge/v1/escalations/${encodeURIComponent(b.dataset.esc)}/decide`, {
+          method: "POST",
+          body: { approve: b.dataset.act === "approve" },
+        });
+        showToast(b.dataset.act === "approve" ? "Approved single-use escalation" : "Denied escalation");
+        refreshAll();
+      } catch (e) { showToast(e.message, true); }
+    };
+  });
+  container.querySelectorAll("[data-esc-always]").forEach((b) => {
+    b.onclick = async () => {
+      const id = b.dataset.escAlways;
+      const allProjects = Boolean(container.querySelector(`[data-esc-allproj="${id}"]`)?.checked);
+      try {
+        await apiFetch("/api/host/firewall/allow", {
+          method: "POST",
+          body: {
+            agent: b.dataset.escAg,
+            toolClass: b.dataset.escTc,
+            space: b.dataset.escSp,
+            allProjects,
+            prefix: b.dataset.escPref,
+            escalationId: id,
+          },
+        });
+        showToast(`Committed "${b.dataset.escPref}" to Law Book`);
+        refreshAll();
+      } catch (e) { showToast(e.message, true); }
+    };
+  });
+  container.querySelectorAll("[data-draft-id]").forEach((b) => {
+    b.onclick = async () => {
+      const approve = b.dataset.draftAct === "approve";
+      try {
+        await apiFetch(`/api/judge/v1/rules/drafts/${encodeURIComponent(b.dataset.draftId)}/decide`, {
+          method: "POST",
+          body: { approve },
+        });
+        showToast(approve ? "Confirmed & armed iLang rule" : "Dismissed rule draft");
         refreshAll();
       } catch (e) { showToast(e.message, true); }
     };
@@ -259,6 +547,24 @@ function renderNeedsYouAndDefenseDigest(container) {
   if (gb) gb.onclick = () => switchTab("brain");
   const gw = container.querySelector("[data-go-wallet]");
   if (gw) gw.onclick = () => openOverflowView("oracles", { subtab: "wallet" });
+  container.querySelectorAll("[data-ro-sid]").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await apiFetch(`/api/memory/v1/spaces/${encodeURIComponent(b.dataset.roSp)}/ruled-out/from-session`, {
+          method: "POST",
+          body: { sessionId: b.dataset.roSid, reason: "failed in prior session (confirmed from Needs You)" },
+        });
+        showToast("Saved Ruled Out card");
+        refreshAll();
+      } catch (e) { showToast(e.message, true); }
+    };
+  });
+  container.querySelectorAll("[data-ro-dismiss]").forEach((b) => {
+    b.onclick = () => {
+      state.host.dismissed = { ...(state.host.dismissed || {}), [b.dataset.roDismiss]: true };
+      renderNeedsYouAndDefenseDigest(container);
+    };
+  });
 }
 
 function renderLiveTodos(el, cntEl) {
@@ -287,52 +593,65 @@ function renderLiveTodos(el, cntEl) {
   });
 }
 
-function renderLivePulse(el) {
-  const raw = [];
-  for (const g of state.host.gate || []) {
-    const blocked = String(g.decision || "").toUpperCase() === "BLOCKED";
-    raw.push({
-      ts: (g.atUnix || 0) * 1000,
-      agent: g.agent || "gate",
-      label: g.why || g.ruleSpace || g.category || "Active Law",
-      badge: blocked ? "DENIED" : "PROVEN",
-      cls: blocked ? "pill-bad" : "pill-ok",
-      tab: "law",
-    });
+function renderLivePulse(el, filterBarEl, cntEl) {
+  const all = buildUnifiedEvents();
+  const agents = Array.from(new Set(all.map((e) => e.agent).filter(Boolean))).sort();
+  const outcomes = Array.from(new Set(all.map((e) => e.badge).filter(Boolean))).sort();
+
+  const applyFilter = () => all.filter((e) => {
+    if (liveFilterState.agent && e.agent !== liveFilterState.agent) return false;
+    if (liveFilterState.zone && e.zone !== liveFilterState.zone) return false;
+    if (liveFilterState.outcome && e.badge !== liveFilterState.outcome) return false;
+    return true;
+  });
+
+  if (filterBarEl) {
+    filterBarEl.innerHTML = `
+      <select id="pf-agent" class="select-input" aria-label="Filter by agent">
+        <option value="">All agents</option>
+        ${agents.map((a) => `<option value="${esc(a)}"${liveFilterState.agent === a ? " selected" : ""}>${esc(KNOWN_AGENT_LABELS[a] || a)}</option>`).join("")}
+      </select>
+      <select id="pf-zone" class="select-input" aria-label="Filter by zone">
+        <option value="">All zones</option>
+        ${["Public", "Working Memory", "Locked Vault", "Active Law"].map((z) => `<option value="${esc(z)}"${liveFilterState.zone === z ? " selected" : ""}>${esc(z)}</option>`).join("")}
+      </select>
+      <select id="pf-out" class="select-input" aria-label="Filter by outcome">
+        <option value="">All events</option>
+        ${outcomes.map((o) => `<option value="${esc(o)}"${liveFilterState.outcome === o ? " selected" : ""}>${esc(o)}</option>`).join("")}
+      </select>`;
+    filterBarEl.querySelector("#pf-agent").onchange = (ev) => { liveFilterState.agent = ev.target.value; renderLivePulse(el, filterBarEl, cntEl); };
+    filterBarEl.querySelector("#pf-zone").onchange = (ev) => { liveFilterState.zone = ev.target.value; renderLivePulse(el, filterBarEl, cntEl); };
+    filterBarEl.querySelector("#pf-out").onchange = (ev) => { liveFilterState.outcome = ev.target.value; renderLivePulse(el, filterBarEl, cntEl); };
   }
-  for (const a of (state.accessLog || []).slice(0, 10)) {
-    const fragRef = a.seq ? `${a.shard}#${a.seq}` : (a.shard || "brain");
-    raw.push({
-      ts: (a.ts || 0) * 1000,
-      agent: a.client || "agent",
-      label: fragRef,
-      badge: a.op || "recall",
-      cls: "",
-      tab: "brain",
-      seq: a.seq || 0,
-    });
-  }
-  raw.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+  const filtered = applyFilter();
   const grouped = [];
-  for (const ev of raw) {
+  for (const ev of filtered) {
     const prev = grouped[grouped.length - 1];
-    if (prev && prev.agent === ev.agent && prev.label === ev.label && prev.badge === ev.badge) prev.count++;
+    if (prev && prev.agent === ev.agent && prev.zone === ev.zone && prev.label === ev.label && prev.badge === ev.badge) prev.count++;
     else grouped.push(Object.assign({ count: 1 }, ev));
   }
-  const top = grouped.slice(0, 6);
-  if (!top.length) {
-    el.innerHTML = `<div class="empty-quiet">Waiting for live agent fragment recall or Active Law gate checks…</div>`;
+  if (cntEl) cntEl.textContent = filtered.length === all.length ? `${all.length}` : `${filtered.length}/${all.length}`;
+
+  if (!grouped.length) {
+    el.innerHTML = `<div class="empty-quiet">${all.length ? "No events match these filters." : "Waiting for real agent fragment recalls, saves, or Active Law gate checks…"}</div>`;
     return;
   }
-  el.innerHTML = top.map((e, i) => `
+  el.innerHTML = grouped.map((e, i) => `
     <div class="pulse-item" data-pulse-idx="${i}">
-      <span class="pulse-time">${e.ts ? new Date(e.ts).toTimeString().slice(0, 5) : "--:--"}</span>
-      <span class="pulse-topic">${esc(e.agent)}</span>
+      <span class="pulse-time">${e.ts ? new Date(e.ts).toTimeString().slice(0, 8) : "--:--:--"}</span>
+      <span class="pulse-topic">${esc(KNOWN_AGENT_LABELS[e.agent] || e.agent)}</span>
+      <span class="pulse-zone">${esc(e.zone)}</span>
       <span class="pulse-msg mono">${esc(e.label)}${e.count > 1 ? ` ×${e.count}` : ""}</span>
       <span class="pill ${e.cls}">${esc(e.badge)}</span>
     </div>`).join("");
   el.querySelectorAll("[data-pulse-idx]").forEach((row) => {
-    const item = top[Number(row.dataset.pulseIdx)];
-    row.onclick = () => item.tab === "law" ? switchTab("law") : switchTab("brain", item.seq ? { selectSeq: item.seq } : {});
+    const item = grouped[Number(row.dataset.pulseIdx)];
+    row.onclick = () => {
+      if (item.tab === "law") switchTab("law");
+      else if (["Public", "Working Memory", "Locked Vault"].includes(item.zone)) {
+        switchTab("brain", item.seq ? { selectSeq: item.seq, zone: item.zone } : { zone: item.zone });
+      } else switchTab("brain", item.seq ? { selectSeq: item.seq } : {});
+    };
   });
 }

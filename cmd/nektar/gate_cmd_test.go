@@ -156,8 +156,8 @@ func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
 		}
 	}
 
-	// 6. Default `-mode strict` blocks UNPROVABLE (`ls -la`) with exit 2; `-mode guardrail` allows UNPROVABLE!
-	out, _, err = runGate([]string{"-credential", credPath}, `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls -la"}}`)
+	// 6. Explicit `-mode strict` blocks UNPROVABLE (`ls -la`) with exit 2; `-mode guardrail` (and default IDE zone) allows UNPROVABLE!
+	out, _, err = runGate([]string{"-credential", credPath, "-mode", "strict"}, `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls -la"}}`)
 	if !errors.As(err, &exitErr) || exitErr.Code != 2 || !strings.Contains(out, "UNPROVABLE blocked in strict") {
 		t.Fatalf("strict mode UNPROVABLE: expected exit 2, got err=%v out=%s", err, out)
 	}

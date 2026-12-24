@@ -164,6 +164,8 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 		"/.nektar/test/daemon.json",
 		"/.nektar/active-daemon.json",
 		"/.nektar/discipline.json",
+		"/.nektar/firewall.json",
+		"/.nektar/firewall-learned.json",
 		"/.nektar/main/wallet/",
 		"/.nektar/test/wallet/",
 		"/wallet/identity.json",

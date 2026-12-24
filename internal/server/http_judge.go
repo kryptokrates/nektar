@@ -67,6 +67,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 
 	// Secret Door adjudication & operator escalation approvals
 	a.registerDoorGateRoutes(mux)
+	a.registerJudgeEventsRoute(mux)
 
 	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
 	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)

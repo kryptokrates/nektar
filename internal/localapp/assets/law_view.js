@@ -22,20 +22,20 @@ export async function renderLawView(opts = {}) {
   if (!root) return;
   const sp = state.activeSpace || "personal";
 
-  const [packsRes, skipRes, whRes, fwRes] = await Promise.all([
+  const [packsRes, skipRes, whRes, gwRes] = await Promise.all([
     apiFetch("/api/judge/v1/ilang/packs").catch(() => ({ packs: [] })),
     apiFetch(`/api/host/skip-patterns?space=${encodeURIComponent(sp)}`).catch(() => ({ rules: [] })),
     apiFetch("/api/host/defense-webhook").catch(() => ({ enabled: false, url: "", hmacConfigured: false })),
-    apiFetch(`/api/host/firewall?space=${encodeURIComponent(sp)}`).catch(() => ({ agents: [], rules: [], learned: [] })),
+    apiFetch(`/api/host/glass-wall?space=${encodeURIComponent(sp)}`).catch(() => ({ agents: [], rules: [], learned: [] })),
   ]);
 
   const laws = (state.activeLaw && state.activeLaw.activeLaw) || [];
   const auth = (state.activeLaw && state.activeLaw.authority) || [];
   const packs = packsRes.packs || [];
   const skips = skipRes.rules || [];
-  const fwAgents = fwRes.agents || [];
-  const fwRules = fwRes.rules || [];
-  const fwLearned = fwRes.learned || [];
+  const gwAgents = gwRes.agents || [];
+  const gwRules = gwRes.rules || [];
+  const gwLearned = gwRes.learned || [];
 
   const res = lawState.lastResult;
   const isBlocked = res && String(res.verdict).toUpperCase() !== "ALLOWED" && String(res.verdict).toUpperCase() !== "PROVEN";
@@ -72,9 +72,12 @@ export async function renderLawView(opts = {}) {
             <div class="edge-line"><span class="edge-dot"></span></div>
           </div>
           <div class="flow-hub">
-            <div class="hub-ring"><img src="/logo.svg" alt="nektar"></div>
-            <span class="hub-label">Active Law</span>
-            <span class="hub-sub mono">${res ? `${res.elapsedMs || 1} ms` : "mangle-go"}</span>
+            <div class="flow-wall">
+              <img class="flow-wall-logo" src="/logo.svg" alt="nektar">
+              <span class="flow-wall-tag">GLASS WALL</span>
+              <span class="hub-label">Active Law</span>
+              <span class="hub-sub mono">${res ? `${res.elapsedMs || 1} ms` : `${laws.length} armed`}</span>
+            </div>
           </div>
           <div class="flow-edge edge-out">
             <span class="edge-label">${esc(verdictText)}</span>
@@ -181,10 +184,10 @@ export async function renderLawView(opts = {}) {
         <h2 class="section-title">3-Zone Glass Wall (Zero Split-Brain)</h2>
         <span class="section-sub">Flips live · Allow rules commit to Law Book</span>
       </div>
-      ${fwRes.corrupt ? `<div class="banner banner-err"><span><strong>Glass Wall config invalid:</strong> failing closed to Strict until repaired.</span></div>` : ""}
+      ${gwRes.corrupt ? `<div class="banner banner-err"><span><strong>Glass Wall config invalid:</strong> failing closed to Strict until repaired.</span></div>` : ""}
       <div class="stack-list">${
-        fwAgents.map((a) => {
-          const learnedCnt = fwLearned.filter((e) => e.agent === a.agent).length;
+        gwAgents.map((a) => {
+          const learnedCnt = gwLearned.filter((e) => e.agent === a.agent).length;
           const isStrict = a.effectiveMode === "strict";
           return `<div class="list-row">
             <div style="flex:1;min-width:0">
@@ -192,10 +195,10 @@ export async function renderLawView(opts = {}) {
               <div class="section-sub">Default: ${esc(a.defaultMode)} · Effective: <strong>${esc(a.effectiveMode)}</strong></div>
             </div>
             <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-              <button type="button" class="${!isStrict ? "primary-btn" : "ghost-btn"} sm" data-fw-mode="guardrail" data-fw-agent="${esc(a.agent)}">Guardrail</button>
-              <button type="button" class="${isStrict ? "primary-btn" : "ghost-btn"} sm" data-fw-mode="strict" data-fw-agent="${esc(a.agent)}">Strict</button>
-              <button type="button" class="ghost-btn sm" data-fw-learn="${a.learn ? "0" : "1"}" data-fw-agent="${esc(a.agent)}">Learn: ${a.learn ? "On" : "Off"}</button>
-              ${learnedCnt ? `<button type="button" class="ghost-btn sm" data-fw-suggest="${esc(a.agent)}">Suggest Allowlist (${learnedCnt})</button>` : ""}
+              <button type="button" class="${!isStrict ? "primary-btn" : "ghost-btn"} sm" data-gw-mode="guardrail" data-gw-agent="${esc(a.agent)}">Guardrail</button>
+              <button type="button" class="${isStrict ? "primary-btn" : "ghost-btn"} sm" data-gw-mode="strict" data-gw-agent="${esc(a.agent)}">Strict</button>
+              <button type="button" class="ghost-btn sm" data-gw-learn="${a.learn ? "0" : "1"}" data-gw-agent="${esc(a.agent)}">Learn: ${a.learn ? "On" : "Off"}</button>
+              ${learnedCnt ? `<button type="button" class="ghost-btn sm" data-gw-suggest="${esc(a.agent)}">Suggest Allowlist (${learnedCnt})</button>` : ""}
             </div>
           </div>`;
         }).join("")
@@ -208,17 +211,17 @@ export async function renderLawView(opts = {}) {
         </div>
       </div>
       <div class="section-head" style="margin-top:12px">
-        <h3 class="section-title" style="font-size:13px">Law Book Allow Rules (${fwRules.length})</h3>
+        <h3 class="section-title" style="font-size:13px">Law Book Allow Rules (${gwRules.length})</h3>
       </div>
       <div class="stack-list">${
-        fwRules.length
-          ? fwRules.map((r) => `<div class="list-row">
+        gwRules.length
+          ? gwRules.map((r) => `<div class="list-row">
               <div style="flex:1;min-width:0">
                 <span class="mono"><strong>${esc(r.agent)}</strong> · ${esc(r.toolClass)}: <code>${esc(r.prefix)}</code></span>
                 <span class="pill ${r.revoked ? "" : "pill-ok"}">${r.revoked ? "REVOKED" : "ACTIVE"}</span>
                 <span class="section-sub">(${esc(r.shard)} · ${esc(r.ruleId)})</span>
               </div>
-              ${r.revoked ? "" : `<button type="button" class="ghost-btn danger-subtle sm" data-fw-revoke="${esc(r.ruleId)}" data-fw-shard="${esc(r.shard)}">Revoke</button>`}
+              ${r.revoked ? "" : `<button type="button" class="ghost-btn danger-subtle sm" data-gw-revoke="${esc(r.ruleId)}" data-gw-shard="${esc(r.shard)}">Revoke</button>`}
             </div>`).join("")
           : `<div class="empty-quiet">No Law Book <code>allow_tool</code> rules committed yet.</div>`
       }</div>
@@ -296,38 +299,38 @@ export async function renderLawView(opts = {}) {
       } catch (e) { showToast(e.message, true); }
     };
   });
-  root.querySelectorAll("[data-fw-mode]").forEach((b) => {
+  root.querySelectorAll("[data-gw-mode]").forEach((b) => {
     b.onclick = async () => {
       try {
-        await apiFetch("/api/host/firewall/mode", { method: "POST", body: { agent: b.dataset.fwAgent, mode: b.dataset.fwMode } });
+        await apiFetch("/api/host/glass-wall/mode", { method: "POST", body: { agent: b.dataset.fwAgent, mode: b.dataset.fwMode } });
         showToast(`${b.dataset.fwAgent} set to ${b.dataset.fwMode} (live)`);
         renderLawView();
       } catch (e) { showToast(e.message, true); }
     };
   });
-  root.querySelectorAll("[data-fw-learn]").forEach((b) => {
+  root.querySelectorAll("[data-gw-learn]").forEach((b) => {
     b.onclick = async () => {
       try {
         const enabled = b.dataset.fwLearn === "1";
-        await apiFetch("/api/host/firewall/learn", { method: "POST", body: { agent: b.dataset.fwAgent, enabled } });
+        await apiFetch("/api/host/glass-wall/learn", { method: "POST", body: { agent: b.dataset.fwAgent, enabled } });
         showToast(`Learn mode ${enabled ? "on" : "off"} for ${b.dataset.fwAgent}`);
         renderLawView();
       } catch (e) { showToast(e.message, true); }
     };
   });
-  root.querySelectorAll("[data-fw-revoke]").forEach((b) => {
+  root.querySelectorAll("[data-gw-revoke]").forEach((b) => {
     b.onclick = async () => {
       try {
-        await apiFetch("/api/host/firewall/remove", { method: "POST", body: { ruleId: b.dataset.fwRevoke, space: b.dataset.fwShard, allProjects: b.dataset.fwShard === "safety" } });
+        await apiFetch("/api/host/glass-wall/remove", { method: "POST", body: { ruleId: b.dataset.fwRevoke, space: b.dataset.fwShard, allProjects: b.dataset.fwShard === "safety" } });
         showToast(`Committed append-only revocation for ${b.dataset.fwRevoke}`);
         renderLawView();
       } catch (e) { showToast(e.message, true); }
     };
   });
-  root.querySelectorAll("[data-fw-suggest]").forEach((b) => {
+  root.querySelectorAll("[data-gw-suggest]").forEach((b) => {
     b.onclick = () => {
       const ag = b.dataset.fwSuggest;
-      const items = fwLearned.filter((e) => e.agent === ag);
+      const items = gwLearned.filter((e) => e.agent === ag);
       openModal(`Suggest Strict Allowlist · ${ag}`, `
         <p class="section-sub" style="margin-bottom:8px">Selected prefixes compile straight into <strong>:18420's Law Book</strong>, then <code>${esc(ag)}</code> flips to <strong>Strict</strong>.</p>
         <div class="stack-list">${items.map((e, i) => `
@@ -348,7 +351,7 @@ export async function renderLawView(opts = {}) {
           const picked = items.filter((_, i) => body.querySelector(`[data-sug-idx="${i}"]`)?.checked)
             .map((e) => ({ toolClass: e.toolClass, prefix: e.prefix }));
           try {
-            await apiFetch("/api/host/firewall/suggest/apply", {
+            await apiFetch("/api/host/glass-wall/suggest/apply", {
               method: "POST",
               body: { agent: ag, space: sp, allProjects: body.querySelector("#sug-all-proj").checked, prefixes: picked },
             });

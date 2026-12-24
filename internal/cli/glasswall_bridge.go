@@ -15,12 +15,12 @@ import (
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
 // GateStrictBlockInfo holds the minimal context needed to handle an UNPROVABLE gate result
-// under the live 3-Zone Default-Deny Firewall (learn in guardrail, escalate+block in strict).
+// under the live 3-Zone Default-Deny GlassWall (learn in guardrail, escalate+block in strict).
 type GateStrictBlockInfo struct {
 	Agent         string
 	PrincipalPub  string
@@ -33,15 +33,15 @@ type GateStrictBlockInfo struct {
 	AuthFetch     *authhttp.AuthFetch
 }
 
-// ResolveGateUnprovable consults ~/.nektar/firewall.json live for UNPROVABLE outcomes.
+// ResolveGateUnprovable consults ~/.nektar/glass-wall.json live for UNPROVABLE outcomes.
 // Returns (allow, reason). On guardrail+learn it saves only AST-safe coarse prefixes.
 // On strict it files a secret-free gate_strict escalation on :18420 and returns exit-2 guidance.
 func ResolveGateUnprovable(ctx context.Context, info GateStrictBlockInfo) (bool, string) {
-	cfg, _ := firewall.Load(firewall.DefaultConfigPath())
-	mode := firewall.ResolveEffectiveMode(cfg, info.Agent, info.Space, info.CLIMode, info.CLIExplicit)
-	if mode == firewall.ModeGuardrail {
+	cfg, _ := glasswall.Load(glasswall.DefaultConfigPath())
+	mode := glasswall.ResolveEffectiveMode(cfg, info.Agent, info.Space, info.CLIMode, info.CLIExplicit)
+	if mode == glasswall.ModeGuardrail {
 		if cfg.IsLearnEnabled(info.Agent) {
-			_, _ = firewall.RecordLearnedPrefix(firewall.DefaultLearnedPath(), info.Agent, info.Space, info.ToolClass, info.Target)
+			_, _ = glasswall.RecordLearnedPrefix(glasswall.DefaultLearnedPath(), info.Agent, info.Space, info.ToolClass, info.Target)
 		}
 		return true, fmt.Sprintf("UNPROVABLE allowed in guardrail mode (%s)", info.Space)
 	}
@@ -70,7 +70,7 @@ func fileGateStrictEscalation(ctx context.Context, info GateStrictBlockInfo) str
 	}
 	payload := map[string]any{
 		"shard":                info.Space,
-		"agent":                firewall.NormalizeAgentID(info.Agent),
+		"agent":                glasswall.NormalizeAgentID(info.Agent),
 		"toolClass":            info.ToolClass,
 		"target":               info.Target,
 		"queryAtom":            qAtom,
@@ -107,7 +107,7 @@ func ResolveLocalAgentPubHex(agent string) string {
 	if err != nil || home == "" {
 		return ""
 	}
-	norm := firewall.NormalizeAgentID(agent)
+	norm := glasswall.NormalizeAgentID(agent)
 	for _, name := range []string{norm, strings.TrimSpace(agent)} {
 		if name == "" {
 			continue
@@ -127,8 +127,8 @@ func ResolveLocalAgentPubHex(agent string) string {
 	return ""
 }
 
-// BuildFirewallCLIDeps wires `nektar rules firewall ...` to a live :18420 daemon over loopback HTTP.
-func BuildFirewallCLIDeps(baseURL, token string, stdout, stderr io.Writer) firewall.CLIDeps {
+// BuildGlassWallCLIDeps wires `nektar rules glasswall ...` to a live :18420 daemon over loopback HTTP.
+func BuildGlassWallCLIDeps(baseURL, token string, stdout, stderr io.Writer) glasswall.CLIDeps {
 	cli := &http.Client{Timeout: 15 * time.Second}
 	doJSON := func(ctx context.Context, method, path string, in, out any) error {
 		var rdr io.Reader
@@ -163,25 +163,25 @@ func BuildFirewallCLIDeps(baseURL, token string, stdout, stderr io.Writer) firew
 		}
 		return nil
 	}
-	return firewall.CLIDeps{
+	return glasswall.CLIDeps{
 		Stdout:        stdout,
 		Stderr:        stderr,
 		ResolvePubHex: ResolveLocalAgentPubHex,
-		CommitAllow: func(ctx context.Context, spec firewall.AllowRuleSpec) (*firewall.CompiledAllowRule, error) {
+		CommitAllow: func(ctx context.Context, spec glasswall.AllowRuleSpec) (*glasswall.CompiledAllowRule, error) {
 			if baseURL == "" {
 				return nil, fmt.Errorf("live daemon not running (start with `nektar up`)")
 			}
 			var res struct {
-				Rule *firewall.CompiledAllowRule `json:"rule"`
+				Rule *glasswall.CompiledAllowRule `json:"rule"`
 			}
-			err := doJSON(ctx, http.MethodPost, "/v1/firewall/allow", spec, &res)
+			err := doJSON(ctx, http.MethodPost, "/v1/glass-wall/allow", spec, &res)
 			return res.Rule, err
 		},
 		RevokeAllow: func(ctx context.Context, ruleID, space string, allProjects bool) error {
 			if baseURL == "" {
 				return fmt.Errorf("live daemon not running (start with `nektar up`)")
 			}
-			return doJSON(ctx, http.MethodPost, "/v1/firewall/revoke", map[string]any{
+			return doJSON(ctx, http.MethodPost, "/v1/glass-wall/revoke", map[string]any{
 				"ruleId":      ruleID,
 				"space":       space,
 				"allProjects": allProjects,

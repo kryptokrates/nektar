@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/cli"
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -20,12 +20,12 @@ import (
 // cmdRules translates active safety rules and PolicyDAG clauses into plain human language
 // via render.ExplainMangleClauses (zero LLM, 1:1 deterministic AST translation).
 func cmdRules(args []string) error {
-	if len(args) > 0 && (strings.EqualFold(args[0], "glass-wall") || strings.EqualFold(args[0], "firewall")) {
+	if len(args) > 0 && (strings.EqualFold(args[0], "glass-wall")) {
 		var u, tok string
 		if info, ok := detectDaemon("", ""); ok && info != nil {
 			u, tok = info.URL, resolveLiveOperatorToken(info)
 		}
-		return firewall.RunRulesFirewallCLI(context.Background(), args[1:], cli.BuildFirewallCLIDeps(u, tok, os.Stdout, os.Stderr))
+		return glasswall.RunRulesGlassWallCLI(context.Background(), args[1:], cli.BuildGlassWallCLIDeps(u, tok, os.Stdout, os.Stderr))
 	}
 	fs := flag.NewFlagSet("rules", flag.ContinueOnError)
 	fs.Usage = func() {

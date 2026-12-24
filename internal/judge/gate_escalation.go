@@ -13,7 +13,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -55,8 +55,8 @@ type gateApprovedGrant struct {
 	Consumed          bool   `json:"consumed"`
 }
 
-// FirewallAllowRuleView represents an owner-committed allow_tool rule in the Law Book.
-type FirewallAllowRuleView struct {
+// GlassWallAllowRuleView represents an owner-committed allow_tool rule in the Law Book.
+type GlassWallAllowRuleView struct {
 	RuleID    string `json:"ruleId"`
 	Agent     string `json:"agent"`
 	Shard     string `json:"shard"`
@@ -85,14 +85,14 @@ func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEsc
 	if s == nil || s.db == nil {
 		return nil, errors.New("judge: database unavailable")
 	}
-	in.Agent = firewall.NormalizeAgentID(in.Agent)
+	in.Agent = glasswall.NormalizeAgentID(in.Agent)
 	in.Shard = strings.TrimSpace(in.Shard)
 	if in.Shard == "" {
 		in.Shard = "safety"
 	}
 	in.Target = truncateGateDisplay(in.Target, 240)
 	if in.SafePrefix == "" {
-		if pref, err := firewall.ValidateAndExtractPrefix(in.ToolClass, in.Target); err == nil {
+		if pref, err := glasswall.ValidateAndExtractPrefix(in.ToolClass, in.Target); err == nil {
 			in.SafePrefix = pref
 		}
 	}
@@ -282,10 +282,10 @@ func (s *Service) reenterGateStrictEscalation(
 	return finalize("approved_executed", rec.ID, "", nil, nil, nil)
 }
 
-// CommitFirewallAllowRule validates via shellcanon AST rules and commits a Tier-0 Law Book
-// allow_tool rule + firewall_allow fact into the target shard (or "safety" for AllProjects).
-func (s *Service) CommitFirewallAllowRule(ctx context.Context, spec firewall.AllowRuleSpec) (*firewall.CompiledAllowRule, error) {
-	compiled, err := firewall.CompileAllowToolRule(spec)
+// CommitGlassWallAllowRule validates via shellcanon AST rules and commits a Tier-0 Law Book
+// allow_tool rule + glasswall_allow fact into the target shard (or "safety" for AllProjects).
+func (s *Service) CommitGlassWallAllowRule(ctx context.Context, spec glasswall.AllowRuleSpec) (*glasswall.CompiledAllowRule, error) {
+	compiled, err := glasswall.CompileAllowToolRule(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func (s *Service) CommitFirewallAllowRule(ctx context.Context, spec firewall.All
 		Domain: "general",
 		Atoms:  []string{compiled.FactAtom},
 	}); err != nil {
-		return nil, fmt.Errorf("judge: assert firewall_allow fact: %w", err)
+		return nil, fmt.Errorf("judge: assert glasswall_allow fact: %w", err)
 	}
 	if _, err := s.CommitRules(ctx, CommitRulesInput{
 		Shard:  compiled.Shard,
@@ -303,15 +303,15 @@ func (s *Service) CommitFirewallAllowRule(ctx context.Context, spec firewall.All
 		Domain: "general",
 		Rules:  compiled.RuleClauses,
 	}); err != nil {
-		return nil, fmt.Errorf("judge: commit firewall allow_tool rule: %w", err)
+		return nil, fmt.Errorf("judge: commit glass-wall allow_tool rule: %w", err)
 	}
 	return compiled, nil
 }
 
-// RevokeFirewallAllowRule performs an append-only Tier-0 retraction of ruleID by asserting
-// revoked_firewall_allow(ruleID). Historical Law Book records are never mutated or deleted.
-func (s *Service) RevokeFirewallAllowRule(ctx context.Context, ruleID, space string, allProjects bool) error {
-	revAtom, err := firewall.CompileRevokeFact(ruleID)
+// RevokeGlassWallAllowRule performs an append-only Tier-0 retraction of ruleID by asserting
+// revoked_glasswall_allow(ruleID). Historical Law Book records are never mutated or deleted.
+func (s *Service) RevokeGlassWallAllowRule(ctx context.Context, ruleID, space string, allProjects bool) error {
+	revAtom, err := glasswall.CompileRevokeFact(ruleID)
 	if err != nil {
 		return err
 	}
@@ -328,27 +328,27 @@ func (s *Service) RevokeFirewallAllowRule(ctx context.Context, ruleID, space str
 	return err
 }
 
-// ListFirewallAllowRules reads Law Book firewall_allow and revoked_firewall_allow facts across
+// ListGlassWallAllowRules reads Law Book glasswall_allow and revoked_glasswall_allow facts across
 // "safety" and an optional active Space shard.
-func (s *Service) ListFirewallAllowRules(ctx context.Context, space string) ([]FirewallAllowRuleView, error) {
+func (s *Service) ListGlassWallAllowRules(ctx context.Context, space string) ([]GlassWallAllowRuleView, error) {
 	shards := []string{"safety"}
 	if sp := strings.TrimSpace(space); sp != "" && sp != "safety" {
 		shards = append(shards, sp)
 	}
-	var out []FirewallAllowRuleView
+	var out []GlassWallAllowRuleView
 	for _, sh := range shards {
 		contents, err := s.GetLawBookContents(ctx, sh)
 		if err != nil || contents == nil {
 			continue
 		}
-		out = append(out, extractShardFirewallAllows(contents, sh)...)
+		out = append(out, extractShardGlassWallAllows(contents, sh)...)
 	}
 	return out, nil
 }
 
-func extractShardFirewallAllows(contents *LawBookContents, shard string) []FirewallAllowRuleView {
+func extractShardGlassWallAllows(contents *LawBookContents, shard string) []GlassWallAllowRuleView {
 	revoked := make(map[string]bool)
-	var items []FirewallAllowRuleView
+	var items []GlassWallAllowRuleView
 	for _, f := range contents.Facts {
 		for _, raw := range f.Atoms {
 			parsed, ok := reasoning.ParseGroundFact(raw)
@@ -356,13 +356,13 @@ func extractShardFirewallAllows(contents *LawBookContents, shard string) []Firew
 				continue
 			}
 			switch parsed.Predicate.Symbol {
-			case firewall.RevokedPredicateFact:
+			case glasswall.RevokedPredicateFact:
 				revoked[strings.Trim(parsed.Args[0].String(), `"`)] = true
-			case firewall.AllowPredicateFact:
+			case glasswall.AllowPredicateFact:
 				if len(parsed.Args) < 4 {
 					continue
 				}
-				items = append(items, FirewallAllowRuleView{
+				items = append(items, GlassWallAllowRuleView{
 					RuleID:    strings.Trim(parsed.Args[0].String(), `"`),
 					Agent:     strings.Trim(parsed.Args[1].String(), `"`),
 					Shard:     shard,

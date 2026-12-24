@@ -1,4 +1,4 @@
-package firewall
+package glasswall
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// CLIDeps injects daemon transport calls so internal/firewall stays strictly zero net/http.
+// CLIDeps injects daemon transport calls so internal/glasswall stays strictly zero net/http.
 type CLIDeps struct {
 	ConfigPath    string
 	LearnedPath   string
@@ -22,8 +22,8 @@ type CLIDeps struct {
 	ResolvePubHex func(agent string) string
 }
 
-// RunRulesFirewallCLI implements `nektar rules firewall ...`.
-func RunRulesFirewallCLI(ctx context.Context, args []string, deps CLIDeps) error {
+// RunRulesGlassWallCLI implements `nektar rules glasswall ...`.
+func RunRulesGlassWallCLI(ctx context.Context, args []string, deps CLIDeps) error {
 	if deps.ConfigPath == "" {
 		deps.ConfigPath = DefaultConfigPath()
 	}
@@ -37,34 +37,34 @@ func RunRulesFirewallCLI(ctx context.Context, args []string, deps CLIDeps) error
 		deps.Stderr = io.Discard
 	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		printFirewallUsage(deps.Stdout)
+		printGlassWallUsage(deps.Stdout)
 		return nil
 	}
 	sub, rest := strings.ToLower(strings.TrimSpace(args[0])), args[1:]
 	switch sub {
 	case "status":
-		return runFirewallStatus(rest, deps)
+		return runGlassWallStatus(rest, deps)
 	case "mode":
-		return runFirewallMode(rest, deps)
+		return runGlassWallMode(rest, deps)
 	case "learn":
-		return runFirewallLearn(rest, deps)
+		return runGlassWallLearn(rest, deps)
 	case "allow":
-		return runFirewallAllow(ctx, rest, deps)
+		return runGlassWallAllow(ctx, rest, deps)
 	case "remove", "revoke":
-		return runFirewallRemove(ctx, rest, deps)
+		return runGlassWallRemove(ctx, rest, deps)
 	case "allow-once":
-		return runFirewallDecide(ctx, rest, true, deps)
+		return runGlassWallDecide(ctx, rest, true, deps)
 	case "deny":
-		return runFirewallDecide(ctx, rest, false, deps)
+		return runGlassWallDecide(ctx, rest, false, deps)
 	case "suggest":
-		return runFirewallSuggest(ctx, rest, deps)
+		return runGlassWallSuggest(ctx, rest, deps)
 	default:
-		printFirewallUsage(deps.Stderr)
+		printGlassWallUsage(deps.Stderr)
 		return fmt.Errorf("unknown Glass Wall subcommand %q", sub)
 	}
 }
 
-func printFirewallUsage(w io.Writer) {
+func printGlassWallUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, `Usage: nektar rules glass-wall <subcommand>
 
 Subcommands:
@@ -80,8 +80,8 @@ Subcommands:
                                                           Preview or compile learned prefixes + flip strict`)
 }
 
-func runFirewallStatus(args []string, deps CLIDeps) error {
-	fs := flag.NewFlagSet("firewall status", flag.ContinueOnError)
+func runGlassWallStatus(args []string, deps CLIDeps) error {
+	fs := flag.NewFlagSet("glass-wall status", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	asJSON := fs.Bool("json", false, "Emit JSON")
 	if err := fs.Parse(args); err != nil {
@@ -135,8 +135,8 @@ func runFirewallStatus(args []string, deps CLIDeps) error {
 	return nil
 }
 
-func runFirewallMode(args []string, deps CLIDeps) error {
-	fs := flag.NewFlagSet("firewall mode", flag.ContinueOnError)
+func runGlassWallMode(args []string, deps CLIDeps) error {
+	fs := flag.NewFlagSet("glass-wall mode", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	space := fs.String("space", "", "Optional Space scope")
 	if err := fs.Parse(args); err != nil {
@@ -159,8 +159,8 @@ func runFirewallMode(args []string, deps CLIDeps) error {
 	return nil
 }
 
-func runFirewallLearn(args []string, deps CLIDeps) error {
-	fs := flag.NewFlagSet("firewall learn", flag.ContinueOnError)
+func runGlassWallLearn(args []string, deps CLIDeps) error {
+	fs := flag.NewFlagSet("glass-wall learn", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -186,8 +186,8 @@ func runFirewallLearn(args []string, deps CLIDeps) error {
 	return nil
 }
 
-func runFirewallAllow(ctx context.Context, args []string, deps CLIDeps) error {
-	fs := flag.NewFlagSet("firewall allow", flag.ContinueOnError)
+func runGlassWallAllow(ctx context.Context, args []string, deps CLIDeps) error {
+	fs := flag.NewFlagSet("glass-wall allow", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	agent := fs.String("agent", "", "Target agent id (e.g. claude, hermes)")
 	space := fs.String("space", "", "Space/shard name (defaults to safety)")
@@ -213,7 +213,7 @@ func runFirewallAllow(ctx context.Context, args []string, deps CLIDeps) error {
 		Prefix:          strings.Join(fs.Args(), " "),
 	}
 	if deps.CommitAllow == nil {
-		return errors.New("firewall: daemon commit handler unavailable")
+		return errors.New("glasswall: daemon commit handler unavailable")
 	}
 	rule, err := deps.CommitAllow(ctx, spec)
 	if err != nil {
@@ -223,8 +223,8 @@ func runFirewallAllow(ctx context.Context, args []string, deps CLIDeps) error {
 	return nil
 }
 
-func runFirewallRemove(ctx context.Context, args []string, deps CLIDeps) error {
-	fs := flag.NewFlagSet("firewall remove", flag.ContinueOnError)
+func runGlassWallRemove(ctx context.Context, args []string, deps CLIDeps) error {
+	fs := flag.NewFlagSet("glass-wall remove", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	space := fs.String("space", "", "Space/shard name")
 	allProj := fs.Bool("all-projects", false, "Revoke in base safety shard")
@@ -235,7 +235,7 @@ func runFirewallRemove(ctx context.Context, args []string, deps CLIDeps) error {
 		return errors.New("usage: nektar rules glass-wall remove <ruleId> [--space <sp>|--all-projects]")
 	}
 	if deps.RevokeAllow == nil {
-		return errors.New("firewall: daemon revoke handler unavailable")
+		return errors.New("glasswall: daemon revoke handler unavailable")
 	}
 	if err := deps.RevokeAllow(ctx, fs.Arg(0), *space, *allProj); err != nil {
 		return err
@@ -244,7 +244,7 @@ func runFirewallRemove(ctx context.Context, args []string, deps CLIDeps) error {
 	return nil
 }
 
-func runFirewallDecide(ctx context.Context, args []string, approve bool, deps CLIDeps) error {
+func runGlassWallDecide(ctx context.Context, args []string, approve bool, deps CLIDeps) error {
 	name := "glass-wall deny"
 	if approve {
 		name = "glass-wall allow-once"
@@ -259,7 +259,7 @@ func runFirewallDecide(ctx context.Context, args []string, approve bool, deps CL
 		return fmt.Errorf("usage: nektar rules %s <escalationId> [--note <text>]", name)
 	}
 	if deps.DecideEsc == nil {
-		return errors.New("firewall: daemon escalation handler unavailable")
+		return errors.New("glasswall: daemon escalation handler unavailable")
 	}
 	if err := deps.DecideEsc(ctx, fs.Arg(0), approve, *note); err != nil {
 		return err
@@ -272,8 +272,8 @@ func runFirewallDecide(ctx context.Context, args []string, approve bool, deps CL
 	return nil
 }
 
-func runFirewallSuggest(ctx context.Context, args []string, deps CLIDeps) error {
-	fs := flag.NewFlagSet("firewall suggest", flag.ContinueOnError)
+func runGlassWallSuggest(ctx context.Context, args []string, deps CLIDeps) error {
+	fs := flag.NewFlagSet("glass-wall suggest", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	space := fs.String("space", "", "Optional Space filter/target")
 	allProj := fs.Bool("all-projects", false, "Compile into base safety shard")
@@ -299,7 +299,7 @@ func runFirewallSuggest(ctx context.Context, args []string, deps CLIDeps) error 
 		return nil
 	}
 	if deps.CommitAllow == nil {
-		return errors.New("firewall: daemon commit handler unavailable")
+		return errors.New("glasswall: daemon commit handler unavailable")
 	}
 	var pubHex string
 	if deps.ResolvePubHex != nil {

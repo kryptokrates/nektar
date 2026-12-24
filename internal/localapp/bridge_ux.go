@@ -13,7 +13,7 @@ func (b *bridgeServer) registerUXHostRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/host/skip-patterns", b.withSession(b.handleHostSkipPatterns))
 	mux.HandleFunc("/api/host/defense-webhook", b.withSession(b.handleHostDefenseWebhook))
 	mux.HandleFunc("/api/host/promote-public", b.withSession(b.handleHostPromotePublic))
-	b.registerFirewallHostRoutes(mux)
+	b.registerGlassWallHostRoutes(mux)
 	mux.HandleFunc("/api/host/memory-events", b.withSessionQuery(b.handleHostMemoryEvents))
 	mux.HandleFunc("/api/host/judge-events", b.withSessionQuery(b.handleHostJudgeEvents))
 	mux.HandleFunc("/api/host/gate-events", b.withSessionQuery(b.handleHostGateEvents))

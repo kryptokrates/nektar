@@ -1,4 +1,4 @@
-package firewall
+package glasswall
 
 import (
 	"crypto/sha256"
@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	// AllowPredicateFact marks an owner-committed firewall Allow Always entry in the Law Book.
-	AllowPredicateFact = "firewall_allow"
-	// RevokedPredicateFact marks an append-only retraction of a firewall Allow Always rule.
-	RevokedPredicateFact = "revoked_firewall_allow"
+	// AllowPredicateFact marks an owner-committed glasswall Allow Always entry in the Law Book.
+	AllowPredicateFact = "glasswall_allow"
+	// RevokedPredicateFact marks an append-only retraction of a glasswall Allow Always rule.
+	RevokedPredicateFact = "revoked_glasswall_allow"
 )
 
 var dangerousBinaries = map[string]bool{
@@ -69,10 +69,10 @@ func ValidateAndExtractPrefix(toolClass, rawTarget string) (string, error) {
 	}
 	trimmed := strings.TrimSpace(rawTarget)
 	if trimmed == "" {
-		return "", errors.New("firewall: empty target")
+		return "", errors.New("glasswall: empty target")
 	}
 	if strings.ContainsAny(trimmed, "\r\n\x00*?") {
-		return "", errors.New("firewall: target contains forbidden control or wildcard characters")
+		return "", errors.New("glasswall: target contains forbidden control or wildcard characters")
 	}
 	switch tc {
 	case "file_read", "file_write":
@@ -80,27 +80,27 @@ func ValidateAndExtractPrefix(toolClass, rawTarget string) (string, error) {
 	case "shell":
 		return validateShellPrefix(trimmed)
 	default:
-		return "", fmt.Errorf("firewall: unsupported tool class %q for prefix allowlist", tc)
+		return "", fmt.Errorf("glasswall: unsupported tool class %q for prefix allowlist", tc)
 	}
 }
 
 func validateFilePrefix(raw string) (string, error) {
 	norm := strings.ReplaceAll(strings.TrimSpace(raw), `\`, "/")
 	if strings.HasPrefix(norm, "/") || (len(norm) >= 2 && norm[1] == ':') {
-		return "", errors.New("firewall: file prefix must be workspace-relative")
+		return "", errors.New("glasswall: file prefix must be workspace-relative")
 	}
 	if strings.Contains(norm, "..") {
-		return "", errors.New("firewall: file prefix must not traverse parent directories")
+		return "", errors.New("glasswall: file prefix must not traverse parent directories")
 	}
 	low := strings.ToLower(norm)
 	for _, secret := range []string{".env", ".ssh", ".nektar", "creds", "wallet", "browser_vault", "id_rsa", "id_ed25519"} {
 		if strings.Contains(low, secret) {
-			return "", fmt.Errorf("firewall: file prefix touches protected marker %q", secret)
+			return "", fmt.Errorf("glasswall: file prefix touches protected marker %q", secret)
 		}
 	}
 	cleaned := filepath.ToSlash(filepath.Clean(norm))
 	if cleaned == "." || cleaned == "" {
-		return "", errors.New("firewall: refusing workspace-root wildcard prefix")
+		return "", errors.New("glasswall: refusing workspace-root wildcard prefix")
 	}
 	if strings.HasSuffix(norm, "/") && !strings.HasSuffix(cleaned, "/") {
 		cleaned += "/"
@@ -111,41 +111,41 @@ func validateFilePrefix(raw string) (string, error) {
 func validateShellPrefix(trimmed string) (string, error) {
 	for _, tok := range []string{";", "&&", "||", "|", "`", "$(", ">", "<", "(", ")"} {
 		if strings.Contains(trimmed, tok) {
-			return "", fmt.Errorf("firewall: compound or dynamic shell syntax %q is not allowlistable", tok)
+			return "", fmt.Errorf("glasswall: compound or dynamic shell syntax %q is not allowlistable", tok)
 		}
 	}
 	analysis := shellcanon.Analyze(trimmed)
 	if analysis.ParseFailed {
-		return "", errors.New("firewall: shell command failed AST parse")
+		return "", errors.New("glasswall: shell command failed AST parse")
 	}
 	if len(analysis.RiskTags) > 0 {
-		return "", fmt.Errorf("firewall: shell command carries risk tag(s): %s", strings.Join(analysis.RiskTags, ","))
+		return "", fmt.Errorf("glasswall: shell command carries risk tag(s): %s", strings.Join(analysis.RiskTags, ","))
 	}
 	if len(analysis.SubActions) != 1 || analysis.SubActions[0].ToolClass != "shell" {
-		return "", fmt.Errorf("firewall: expected exactly 1 shell AST action, got %d", len(analysis.SubActions))
+		return "", fmt.Errorf("glasswall: expected exactly 1 shell AST action, got %d", len(analysis.SubActions))
 	}
 
 	fields := strings.Fields(trimmed)
 	if len(fields) == 0 {
-		return "", errors.New("firewall: empty shell command")
+		return "", errors.New("glasswall: empty shell command")
 	}
 	if hasForbiddenShellFlag(fields) {
-		return "", errors.New("firewall: command contains forbidden code-execution or override flag")
+		return "", errors.New("glasswall: command contains forbidden code-execution or override flag")
 	}
 	bin := strings.ToLower(filepath.Base(strings.ReplaceAll(fields[0], `\`, "/")))
 	bin = strings.TrimSuffix(bin, ".exe")
 	if !isSafeToken(bin) || dangerousBinaries[bin] {
-		return "", fmt.Errorf("firewall: binary %q is not eligible for prefix allowlisting", bin)
+		return "", fmt.Errorf("glasswall: binary %q is not eligible for prefix allowlisting", bin)
 	}
 	if subcommandBinaries[bin] && len(fields) >= 2 && isSafeToken(strings.ToLower(fields[1])) {
 		prefix := bin + " " + strings.ToLower(fields[1])
 		if forbiddenSubcommands[prefix] {
-			return "", fmt.Errorf("firewall: subcommand %q is not eligible for prefix allowlisting", prefix)
+			return "", fmt.Errorf("glasswall: subcommand %q is not eligible for prefix allowlisting", prefix)
 		}
 		return prefix, nil
 	}
 	if subcommandBinaries[bin] {
-		return "", fmt.Errorf("firewall: %q requires an explicit safe subcommand", bin)
+		return "", fmt.Errorf("glasswall: %q requires an explicit safe subcommand", bin)
 	}
 	return bin, nil
 }
@@ -206,11 +206,11 @@ type CompiledAllowRule struct {
 }
 
 // CompileAllowToolRule validates spec and returns the exact Tier-0 Law Book fact and Horn clauses.
-// Revocation is strictly append-only via CompileRevokeFact (`!revoked_firewall_allow(ruleID)`).
+// Revocation is strictly append-only via CompileRevokeFact (`!revoked_glasswall_allow(ruleID)`).
 func CompileAllowToolRule(spec AllowRuleSpec) (*CompiledAllowRule, error) {
 	normAgent := NormalizeAgentID(spec.Agent)
 	if normAgent == "" {
-		return nil, errors.New("firewall: agent id is required")
+		return nil, errors.New("glasswall: agent id is required")
 	}
 	tc := strings.ToLower(strings.TrimSpace(spec.ToolClass))
 	if tc == "" {
@@ -226,7 +226,7 @@ func CompileAllowToolRule(spec AllowRuleSpec) (*CompiledAllowRule, error) {
 	}
 	pubHex := strings.ToLower(strings.TrimSpace(spec.PrincipalPubHex))
 	sum := sha256.Sum256([]byte(normAgent + "\x00" + pubHex + "\x00" + shard + "\x00" + tc + "\x00" + prefix))
-	ruleID := "fw-" + hex.EncodeToString(sum[:8])
+	ruleID := "gw-" + hex.EncodeToString(sum[:8])
 
 	qID := reasoning.QuoteMangleString(ruleID)
 	qAgent := reasoning.QuoteMangleString(normAgent)
@@ -268,8 +268,8 @@ func CompileAllowToolRule(spec AllowRuleSpec) (*CompiledAllowRule, error) {
 // CompileRevokeFact returns the append-only Tier-0 retraction fact for ruleID.
 func CompileRevokeFact(ruleID string) (string, error) {
 	id := strings.TrimSpace(ruleID)
-	if !strings.HasPrefix(id, "fw-") || len(id) < 8 {
-		return "", fmt.Errorf("firewall: invalid rule id %q", ruleID)
+	if !strings.HasPrefix(id, "gw-") || len(id) < 8 {
+		return "", fmt.Errorf("glasswall: invalid rule id %q", ruleID)
 	}
 	return fmt.Sprintf(`%s(%s)`, RevokedPredicateFact, reasoning.QuoteMangleString(id)), nil
 }

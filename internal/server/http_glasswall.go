@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
-func (a *App) registerFirewallRoutes(mux *http.ServeMux) {
+func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/gate/escalations", a.withCapabilityAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in judge.GateStrictEscalationPayload
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&in); err != nil {
@@ -26,17 +26,17 @@ func (a *App) registerFirewallRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "escalationId": rec.ID, "escalation": rec})
 	})))
-	mux.Handle("GET /v1/firewall/allows", a.withOperatorAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		items, err := a.mem.ListFirewallAllowRules(r.Context(), strings.TrimSpace(r.URL.Query().Get("space")))
+	mux.Handle("GET /v1/glass-wall/allows", a.withOperatorAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		items, err := a.mem.ListGlassWallAllowRules(r.Context(), strings.TrimSpace(r.URL.Query().Get("space")))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rules": append([]judge.FirewallAllowRuleView{}, items...)})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rules": append([]judge.GlassWallAllowRuleView{}, items...)})
 	})))
-	mux.Handle("POST /v1/firewall/{action}", a.withOperatorAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST /v1/glass-wall/{action}", a.withOperatorAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			firewall.AllowRuleSpec
+			glasswall.AllowRuleSpec
 			EscalationID, RuleID string
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
@@ -45,7 +45,7 @@ func (a *App) registerFirewallRoutes(mux *http.ServeMux) {
 		}
 		switch r.PathValue("action") {
 		case "allow":
-			compiled, err := a.mem.CommitFirewallAllowRule(r.Context(), req.AllowRuleSpec)
+			compiled, err := a.mem.CommitGlassWallAllowRule(r.Context(), req.AllowRuleSpec)
 			if err != nil {
 				writeErr(w, http.StatusBadRequest, err)
 				return
@@ -55,7 +55,7 @@ func (a *App) registerFirewallRoutes(mux *http.ServeMux) {
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rule": compiled})
 		case "revoke":
-			if err := a.mem.RevokeFirewallAllowRule(r.Context(), req.RuleID, req.Space, req.AllProjects); err != nil {
+			if err := a.mem.RevokeGlassWallAllowRule(r.Context(), req.RuleID, req.Space, req.AllProjects); err != nil {
 				writeErr(w, http.StatusBadRequest, err)
 				return
 			}

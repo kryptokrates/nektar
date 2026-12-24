@@ -473,6 +473,41 @@ code, pre, .mono {
 .dia-hub-hit { cursor: pointer; }
 .dia-hub { fill: var(--surf); stroke: var(--amber); stroke-width: 2; }
 .dia-hub-hit:hover .dia-hub { stroke: var(--amber-hi); stroke-width: 2.6; }
+.dia-wall { cursor: pointer; }
+.dia-wall-pane {
+  stroke: var(--amber-line);
+  stroke-width: 1.5;
+  transition: stroke 180ms var(--ease), filter 180ms var(--ease);
+}
+.dia-wall:hover .dia-wall-pane { stroke: var(--amber-hi); stroke-width: 2; }
+.dia-wall-glint { stroke: rgba(246, 241, 231, 0.34); stroke-width: 1; stroke-linecap: round; pointer-events: none; }
+.dia-wall-logo-ring { fill: none; stroke: var(--amber-line); stroke-width: 1.2; pointer-events: none; }
+.dia-wall-rule { stroke: var(--line2); stroke-width: 1; pointer-events: none; }
+.dia-wall-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  fill: var(--amber-hi);
+}
+.dia-wall-sub { font-size: 10.5px; font-weight: 600; fill: var(--ink2); font-family: 'JetBrains Mono', monospace; }
+.dia-wall-blocked { font-size: 10px; fill: var(--mut); font-family: 'JetBrains Mono', monospace; }
+.dia-wall-blocked.has-blocks { fill: var(--bad); font-weight: 700; }
+.dia-wall-port { fill: var(--amber); opacity: 0.9; }
+.dia-wall-port.pub { fill: var(--ok); }
+.dia-wall-port.work { fill: var(--amber); }
+.dia-wall-port.hot { filter: drop-shadow(0 0 6px currentColor); }
+.dia-more-node rect { fill: transparent; stroke: var(--line2); stroke-dasharray: 4 4; }
+.dia-more-node:hover rect { fill: var(--surf2); stroke: var(--amber-line); }
+.dia-wall.wall-hot-deny .dia-wall-pane { stroke: var(--bad); stroke-width: 2.2; filter: drop-shadow(0 0 12px var(--bad)); }
+.dia-wall.wall-hot-deny .dia-wall-logo-ring { stroke: var(--bad); }
+.dia-wall.wall-hot-deny .dia-wall-title { fill: var(--bad); }
+.dia-wall.wall-hot-allow .dia-wall-pane { stroke: var(--ok); stroke-width: 2.2; filter: drop-shadow(0 0 12px var(--ok)); }
+.dia-wall.wall-hot-allow .dia-wall-logo-ring { stroke: var(--ok); }
+.dia-wall.wall-hot-allow .dia-wall-title { fill: var(--ok); }
+.dia-wall.wall-hot-vault .dia-wall-pane { stroke: var(--vault); stroke-width: 2.2; filter: drop-shadow(0 0 12px var(--vault)); }
+.dia-wall.wall-hot-vault .dia-wall-logo-ring { stroke: var(--vault); }
+.dia-wall.wall-hot-vault .dia-wall-title { fill: var(--vault); }
 .dia-badge circle { stroke-width: 1.5; }
 .dia-badge.bad circle { fill: var(--bad-soft); stroke: var(--bad); }
 .dia-badge.bad path { stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round; }
@@ -668,19 +703,37 @@ code, pre, .mono {
 }
 
 .flow-hub { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 132px; text-align: center; }
-.hub-ring {
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  border: 1px solid var(--amber-line);
-  background: radial-gradient(circle, rgba(247, 153, 27, 0.22) 0%, rgba(247, 153, 27, 0.04) 70%);
+.flow-wall {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 118px;
+  padding: 13px 10px 11px;
+  border-radius: 16px;
+  border: 1.5px solid var(--amber-line);
+  background: linear-gradient(160deg, rgba(246, 241, 231, 0.08) 0%, rgba(247, 153, 27, 0.045) 55%, rgba(17, 14, 13, 0.35) 100%);
+  box-shadow: inset 0 1px 0 rgba(246, 241, 231, 0.25), 0 0 24px -12px rgba(247, 153, 27, 0.5);
+  backdrop-filter: blur(8px);
   animation: hub-pulse 650ms var(--ease) 380ms both;
 }
-.hub-ring img { width: 34px; height: 34px; border-radius: 8px; }
-.hub-label { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.hub-sub { font-size: 11.5px; color: var(--mut); }
+.flow-wall-logo { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--amber-line); margin-bottom: 2px; }
+.flow-wall-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--amber-hi);
+}
+.flow-ok .flow-wall { border-color: var(--ok); box-shadow: inset 0 1px 0 rgba(246, 241, 231, 0.25), 0 0 22px -10px var(--ok); }
+.flow-ok .flow-wall-logo { border-color: var(--ok); }
+.flow-ok .flow-wall-tag { color: var(--ok); }
+.flow-blocked .flow-wall { border-color: var(--bad); box-shadow: inset 0 1px 0 rgba(246, 241, 231, 0.25), 0 0 22px -10px var(--bad); }
+.flow-blocked .flow-wall-logo { border-color: var(--bad); }
+.flow-blocked .flow-wall-tag { color: var(--bad); }
+.hub-label { font-size: 12px; font-weight: 600; color: var(--ink); line-height: 1.1; }
+.hub-sub { font-size: 11px; color: var(--mut); }
 
 @keyframes flow-pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes fill-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }

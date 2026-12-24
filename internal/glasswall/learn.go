@@ -1,4 +1,4 @@
-package firewall
+package glasswall
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	// MaxLearnedEntries caps ~/.nektar/firewall-learned.json so it never grows unbounded.
+	// MaxLearnedEntries caps ~/.nektar/glass-wall-learned.json so it never grows unbounded.
 	MaxLearnedEntries = 200
 )
 
@@ -28,13 +28,13 @@ type LearnedEntry struct {
 	LastAtUnix int64  `json:"lastAtUnix"`
 }
 
-// LearnedStore persists coarse learned prefixes at ~/.nektar/firewall-learned.json.
+// LearnedStore persists coarse learned prefixes at ~/.nektar/glass-wall-learned.json.
 type LearnedStore struct {
 	Version int            `json:"version"`
 	Entries []LearnedEntry `json:"entries"`
 }
 
-// DefaultLearnedPath returns NEKTAR_FIREWALL_LEARNED_PATH or ~/.nektar/firewall-learned.json.
+// DefaultLearnedPath returns NEKTAR_GLASSWALL_LEARNED_PATH or ~/.nektar/glass-wall-learned.json.
 func DefaultLearnedPath() string {
 	if ov := strings.TrimSpace(os.Getenv(EnvLearnedPath)); ov != "" {
 		return filepath.Clean(ov)
@@ -43,10 +43,10 @@ func DefaultLearnedPath() string {
 	if err != nil || home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".nektar", "firewall-learned.json")
+	return filepath.Join(home, ".nektar", "glass-wall-learned.json")
 }
 
-// LoadLearned reads firewall-learned.json, returning an empty store when absent or unreadable.
+// LoadLearned reads glass-wall-learned.json, returning an empty store when absent or unreadable.
 func LoadLearned(path string) *LearnedStore {
 	clean := strings.TrimSpace(path)
 	empty := &LearnedStore{Version: 1, Entries: []LearnedEntry{}}
@@ -72,7 +72,7 @@ func LoadLearned(path string) *LearnedStore {
 func SaveLearned(path string, st *LearnedStore) error {
 	clean := strings.TrimSpace(path)
 	if clean == "" {
-		return errors.New("firewall: learned path is required")
+		return errors.New("glasswall: learned path is required")
 	}
 	if st == nil {
 		st = &LearnedStore{Version: 1, Entries: []LearnedEntry{}}
@@ -93,7 +93,7 @@ func SaveLearned(path string, st *LearnedStore) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "firewall-learned-*.tmp")
+	tmp, err := os.CreateTemp(dir, "glass-wall-learned-*.tmp")
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-package firewall
+package glasswall
 
 import (
 	"os"
@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-func TestFirewall3ZoneDefaultsAliasesAndCorruptFailClosed(t *testing.T) {
+func TestGlassWall3ZoneDefaultsAliasesAndCorruptFailClosed(t *testing.T) {
 	dir := t.TempDir()
 	missingPath := filepath.Join(dir, "missing.json")
 	cfg, err := Load(missingPath)
 	if err != nil {
-		t.Fatalf("missing firewall.json should yield default config, got err: %v", err)
+		t.Fatalf("missing glass-wall.json should yield default config, got err: %v", err)
 	}
 	if cfg.Corrupt() {
 		t.Fatal("missing config must not be flagged corrupt")
@@ -73,7 +73,7 @@ func TestFirewall3ZoneDefaultsAliasesAndCorruptFailClosed(t *testing.T) {
 		t.Fatalf("corrupt config MUST fail closed to strict, got %q", got)
 	}
 
-	// Unknown fields (e.g. shadow allowlist JSON injected into firewall.json) fail closed to strict.
+	// Unknown fields (e.g. shadow allowlist JSON injected into glass-wall.json) fail closed to strict.
 	shadowPath := filepath.Join(dir, "shadow.json")
 	if err := os.WriteFile(shadowPath, []byte(`{"version":1,"allowRules":["go test"]}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -84,20 +84,20 @@ func TestFirewall3ZoneDefaultsAliasesAndCorruptFailClosed(t *testing.T) {
 	}
 }
 
-func TestFirewallShellCanonRejectsBypassFlagsAndCompoundAST(t *testing.T) {
+func TestGlassWallShellCanonRejectsBypassFlagsAndCompoundAST(t *testing.T) {
 	safeCases := []struct {
 		tool string
 		in   string
 		want string
 	}{
 		{"shell", "go test ./...", "go test"},
-		{"shell", "go vet ./internal/firewall", "go vet"},
+		{"shell", "go vet ./internal/glasswall", "go vet"},
 		{"shell", "git status", "git status"},
 		{"shell", "git diff HEAD~1", "git diff"},
 		{"shell", "npm test", "npm test"},
 		{"shell", "cargo test --lib", "cargo test"},
 		{"shell", "ls -la", "ls"},
-		{"file_read", "internal/firewall/", "internal/firewall/"},
+		{"file_read", "internal/glasswall/", "internal/glasswall/"},
 	}
 	for _, tc := range safeCases {
 		got, err := ValidateAndExtractPrefix(tc.tool, tc.in)
@@ -135,7 +135,7 @@ func TestFirewallShellCanonRejectsBypassFlagsAndCompoundAST(t *testing.T) {
 		{"file_read", "../.env"},
 		{"file_read", "/etc/passwd"},
 		{"file_read", "internal/*.go"},
-		{"file_write", ".nektar/firewall.json"},
+		{"file_write", ".nektar/glass-wall.json"},
 	}
 	for _, tc := range badCases {
 		if got, err := ValidateAndExtractPrefix(tc.tool, tc.in); err == nil {
@@ -144,10 +144,10 @@ func TestFirewallShellCanonRejectsBypassFlagsAndCompoundAST(t *testing.T) {
 	}
 }
 
-func TestFirewallLiveFlipAndLearnSanitization(t *testing.T) {
+func TestGlassWallLiveFlipAndLearnSanitization(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "firewall.json")
-	learnPath := filepath.Join(dir, "firewall-learned.json")
+	cfgPath := filepath.Join(dir, "glass-wall.json")
+	learnPath := filepath.Join(dir, "glass-wall-learned.json")
 
 	// Learn is OFF by default.
 	cfg, _ := Load(cfgPath)
@@ -205,7 +205,7 @@ func TestFirewallLiveFlipAndLearnSanitization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompileAllowToolRule: %v", err)
 	}
-	if !strings.HasPrefix(rule.RuleID, "fw-") || !strings.Contains(rule.FactAtom, AllowPredicateFact) {
+	if !strings.HasPrefix(rule.RuleID, "gw-") || !strings.Contains(rule.FactAtom, AllowPredicateFact) {
 		t.Fatalf("unexpected compiled rule: %+v", rule)
 	}
 	revAtom, err := CompileRevokeFact(rule.RuleID)

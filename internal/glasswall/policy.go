@@ -1,9 +1,9 @@
-// Package firewall implements Nektar's 3-Zone Default-Deny Firewall posture switch,
+// Package glasswall implements Nektar's 3-Zone Default-Deny GlassWall posture switch,
 // canonical agent ID normalization, shellcanon AST-verified prefix extraction/compilation,
 // and opt-in secret-free prefix learning. It is strictly a pure-Go Layer-1 package with
 // zero LLM calls and zero net/http imports; all authorization remains in :18420's Law Book
 // and signed brc181_escalations (arXiv:2506.13246v1 aligned).
-package firewall
+package glasswall
 
 import (
 	"encoding/json"
@@ -22,16 +22,16 @@ const (
 	// ModeStrict fails closed on UNPROVABLE actions (default-deny), filing a pending escalation on :18420.
 	ModeStrict = "strict"
 
-	// ConfigVersion is the current schema version of ~/.nektar/firewall.json.
+	// ConfigVersion is the current schema version of ~/.nektar/glass-wall.json.
 	ConfigVersion = 1
 
-	// EnvConfigPath overrides ~/.nektar/firewall.json (useful for isolated tests).
-	EnvConfigPath = "NEKTAR_FIREWALL_PATH"
-	// EnvLearnedPath overrides ~/.nektar/firewall-learned.json (useful for isolated tests).
-	EnvLearnedPath = "NEKTAR_FIREWALL_LEARNED_PATH"
+	// EnvConfigPath overrides ~/.nektar/glass-wall.json (useful for isolated tests).
+	EnvConfigPath = "NEKTAR_GLASSWALL_PATH"
+	// EnvLearnedPath overrides ~/.nektar/glass-wall-learned.json (useful for isolated tests).
+	EnvLearnedPath = "NEKTAR_GLASSWALL_LEARNED_PATH"
 )
 
-// Config is the thin live posture & learning switch persisted at ~/.nektar/firewall.json.
+// Config is the thin live posture & learning switch persisted at ~/.nektar/glass-wall.json.
 // By design it stores ZERO allowlist rules and ZERO approval grants.
 type Config struct {
 	Version int                          `json:"version"`
@@ -41,7 +41,7 @@ type Config struct {
 	corrupt bool
 }
 
-// Corrupt reports whether the underlying firewall.json existed but failed parse/schema checks.
+// Corrupt reports whether the underlying glass-wall.json existed but failed parse/schema checks.
 func (c *Config) Corrupt() bool {
 	return c != nil && c.corrupt
 }
@@ -97,7 +97,7 @@ func DefaultModeForAgent(raw string) string {
 	}
 }
 
-// ZoneLabel returns the plain-English firewall zone label for an agent ID.
+// ZoneLabel returns the plain-English glasswall zone label for an agent ID.
 func ZoneLabel(raw string) string {
 	switch NormalizeAgentID(raw) {
 	case "claude", "cursor", "codex", "gemini", "antigravity":
@@ -167,15 +167,15 @@ func (c *Config) IsLearnEnabled(agent string) bool {
 // SetMode updates the live posture for agent globally (when space == "") or scoped to space.
 func (c *Config) SetMode(agent, space, mode string) error {
 	if c == nil {
-		return errors.New("firewall: nil config")
+		return errors.New("glasswall: nil config")
 	}
 	norm := NormalizeAgentID(agent)
 	if norm == "" {
-		return errors.New("firewall: agent id is required")
+		return errors.New("glasswall: agent id is required")
 	}
 	m := strings.ToLower(strings.TrimSpace(mode))
 	if !isValidMode(m) {
-		return fmt.Errorf("firewall: invalid mode %q (expected guardrail or strict)", mode)
+		return fmt.Errorf("glasswall: invalid mode %q (expected guardrail or strict)", mode)
 	}
 	sp := strings.TrimSpace(space)
 	if sp == "" {
@@ -198,11 +198,11 @@ func (c *Config) SetMode(agent, space, mode string) error {
 // SetLearn toggles opt-in AST-safe prefix learning for agent.
 func (c *Config) SetLearn(agent string, enabled bool) error {
 	if c == nil {
-		return errors.New("firewall: nil config")
+		return errors.New("glasswall: nil config")
 	}
 	norm := NormalizeAgentID(agent)
 	if norm == "" {
-		return errors.New("firewall: agent id is required")
+		return errors.New("glasswall: agent id is required")
 	}
 	if c.Learn == nil {
 		c.Learn = make(map[string]bool)
@@ -215,7 +215,7 @@ func (c *Config) SetLearn(agent string, enabled bool) error {
 	return nil
 }
 
-// DefaultConfigPath returns NEKTAR_FIREWALL_PATH or ~/.nektar/firewall.json.
+// DefaultConfigPath returns NEKTAR_GLASSWALL_PATH or ~/.nektar/glass-wall.json.
 func DefaultConfigPath() string {
 	if ov := strings.TrimSpace(os.Getenv(EnvConfigPath)); ov != "" {
 		return filepath.Clean(ov)
@@ -224,26 +224,26 @@ func DefaultConfigPath() string {
 	if err != nil || home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".nektar", "firewall.json")
+	return filepath.Join(home, ".nektar", "glass-wall.json")
 }
 
-// Load reads firewall.json. A missing file yields the clean 3-Zone Default.
+// Load reads glass-wall.json. A missing file yields the clean 3-Zone Default.
 // Any read/JSON/schema error returns a Config marked corrupt so callers fail closed to strict.
 func Load(path string) (*Config, error) {
 	clean := strings.TrimSpace(path)
 	if clean == "" {
 		return NewDefaultConfig(), nil
 	}
-	raw, err := os.ReadFile(filepath.Clean(clean)) // #nosec G304 -- operator-controlled local firewall config path
+	raw, err := os.ReadFile(filepath.Clean(clean)) // #nosec G304 -- operator-controlled local glasswall config path
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return NewDefaultConfig(), nil
 		}
-		return &Config{Version: ConfigVersion, corrupt: true}, fmt.Errorf("firewall: read %s: %w", clean, err)
+		return &Config{Version: ConfigVersion, corrupt: true}, fmt.Errorf("glasswall: read %s: %w", clean, err)
 	}
 	cfg, err := parseAndValidateConfig(raw)
 	if err != nil {
-		return &Config{Version: ConfigVersion, corrupt: true}, fmt.Errorf("firewall: invalid %s (failing closed to strict): %w", clean, err)
+		return &Config{Version: ConfigVersion, corrupt: true}, fmt.Errorf("glasswall: invalid %s (failing closed to strict): %w", clean, err)
 	}
 	return cfg, nil
 }
@@ -300,13 +300,13 @@ func parseAndValidateConfig(raw []byte) (*Config, error) {
 func Save(path string, cfg *Config) error {
 	clean := strings.TrimSpace(path)
 	if clean == "" {
-		return errors.New("firewall: config path is required")
+		return errors.New("glasswall: config path is required")
 	}
 	if cfg == nil {
-		return errors.New("firewall: nil config")
+		return errors.New("glasswall: nil config")
 	}
 	if cfg.corrupt {
-		return errors.New("firewall: refusing to overwrite corrupt config without explicit reset")
+		return errors.New("glasswall: refusing to overwrite corrupt config without explicit reset")
 	}
 	out := *cfg
 	out.Version = ConfigVersion
@@ -322,7 +322,7 @@ func Save(path string, cfg *Config) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "firewall-*.tmp")
+	tmp, err := os.CreateTemp(dir, "glass-wall-*.tmp")
 	if err != nil {
 		return err
 	}

@@ -27,22 +27,30 @@ const KNOWN_AGENT_LABELS = {
   openclaw: "OpenClaw",
 };
 
+const NON_AGENT_IDS = new Set([
+  "gate", "judge", "memory", "owner", "http", "cli", "local", "share", "system", "agent", "mcp", "ui", "api", "desktop",
+]);
+
 function normAgentID(raw) {
-  const s = String(raw || "").toLowerCase().trim();
-  if (["claude", "claude-code", "claudecode"].includes(s)) return "claude";
-  if (["codex", "codex-cli", "codexcli"].includes(s)) return "codex";
-  if (["gemini", "gemini-cli", "geminicli"].includes(s)) return "gemini";
-  if (["antigravity", "agy"].includes(s)) return "antigravity";
-  if (["hermes", "hermes-agent", "hermesagent"].includes(s)) return "hermes";
-  if (["openclaw", "open-claw", "open_claw", "openbot", "open-bot", "open_bot"].includes(s)) return "openclaw";
-  return s;
+  let s = String(raw || "").toLowerCase().trim();
+  s = s.replace(/^(mcp|dock|hook|http|local|cli)[:/]+/, "");
+  const slug = s.replace(/[\s_]+/g, "-");
+  if (["claude", "claude-code", "claudecode"].includes(slug)) return "claude";
+  if (["claude-desktop", "claudedesktop"].includes(slug)) return "claude-desktop";
+  if (["codex", "codex-cli", "codexcli"].includes(slug)) return "codex";
+  if (["gemini", "gemini-cli", "geminicli"].includes(slug)) return "gemini";
+  if (["antigravity", "agy"].includes(slug)) return "antigravity";
+  if (["hermes", "hermes-agent", "hermesagent"].includes(slug)) return "hermes";
+  if (["openclaw", "open-claw", "openbot", "open-bot"].includes(slug)) return "openclaw";
+  if (["cursor", "cursor-ide"].includes(slug)) return "cursor";
+  return slug;
 }
 
 function collectConnectedAgents(nowMs) {
   const byId = new Map();
   const upsert = (rawId, patch) => {
     const id = normAgentID(rawId);
-    if (!id || id === "gate" || id === "judge" || id === "memory") return;
+    if (!id || NON_AGENT_IDS.has(id)) return;
     const prev = byId.get(id) || {
       id,
       label: KNOWN_AGENT_LABELS[id] || String(rawId || id),
@@ -51,7 +59,7 @@ function collectConnectedAgents(nowMs) {
       calls: 0,
       lastSeenMs: 0,
     };
-    if (patch.label) prev.label = patch.label;
+    if (patch.label && !KNOWN_AGENT_LABELS[id]) prev.label = patch.label;
     if (patch.docked) prev.docked = true;
     if (patch.armed) prev.armed = true;
     if (patch.calls && patch.calls > prev.calls) prev.calls = patch.calls;
@@ -194,15 +202,20 @@ export function renderLiveView() {
   const totalBlocked24h = gateBlocked24h + defBlocked;
 
   const agents = collectConnectedAgents(nowMs);
-  const leftCount = Math.max(1, agents.length);
+  const maxVisibleAgents = 4;
+  const visibleAgents = agents.slice(0, maxVisibleAgents);
+  const hiddenAgentCount = Math.max(0, agents.length - visibleAgents.length);
+  const leftNodes = visibleAgents.map((a) => Object.assign({}, a, { overflow: false }));
+  if (hiddenAgentCount > 0) {
+    leftNodes.push({
+      id: "__more_agents__",
+      label: `+${hiddenAgentCount} more agent(s)`,
+      sub: "click to view all & health",
+      hot: false,
+      overflow: true,
+    });
+  }
   const rightNodes = [
-    {
-      id: "hub-node-denied",
-      cls: "bad",
-      title: "Active Law Gate",
-      sub: `${totalBlocked24h} blocked (24h) · ${lawCnt} armed`,
-      hot: nowMs - Number(state.lastPulseLawAt || 0) < 4000,
-    },
     {
       id: "hub-node-public",
       cls: "zone-public-node",
@@ -223,24 +236,49 @@ export function renderLiveView() {
       title: "Locked Vault & Doors",
       sub: `${lockedCnt} [!LOCK] · ${doorsCnt} Secret Doors`,
       hot: nowMs - Number((state.lastPulseZoneAt && state.lastPulseZoneAt["Locked Vault"]) || 0) < 4000,
+      sealed: true,
     },
   ];
 
-  const rowStep = 66;
-  const topPad = 68;
-  const bottomPad = 42;
-  const maxRows = Math.max(leftCount, rightNodes.length);
-  const innerH = Math.max(264, (maxRows - 1) * rowStep + 54);
+  const rowStep = 64;
+  const topPad = 62;
+  const bottomPad = 24;
+  const maxRows = Math.max(Math.max(1, leftNodes.length), rightNodes.length);
+  const innerH = Math.max(226, (maxRows - 1) * rowStep + 56);
   const vbHeight = topPad + innerH + bottomPad;
   const centerY = topPad + innerH / 2;
+  const wallW = 164;
+  const wallH = 188;
+  const wallX = 500 - wallW / 2;
+  const wallRight = wallX + wallW;
+  const wallTop = centerY - wallH / 2;
+  const logoSize = 56;
+  const logoX = 500 - logoSize / 2;
+  const logoY = wallTop + 26;
+
+  const lawHot = nowMs - Number(state.lastPulseLawAt || 0) < 4000;
+  const wallHotCls = lawHot
+    ? (state.lastPulseLawKind === "deny"
+        ? "wall-hot-deny"
+        : state.lastPulseLawKind === "vault"
+          ? "wall-hot-vault"
+          : "wall-hot-allow")
+    : "";
+  const glowColor = wallHotCls === "wall-hot-deny"
+    ? "#f87171"
+    : wallHotCls === "wall-hot-vault"
+      ? "#c4b5fd"
+      : wallHotCls === "wall-hot-allow"
+        ? "#4ade80"
+        : "#f7991b";
 
   const agentY = (idx, total) => {
     const span = (total - 1) * rowStep;
-    return centerY - span / 2 + idx * rowStep - 26;
+    return centerY - span / 2 + idx * rowStep - 24;
   };
   const rightY = (idx) => {
-    const span = (rightNodes.length - 1) * rowStep;
-    return centerY - span / 2 + idx * rowStep - 26;
+    const span = (rightNodes.length - 1) * 70;
+    return centerY - span / 2 + idx * 70 - 26;
   };
 
   const onlineLabel = state.judge.online && state.memory.online
@@ -263,39 +301,76 @@ export function renderLiveView() {
         <svg class="dia" viewBox="0 16 1000 ${vbHeight}" role="img">
           <defs>
             <radialGradient id="liveHubGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#f7991b" stop-opacity="0.28" />
-              <stop offset="100%" stop-color="#f7991b" stop-opacity="0" />
+              <stop offset="0%" stop-color="${glowColor}" stop-opacity="${lawHot ? "0.34" : "0.24"}" />
+              <stop offset="100%" stop-color="${glowColor}" stop-opacity="0" />
             </radialGradient>
+            <linearGradient id="glassWallFill" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#f6f1e7" stop-opacity="0.09" />
+              <stop offset="50%" stop-color="#f7991b" stop-opacity="0.045" />
+              <stop offset="100%" stop-color="#110e0d" stop-opacity="0.28" />
+            </linearGradient>
+            <linearGradient id="glassDividerFade" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="${glowColor}" stop-opacity="0" />
+              <stop offset="22%" stop-color="${glowColor}" stop-opacity="0.34" />
+              <stop offset="78%" stop-color="${glowColor}" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="${glowColor}" stop-opacity="0" />
+            </linearGradient>
+            <clipPath id="wallLogoClip">
+              <rect x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" rx="13" />
+            </clipPath>
           </defs>
 
-          <text class="dia-group" x="150" y="42" text-anchor="middle">Connected agents (${agents.length}) · click to inspect View-As</text>
-          <text class="dia-group" x="850" y="42" text-anchor="middle">Active Law &amp; 3 Access Zones</text>
+          <text class="dia-group" x="147" y="38" text-anchor="middle">Connected agents (${agents.length}) · click for View-As</text>
+          <text class="dia-group" x="500" y="38" text-anchor="middle">Outside the AI · click for Active Law</text>
+          <text class="dia-group" x="853" y="38" text-anchor="middle">3 Access Zones · ${totalFrags} fragment(s)</text>
 
-          ${agents.length
-            ? agents.map((a, idx) => {
-                const y = agentY(idx, agents.length);
-                const cy = y + 26;
-                return `<path class="dia-line ok ${a.hot ? "hot" : ""}" d="M260 ${cy} C350 ${cy} 360 ${centerY} 436 ${centerY}" />
+          <line x1="500" y1="${topPad - 10}" x2="500" y2="${vbHeight - 4}" stroke="url(#glassDividerFade)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+          ${leftNodes.length
+            ? leftNodes.map((a, idx) => {
+                const y = agentY(idx, leftNodes.length);
+                const cy = y + 24;
+                if (a.overflow) {
+                  return `<g class="dia-node dia-more-node" id="hub-more-agents">
+                    <rect x="34" y="${y}" width="226" height="48" rx="11" />
+                    <text class="dia-name" x="50" y="${y + 21}">${esc(a.label)}</text>
+                    <text class="dia-sub" x="50" y="${y + 37}">${esc(a.sub)}</text>
+                  </g>`;
+                }
+                const targetY = centerY - 54 + (idx / Math.max(1, visibleAgents.length - 1)) * 108;
+                const portY = visibleAgents.length === 1 ? centerY : targetY;
+                return `<path class="dia-line ok ${a.hot ? "hot" : ""}" d="M260 ${cy} C342 ${cy} 360 ${portY} ${wallX} ${portY}" />
+                  <circle class="dia-wall-port ${a.hot ? "hot" : ""}" cx="${wallX}" cy="${portY}" r="3.2" />
                   <g class="dia-node ${a.hot ? "pulse-hot" : ""}" data-hub-agent="${esc(a.id)}">
-                    <rect x="34" y="${y}" width="226" height="52" rx="11" />
-                    <text class="dia-name" x="50" y="${y + 22}">${esc(a.label)}</text>
-                    <text class="dia-sub" x="50" y="${y + 39}">${esc(a.sub)}</text>
+                    <rect x="34" y="${y}" width="226" height="48" rx="11" />
+                    <text class="dia-name" x="50" y="${y + 21}">${esc(a.label)}</text>
+                    <text class="dia-sub" x="50" y="${y + 37}">${esc(a.sub)}</text>
                   </g>`;
               }).join("")
             : (() => {
-                const y = centerY - 26;
-                return `<g class="dia-node" id="hub-connect-empty">
-                  <rect x="34" y="${y}" width="226" height="52" rx="11" />
-                  <text class="dia-name" x="50" y="${y + 22}">No agents connected</text>
-                  <text class="dia-sub" x="50" y="${y + 39}">click to connect Claude / Cursor…</text>
+                const y = centerY - 24;
+                return `<path class="dia-line ok" d="M260 ${centerY} L${wallX} ${centerY}" />
+                <g class="dia-node" id="hub-connect-empty">
+                  <rect x="34" y="${y}" width="226" height="48" rx="11" />
+                  <text class="dia-name" x="50" y="${y + 21}">No agents connected</text>
+                  <text class="dia-sub" x="50" y="${y + 37}">click to connect Claude / Cursor…</text>
                 </g>`;
               })()}
 
           ${rightNodes.map((n, idx) => {
             const y = rightY(idx);
             const cy = y + 26;
-            const lineKind = n.cls === "bad" ? "bad" : n.cls === "warn" ? "warn" : n.cls === "zone-public-node" ? "pub" : "work";
-            return `<path class="dia-line ${lineKind} ${n.hot ? "hot" : ""}" d="M740 ${cy} C650 ${cy} 640 ${centerY} 564 ${centerY}" />
+            const lineKind = n.cls === "warn" ? "warn" : n.cls === "zone-public-node" ? "pub" : "work";
+            const startX = n.sealed ? wallRight + 11 : wallRight;
+            const sealBadge = n.sealed
+              ? `<g class="dia-badge warn" transform="translate(${wallRight}, ${cy})">
+                  <circle cx="0" cy="0" r="10.5" />
+                  <rect x="-4" y="-1" width="8" height="6" rx="1.4" />
+                  <path d="M-2.6 -1 V-3.2 A2.6 2.6 0 0 1 2.6 -3.2 V-1" />
+                </g>`
+              : `<circle class="dia-wall-port ${lineKind} ${n.hot ? "hot" : ""}" cx="${wallRight}" cy="${cy}" r="3.2" />`;
+            return `<path class="dia-line ${lineKind} ${n.hot ? "hot" : ""}" d="M${startX} ${cy} C642 ${cy} 662 ${cy} 740 ${cy}" />
+              ${sealBadge}
               <g class="dia-node ${n.cls} ${n.hot ? "pulse-hot" : ""}" id="${esc(n.id)}">
                 <rect x="740" y="${y}" width="226" height="52" rx="11" />
                 <text class="dia-name" x="756" y="${y + 22}">${esc(n.title)}</text>
@@ -303,12 +378,16 @@ export function renderLiveView() {
               </g>`;
           }).join("")}
 
-          <g class="dia-hub-hit" id="hub-center-core">
-            <circle cx="500" cy="${centerY}" r="108" fill="url(#liveHubGlow)" />
-            <circle class="dia-hub" cx="500" cy="${centerY}" r="56" />
-            <image href="/logo.svg" x="470" y="${centerY - 30}" width="60" height="60" />
-            <text class="dia-name" x="500" y="${centerY + 82}" text-anchor="middle">${esc(sp)}</text>
-            <text class="dia-sub" x="500" y="${centerY + 100}" text-anchor="middle">${totalFrags} fragments · click to inspect</text>
+          <g class="dia-wall ${wallHotCls}" id="hub-center-core" role="button" aria-label="Open Active Law Gate">
+            <ellipse cx="500" cy="${centerY}" rx="124" ry="126" fill="url(#liveHubGlow)" />
+            <rect class="dia-wall-pane" x="${wallX}" y="${wallTop}" width="${wallW}" height="${wallH}" rx="18" fill="url(#glassWallFill)" />
+            <line class="dia-wall-glint" x1="${wallX + 18}" y1="${wallTop + 1}" x2="${wallRight - 18}" y2="${wallTop + 1}" />
+            <image href="/logo.svg" x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" clip-path="url(#wallLogoClip)" />
+            <rect class="dia-wall-logo-ring" x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" rx="13" />
+            <line class="dia-wall-rule" x1="${wallX + 26}" y1="${logoY + logoSize + 18}" x2="${wallRight - 26}" y2="${logoY + logoSize + 18}" />
+            <text class="dia-wall-title" x="500" y="${logoY + logoSize + 39}" text-anchor="middle">GLASS WALL</text>
+            <text class="dia-wall-sub" x="500" y="${logoY + logoSize + 57}" text-anchor="middle">Active Law · ${lawCnt} armed</text>
+            <text class="dia-wall-blocked ${totalBlocked24h > 0 ? "has-blocks" : ""}" x="500" y="${logoY + logoSize + 75}" text-anchor="middle">${totalBlocked24h} blocked (24h)</text>
           </g>
         </svg>
       </div>
@@ -342,13 +421,14 @@ export function renderLiveView() {
       </section>
     </div>`;
 
-  root.querySelector("#hub-center-core").onclick = () => switchTab("brain");
-  root.querySelector("#hub-node-denied").onclick = () => switchTab("law");
+  root.querySelector("#hub-center-core").onclick = () => switchTab("law");
   root.querySelector("#hub-node-public").onclick = () => switchTab("brain", { zone: "Public" });
   root.querySelector("#hub-node-working").onclick = () => switchTab("brain", { zone: "Working Memory" });
   root.querySelector("#hub-node-vault").onclick = () => switchTab("brain", { zone: "Locked Vault" });
   const emptyConn = root.querySelector("#hub-connect-empty");
   if (emptyConn) emptyConn.onclick = () => openOverflowView("agents");
+  const moreAgents = root.querySelector("#hub-more-agents");
+  if (moreAgents) moreAgents.onclick = () => openOverflowView("agents");
   root.querySelectorAll("[data-hub-agent]").forEach((g) => {
     g.onclick = () => switchTab("brain", { viewer: "agent", clientId: g.dataset.hubAgent });
   });
@@ -503,7 +583,7 @@ function renderNeedsYouAndDefenseDigest(container) {
       const id = b.dataset.escAlways;
       const allProjects = Boolean(container.querySelector(`[data-esc-allproj="${id}"]`)?.checked);
       try {
-        await apiFetch("/api/host/firewall/allow", {
+        await apiFetch("/api/host/glass-wall/allow", {
           method: "POST",
           body: {
             agent: b.dataset.escAg,

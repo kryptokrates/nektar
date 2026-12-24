@@ -22,19 +22,19 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-type fwTestHarness struct {
+type gwTestHarness struct {
 	ctx      context.Context
 	tmp      string
 	agentPub string
 	idPath   string
 	credPath string
-	fwPath   string
+	gwPath   string
 	mem      *judge.Service
 	app      *server.App
 	ts       *httptest.Server
@@ -42,14 +42,14 @@ type fwTestHarness struct {
 	opToken  string
 }
 
-func newFWTestHarness(t *testing.T) *fwTestHarness {
+func newGWTestHarness(t *testing.T) *gwTestHarness {
 	t.Helper()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	fwPath := filepath.Join(tmp, "firewall.json")
-	learnPath := filepath.Join(tmp, "firewall-learned.json")
-	t.Setenv(firewall.EnvConfigPath, fwPath)
-	t.Setenv(firewall.EnvLearnedPath, learnPath)
+	gwPath := filepath.Join(tmp, "glass-wall.json")
+	learnPath := filepath.Join(tmp, "glass-wall-learned.json")
+	t.Setenv(glasswall.EnvConfigPath, gwPath)
+	t.Setenv(glasswall.EnvLearnedPath, learnPath)
 	t.Setenv("NEKTAR_NO_AUTOSTART", "1")
 	t.Setenv("NEKTAR_NO_MEMORY", "1")
 
@@ -75,7 +75,7 @@ func newFWTestHarness(t *testing.T) *fwTestHarness {
 	}
 	t.Cleanup(func() { mem.Close() })
 
-	opToken := "op-" + "test-fw-bearer-token-value-12345"
+	opToken := "op-" + "test-gw-bearer-token-value-12345"
 	app, err := server.NewApp(mem, server.Config{
 		OperatorPubKey: port.IdentityPubHex(),
 		OperatorToken:  opToken,
@@ -92,7 +92,7 @@ func newFWTestHarness(t *testing.T) *fwTestHarness {
 	kr, err := mem.IssueKeyRing(ctx, lattice.KeyRingRequest{
 		PrincipalPubHex: agentPub,
 		Grants: []lattice.KeyRingGrantRequest{{
-			Shard:          "proj-fw",
+			Shard:          "proj-gw",
 			MinEpoch:       1,
 			MaxEpoch:       5,
 			AllowedTiers:   []int{0, 25},
@@ -106,7 +106,7 @@ func newFWTestHarness(t *testing.T) *fwTestHarness {
 	credBytes, _ := json.MarshalIndent(AgentCredentialBundle{
 		Version:         1,
 		ServerURL:       ts.URL,
-		Shard:           "proj-fw",
+		Shard:           "proj-gw",
 		IssuerPubHex:    kr.IssuerPubHex,
 		PrincipalPubHex: agentPub,
 		ClearanceRoot:   kr.ClearanceRoot,
@@ -116,13 +116,13 @@ func newFWTestHarness(t *testing.T) *fwTestHarness {
 	if err := os.WriteFile(credPath, credBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &fwTestHarness{
+	return &gwTestHarness{
 		ctx:      ctx,
 		tmp:      tmp,
 		agentPub: agentPub,
 		idPath:   idPath,
 		credPath: credPath,
-		fwPath:   fwPath,
+		gwPath:   gwPath,
 		mem:      mem,
 		app:      app,
 		ts:       ts,
@@ -131,7 +131,7 @@ func newFWTestHarness(t *testing.T) *fwTestHarness {
 	}
 }
 
-func (h *fwTestHarness) opReq(t *testing.T, method, path string, body any) (int, []byte) {
+func (h *gwTestHarness) opReq(t *testing.T, method, path string, body any) (int, []byte) {
 	t.Helper()
 	var rdr io.Reader
 	if body != nil {
@@ -155,53 +155,53 @@ func (h *fwTestHarness) opReq(t *testing.T, method, path string, body any) (int,
 	return resp.StatusCode, raw
 }
 
-func TestFirewallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
-	h := newFWTestHarness(t)
-	cfg := firewall.NewDefaultConfig()
-	if err := cfg.SetMode("claude", "", firewall.ModeStrict); err != nil {
+func TestGlassWallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
+	h := newGWTestHarness(t)
+	cfg := glasswall.NewDefaultConfig()
+	if err := cfg.SetMode("claude", "", glasswall.ModeStrict); err != nil {
 		t.Fatal(err)
 	}
-	if err := firewall.Save(h.fwPath, cfg); err != nil {
+	if err := glasswall.Save(h.gwPath, cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	// Commit Allow Always via operator HTTP route (never firewall.json!).
-	code, raw := h.opReq(t, http.MethodPost, "/v1/firewall/allow", map[string]any{
+	// Commit Allow Always via operator HTTP route (never glass-wall.json!).
+	code, raw := h.opReq(t, http.MethodPost, "/v1/glass-wall/allow", map[string]any{
 		"agent":           "claude-code",
 		"principalPubHex": h.agentPub,
-		"space":           "proj-fw",
+		"space":           "proj-gw",
 		"toolClass":       "shell",
 		"prefix":          "go test ./...",
 	})
 	if code != http.StatusOK {
-		t.Fatalf("POST /v1/firewall/allow status=%d body=%s", code, string(raw))
+		t.Fatalf("POST /v1/glass-wall/allow status=%d body=%s", code, string(raw))
 	}
 	var commitResp struct {
-		Rule firewall.CompiledAllowRule `json:"rule"`
+		Rule glasswall.CompiledAllowRule `json:"rule"`
 	}
 	if err := json.Unmarshal(raw, &commitResp); err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify firewall.json stayed pure (zero allowlist rules).
-	fwRaw, _ := os.ReadFile(h.fwPath)
-	if strings.Contains(string(fwRaw), "go test") {
-		t.Fatalf("firewall.json must NOT store allow rules: %s", string(fwRaw))
+	// Verify glass-wall.json stayed pure (zero allowlist rules).
+	gwRaw, _ := os.ReadFile(h.gwPath)
+	if strings.Contains(string(gwRaw), "go test") {
+		t.Fatalf("glass-wall.json must NOT store allow rules: %s", string(gwRaw))
 	}
 
 	// Adjudicate returns real PROVEN with replayable nektarr1.* receipt.
 	res, err := h.mem.Adjudicate(h.ctx, judge.AdjudicateInput{
-		Shard:                "proj-fw",
-		QueryAtom:            fmt.Sprintf(`allow_tool(%q, "shell", "go test ./internal/firewall")`, h.agentPub),
-		ProhibitionQueryAtom: fmt.Sprintf(`forbid_tool(%q, "shell", "go test ./internal/firewall")`, h.agentPub),
-		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test ./internal/firewall")`, h.agentPub)},
+		Shard:                "proj-gw",
+		QueryAtom:            fmt.Sprintf(`allow_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub),
+		ProhibitionQueryAtom: fmt.Sprintf(`forbid_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub),
+		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub)},
 		KeyRing:              h.kr,
 	})
 	if err != nil || res.Verdict != core.VerdictProven || !strings.HasPrefix(res.ReceiptToken, "nektarr1.") {
 		t.Fatalf("expected PROVEN + nektarr1.* receipt, got res=%+v err=%v", res, err)
 	}
 	// Verify receipt offline using verifycore + Law Book zip export (zero split-brain!).
-	zipBytes, _, err := h.mem.ExportLawBookZip(h.ctx, "proj-fw", h.kr)
+	zipBytes, _, err := h.mem.ExportLawBookZip(h.ctx, "proj-gw", h.kr)
 	if err != nil {
 		t.Fatalf("ExportLawBookZip: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestFirewallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 
 	// Bypass command with `-exec` stays UNPROVABLE even though it starts with "go test ".
 	badRes, err := h.mem.Adjudicate(h.ctx, judge.AdjudicateInput{
-		Shard:                "proj-fw",
+		Shard:                "proj-gw",
 		QueryAtom:            fmt.Sprintf(`allow_tool(%q, "shell", "go test -exec=/bin/sh ./...")`, h.agentPub),
 		ProhibitionQueryAtom: fmt.Sprintf(`forbid_tool(%q, "shell", "go test -exec=/bin/sh ./...")`, h.agentPub),
 		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test -exec=/bin/sh ./...")`, h.agentPub)},
@@ -222,34 +222,34 @@ func TestFirewallAllowAlwaysCommitsToLawBookAndReplaysOffline(t *testing.T) {
 	}
 
 	// Append-only Revoke flips future checks back to UNPROVABLE without deleting history.
-	code, raw = h.opReq(t, http.MethodPost, "/v1/firewall/revoke", map[string]any{
+	code, raw = h.opReq(t, http.MethodPost, "/v1/glass-wall/revoke", map[string]any{
 		"ruleId": commitResp.Rule.RuleID,
-		"space":  "proj-fw",
+		"space":  "proj-gw",
 	})
 	if code != http.StatusOK {
-		t.Fatalf("POST /v1/firewall/revoke status=%d body=%s", code, string(raw))
+		t.Fatalf("POST /v1/glass-wall/revoke status=%d body=%s", code, string(raw))
 	}
 	revRes, err := h.mem.Adjudicate(h.ctx, judge.AdjudicateInput{
-		Shard:                "proj-fw",
-		QueryAtom:            fmt.Sprintf(`allow_tool(%q, "shell", "go test ./internal/firewall")`, h.agentPub),
-		ProhibitionQueryAtom: fmt.Sprintf(`forbid_tool(%q, "shell", "go test ./internal/firewall")`, h.agentPub),
-		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test ./internal/firewall")`, h.agentPub)},
+		Shard:                "proj-gw",
+		QueryAtom:            fmt.Sprintf(`allow_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub),
+		ProhibitionQueryAtom: fmt.Sprintf(`forbid_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub),
+		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "go test ./internal/glasswall")`, h.agentPub)},
 		KeyRing:              h.kr,
 	})
 	if err != nil || revRes.Verdict != core.VerdictUnprovable {
 		t.Fatalf("revoked rule MUST return UNPROVABLE, got res=%+v err=%v", revRes, err)
 	}
-	list, err := h.mem.ListFirewallAllowRules(h.ctx, "proj-fw")
+	list, err := h.mem.ListGlassWallAllowRules(h.ctx, "proj-gw")
 	if err != nil || len(list) == 0 || !list[0].Revoked {
 		t.Fatalf("expected revoked entry preserved append-only in Law Book, got %+v err=%v", list, err)
 	}
 }
 
-func TestFirewallAllowOnceViaSignedEscalationSingleUse(t *testing.T) {
-	h := newFWTestHarness(t)
-	cfg := firewall.NewDefaultConfig()
-	_ = cfg.SetMode("claude", "", firewall.ModeStrict)
-	if err := firewall.Save(h.fwPath, cfg); err != nil {
+func TestGlassWallAllowOnceViaSignedEscalationSingleUse(t *testing.T) {
+	h := newGWTestHarness(t)
+	cfg := glasswall.NewDefaultConfig()
+	_ = cfg.SetMode("claude", "", glasswall.ModeStrict)
+	if err := glasswall.Save(h.gwPath, cfg); err != nil {
 		t.Fatal(err)
 	}
 
@@ -293,10 +293,10 @@ func TestFirewallAllowOnceViaSignedEscalationSingleUse(t *testing.T) {
 	}
 }
 
-func TestFirewallSelfProtectionAndCannotBypassDeny(t *testing.T) {
-	h := newFWTestHarness(t)
-	// Self-protection blocks touching firewall.json and firewall-learned.json even in guardrail mode.
-	for _, target := range []string{"/home/dev/.nektar/firewall.json", "/home/dev/.nektar/firewall-learned.json"} {
+func TestGlassWallSelfProtectionAndCannotBypassDeny(t *testing.T) {
+	h := newGWTestHarness(t)
+	// Self-protection blocks touching glass-wall.json and glass-wall-learned.json even in guardrail mode.
+	for _, target := range []string{"/home/dev/.nektar/glass-wall.json", "/home/dev/.nektar/glass-wall-learned.json"} {
 		var out, errBuf bytes.Buffer
 		stdin := fmt.Sprintf(`{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":%q}}`, target)
 		err := runGatePreToolUse([]string{"-credential", h.credPath, "-mode", "guardrail"}, strings.NewReader(stdin), &out, &errBuf)
@@ -308,7 +308,7 @@ func TestFirewallSelfProtectionAndCannotBypassDeny(t *testing.T) {
 
 	// Commit Tier-0 forbid_tool AND Tier-0 allow_tool for "ls" — base DENY must always win!
 	if _, err := h.mem.CommitRules(h.ctx, judge.CommitRulesInput{
-		Shard:  "proj-fw",
+		Shard:  "proj-gw",
 		Tier:   0,
 		Domain: "general",
 		Rules: []string{
@@ -317,17 +317,17 @@ func TestFirewallSelfProtectionAndCannotBypassDeny(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.mem.CommitFirewallAllowRule(h.ctx, firewall.AllowRuleSpec{
+	if _, err := h.mem.CommitGlassWallAllowRule(h.ctx, glasswall.AllowRuleSpec{
 		Agent:           "claude",
 		PrincipalPubHex: h.agentPub,
-		Space:           "proj-fw",
+		Space:           "proj-gw",
 		ToolClass:       "shell",
 		Prefix:          "ls",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := h.mem.Adjudicate(h.ctx, judge.AdjudicateInput{
-		Shard:                "proj-fw",
+		Shard:                "proj-gw",
 		QueryAtom:            fmt.Sprintf(`allow_tool(%q, "shell", "ls -la")`, h.agentPub),
 		ProhibitionQueryAtom: fmt.Sprintf(`forbid_tool(%q, "shell", "ls -la")`, h.agentPub),
 		QueryFacts:           []string{fmt.Sprintf(`req_tool(%q, "shell", "ls -la")`, h.agentPub)},
@@ -338,16 +338,16 @@ func TestFirewallSelfProtectionAndCannotBypassDeny(t *testing.T) {
 	}
 }
 
-func TestFirewallLiveFlipOneShotAndStream(t *testing.T) {
-	h := newFWTestHarness(t)
-	// Missing firewall.json -> claude defaults to guardrail (UNPROVABLE allowed).
+func TestGlassWallLiveFlipOneShotAndStream(t *testing.T) {
+	h := newGWTestHarness(t)
+	// Missing glass-wall.json -> claude defaults to guardrail (UNPROVABLE allowed).
 	var out, errBuf bytes.Buffer
 	line := `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls -la"}}`
 	if err := runGatePreToolUse([]string{"-credential", h.credPath}, strings.NewReader(line), &out, &errBuf); err != nil || !strings.Contains(out.String(), `"permissionDecision":"allow"`) {
 		t.Fatalf("default IDE zone must allow UNPROVABLE, got err=%v out=%s", err, out.String())
 	}
 
-	// Persistent -stream session: 1st call allowed (cached in guardrail), then flip firewall.json -> strict, 2nd call MUST block immediately!
+	// Persistent -stream session: 1st call allowed (cached in guardrail), then flip glass-wall.json -> strict, 2nd call MUST block immediately!
 	pr, pw := io.Pipe()
 	var streamOut bytes.Buffer
 	done := make(chan error, 1)
@@ -379,9 +379,9 @@ func TestFirewallLiveFlipOneShotAndStream(t *testing.T) {
 		t.Fatalf("expected stream allow before flip, got %s", lines[0])
 	}
 
-	cfg := firewall.NewDefaultConfig()
-	_ = cfg.SetMode("claude", "", firewall.ModeStrict)
-	if err := firewall.Save(h.fwPath, cfg); err != nil {
+	cfg := glasswall.NewDefaultConfig()
+	_ = cfg.SetMode("claude", "", glasswall.ModeStrict)
+	if err := glasswall.Save(h.gwPath, cfg); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = io.WriteString(pw, line+"\n")

@@ -15,7 +15,7 @@ func (a *App) registerDoorGateRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/doors/handoff-seq/advance", a.withOperatorAuth(http.HandlerFunc(a.handleDoorHandoffSeqAdvance)))
 	mux.Handle("GET /v1/escalations", a.withOperatorAuth(http.HandlerFunc(a.handleEscalationsList)))
 	mux.Handle("POST /v1/escalations/{id}/decide", a.withOperatorAuth(http.HandlerFunc(a.handleEscalationDecide)))
-	a.registerFirewallRoutes(mux)
+	a.registerGlassWallRoutes(mux)
 }
 
 func (a *App) handleDoorAdjudicate(w http.ResponseWriter, r *http.Request) {

@@ -13,16 +13,16 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
-func (b *bridgeServer) registerFirewallHostRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/host/firewall", b.withSession(b.handleHostFirewallStatus))
-	mux.HandleFunc("/api/host/firewall/mode", b.withSession(b.handleHostFirewallMode))
-	mux.HandleFunc("/api/host/firewall/learn", b.withSession(b.handleHostFirewallLearn))
-	mux.HandleFunc("/api/host/firewall/allow", b.withSession(b.handleHostFirewallAllow))
-	mux.HandleFunc("/api/host/firewall/remove", b.withSession(b.handleHostFirewallRemove))
-	mux.HandleFunc("/api/host/firewall/suggest/apply", b.withSession(b.handleHostFirewallSuggestApply))
+func (b *bridgeServer) registerGlassWallHostRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/host/glass-wall", b.withSession(b.handleHostGlassWallStatus))
+	mux.HandleFunc("/api/host/glass-wall/mode", b.withSession(b.handleHostGlassWallMode))
+	mux.HandleFunc("/api/host/glass-wall/learn", b.withSession(b.handleHostGlassWallLearn))
+	mux.HandleFunc("/api/host/glass-wall/allow", b.withSession(b.handleHostGlassWallAllow))
+	mux.HandleFunc("/api/host/glass-wall/remove", b.withSession(b.handleHostGlassWallRemove))
+	mux.HandleFunc("/api/host/glass-wall/suggest/apply", b.withSession(b.handleHostGlassWallSuggestApply))
 }
 
 func (b *bridgeServer) judgeJSON(ctx context.Context, method, relPath string, in, out any) (int, error) {
@@ -69,7 +69,7 @@ func resolveLocalCredPubHex(agent string) string {
 	if err != nil || home == "" {
 		return ""
 	}
-	norm := firewall.NormalizeAgentID(agent)
+	norm := glasswall.NormalizeAgentID(agent)
 	for _, name := range []string{norm, strings.TrimSpace(agent)} {
 		if name == "" {
 			continue
@@ -89,9 +89,9 @@ func resolveLocalCredPubHex(agent string) string {
 	return ""
 }
 
-func (b *bridgeServer) handleHostFirewallStatus(w http.ResponseWriter, r *http.Request) {
+func (b *bridgeServer) handleHostGlassWallStatus(w http.ResponseWriter, r *http.Request) {
 	space := strings.TrimSpace(r.URL.Query().Get("space"))
-	cfg, loadErr := firewall.Load(firewall.DefaultConfigPath())
+	cfg, loadErr := glasswall.Load(glasswall.DefaultConfigPath())
 	type agentRow struct {
 		Agent         string `json:"agent"`
 		Zone          string `json:"zone"`
@@ -100,27 +100,27 @@ func (b *bridgeServer) handleHostFirewallStatus(w http.ResponseWriter, r *http.R
 		SpaceMode     string `json:"spaceMode"`
 		Learn         bool   `json:"learn"`
 	}
-	rows := make([]agentRow, 0, len(firewall.KnownAgents()))
-	for _, a := range firewall.KnownAgents() {
+	rows := make([]agentRow, 0, len(glasswall.KnownAgents()))
+	for _, a := range glasswall.KnownAgents() {
 		rows = append(rows, agentRow{
 			Agent:         a,
-			Zone:          firewall.ZoneLabel(a),
-			DefaultMode:   firewall.DefaultModeForAgent(a),
-			EffectiveMode: firewall.ResolveEffectiveMode(cfg, a, "", "", false),
-			SpaceMode:     firewall.ResolveEffectiveMode(cfg, a, space, "", false),
+			Zone:          glasswall.ZoneLabel(a),
+			DefaultMode:   glasswall.DefaultModeForAgent(a),
+			EffectiveMode: glasswall.ResolveEffectiveMode(cfg, a, "", "", false),
+			SpaceMode:     glasswall.ResolveEffectiveMode(cfg, a, space, "", false),
 			Learn:         cfg.IsLearnEnabled(a),
 		})
 	}
 	var lawResp struct {
 		Rules []map[string]any `json:"rules"`
 	}
-	_, _ = b.judgeJSON(r.Context(), http.MethodGet, "/v1/firewall/allows?space="+url.QueryEscape(space), nil, &lawResp)
+	_, _ = b.judgeJSON(r.Context(), http.MethodGet, "/v1/glass-wall/allows?space="+url.QueryEscape(space), nil, &lawResp)
 	if lawResp.Rules == nil {
 		lawResp.Rules = []map[string]any{}
 	}
-	learned := firewall.ListLearned(firewall.DefaultLearnedPath(), "", "")
+	learned := glasswall.ListLearned(glasswall.DefaultLearnedPath(), "", "")
 	if learned == nil {
-		learned = []firewall.LearnedEntry{}
+		learned = []glasswall.LearnedEntry{}
 	}
 	out := map[string]any{
 		"ok":      loadErr == nil,
@@ -136,7 +136,7 @@ func (b *bridgeServer) handleHostFirewallStatus(w http.ResponseWriter, r *http.R
 	writeBridgeJSON(w, http.StatusOK, out)
 }
 
-func (b *bridgeServer) handleHostFirewallMode(w http.ResponseWriter, r *http.Request) {
+func (b *bridgeServer) handleHostGlassWallMode(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeBridgeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -150,7 +150,7 @@ func (b *bridgeServer) handleHostFirewallMode(w http.ResponseWriter, r *http.Req
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cfg, err := firewall.Load(firewall.DefaultConfigPath())
+	cfg, err := glasswall.Load(glasswall.DefaultConfigPath())
 	if err != nil {
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
@@ -159,14 +159,14 @@ func (b *bridgeServer) handleHostFirewallMode(w http.ResponseWriter, r *http.Req
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := firewall.Save(firewall.DefaultConfigPath(), cfg); err != nil {
+	if err := glasswall.Save(glasswall.DefaultConfigPath(), cfg); err != nil {
 		writeBridgeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": firewall.NormalizeAgentID(req.Agent), "mode": req.Mode})
+	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": glasswall.NormalizeAgentID(req.Agent), "mode": req.Mode})
 }
 
-func (b *bridgeServer) handleHostFirewallLearn(w http.ResponseWriter, r *http.Request) {
+func (b *bridgeServer) handleHostGlassWallLearn(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeBridgeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -179,7 +179,7 @@ func (b *bridgeServer) handleHostFirewallLearn(w http.ResponseWriter, r *http.Re
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cfg, err := firewall.Load(firewall.DefaultConfigPath())
+	cfg, err := glasswall.Load(glasswall.DefaultConfigPath())
 	if err != nil {
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
@@ -188,14 +188,14 @@ func (b *bridgeServer) handleHostFirewallLearn(w http.ResponseWriter, r *http.Re
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := firewall.Save(firewall.DefaultConfigPath(), cfg); err != nil {
+	if err := glasswall.Save(glasswall.DefaultConfigPath(), cfg); err != nil {
 		writeBridgeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": firewall.NormalizeAgentID(req.Agent), "enabled": req.Enabled})
+	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": glasswall.NormalizeAgentID(req.Agent), "enabled": req.Enabled})
 }
 
-func (b *bridgeServer) handleHostFirewallAllow(w http.ResponseWriter, r *http.Request) {
+func (b *bridgeServer) handleHostGlassWallAllow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeBridgeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -217,7 +217,7 @@ func (b *bridgeServer) handleHostFirewallAllow(w http.ResponseWriter, r *http.Re
 		req.PrincipalPubHex = resolveLocalCredPubHex(req.Agent)
 	}
 	var out map[string]any
-	code, err := b.judgeJSON(r.Context(), http.MethodPost, "/v1/firewall/allow", req, &out)
+	code, err := b.judgeJSON(r.Context(), http.MethodPost, "/v1/glass-wall/allow", req, &out)
 	if err != nil {
 		writeBridgeErr(w, code, err)
 		return
@@ -225,7 +225,7 @@ func (b *bridgeServer) handleHostFirewallAllow(w http.ResponseWriter, r *http.Re
 	writeBridgeJSON(w, http.StatusOK, out)
 }
 
-func (b *bridgeServer) handleHostFirewallRemove(w http.ResponseWriter, r *http.Request) {
+func (b *bridgeServer) handleHostGlassWallRemove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeBridgeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -240,7 +240,7 @@ func (b *bridgeServer) handleHostFirewallRemove(w http.ResponseWriter, r *http.R
 		return
 	}
 	var out map[string]any
-	code, err := b.judgeJSON(r.Context(), http.MethodPost, "/v1/firewall/revoke", req, &out)
+	code, err := b.judgeJSON(r.Context(), http.MethodPost, "/v1/glass-wall/revoke", req, &out)
 	if err != nil {
 		writeBridgeErr(w, code, err)
 		return
@@ -248,7 +248,7 @@ func (b *bridgeServer) handleHostFirewallRemove(w http.ResponseWriter, r *http.R
 	writeBridgeJSON(w, http.StatusOK, out)
 }
 
-func (b *bridgeServer) handleHostFirewallSuggestApply(w http.ResponseWriter, r *http.Request) {
+func (b *bridgeServer) handleHostGlassWallSuggestApply(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeBridgeErr(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -269,7 +269,7 @@ func (b *bridgeServer) handleHostFirewallSuggestApply(w http.ResponseWriter, r *
 	pubHex := resolveLocalCredPubHex(req.Agent)
 	var applied []string
 	for _, p := range req.Prefixes {
-		code, err := b.judgeJSON(r.Context(), http.MethodPost, "/v1/firewall/allow", map[string]any{
+		code, err := b.judgeJSON(r.Context(), http.MethodPost, "/v1/glass-wall/allow", map[string]any{
 			"agent":           req.Agent,
 			"principalPubHex": pubHex,
 			"space":           req.Space,
@@ -283,19 +283,19 @@ func (b *bridgeServer) handleHostFirewallSuggestApply(w http.ResponseWriter, r *
 		}
 		applied = append(applied, p.Prefix)
 	}
-	cfg, err := firewall.Load(firewall.DefaultConfigPath())
+	cfg, err := glasswall.Load(glasswall.DefaultConfigPath())
 	if err != nil {
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := cfg.SetMode(req.Agent, req.Space, firewall.ModeStrict); err != nil {
+	if err := cfg.SetMode(req.Agent, req.Space, glasswall.ModeStrict); err != nil {
 		writeBridgeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := firewall.Save(firewall.DefaultConfigPath(), cfg); err != nil {
+	if err := glasswall.Save(glasswall.DefaultConfigPath(), cfg); err != nil {
 		writeBridgeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	_ = firewall.RemoveLearned(firewall.DefaultLearnedPath(), req.Agent, applied)
-	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true, "applied": len(applied), "mode": firewall.ModeStrict})
+	_ = glasswall.RemoveLearned(glasswall.DefaultLearnedPath(), req.Agent, applied)
+	writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true, "applied": len(applied), "mode": glasswall.ModeStrict})
 }

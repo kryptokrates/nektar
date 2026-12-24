@@ -33,7 +33,7 @@ func TestLoad05_ManglePolicyDAGAORGAndScrubberGauntlet(t *testing.T) {
 	gBefore := runtime.NumGoroutine()
 
 	node := h.OpenLoadNode(t, ctx, LoadNodeOpts{
-		Name:     "l05-mangle-firewall",
+		Name:     "l05-mangle-glasswall",
 		FundSats: 4_000,
 	})
 

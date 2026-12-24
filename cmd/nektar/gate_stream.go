@@ -18,7 +18,7 @@ import (
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/kryptokrates/nektar/internal/cli"
-	"github.com/kryptokrates/nektar/internal/firewall"
+	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
 type gateStreamDecision struct {
@@ -159,8 +159,8 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 	}
 
 	var cKey string
-	fwCfg, _ := firewall.Load(firewall.DefaultConfigPath())
-	liveMode := firewall.ResolveEffectiveMode(fwCfg, act.Harness, w.targetSh, w.mode, w.modeExplicit)
+	gwCfg, _ := glasswall.Load(glasswall.DefaultConfigPath())
+	liveMode := glasswall.ResolveEffectiveMode(gwCfg, act.Harness, w.targetSh, w.mode, w.modeExplicit)
 	if w.cacheTTL > 0 && w.cache != nil {
 		cKey = gateStreamCacheKey(w.credModSec, w.targetSrv, w.targetSh, liveMode, act)
 		if hit, ok := w.cache.Get(cKey); ok && time.Now().Before(hit.expiresAt) {

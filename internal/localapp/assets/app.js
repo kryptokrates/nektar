@@ -49,6 +49,7 @@ export const state = {
   lastPulseByAgent: {},
   lastPulseZoneAt: {},
   lastPulseLawAt: 0,
+  lastPulseLawKind: "",
   liveEvents: [],
 };
 
@@ -704,11 +705,19 @@ function recordIncomingLiveEvent(source, raw) {
     zone = "Working Memory";
   }
   if (zone) state.lastPulseZoneAt[zone] = now;
-  if (source === "gate" || source === "judge" || topicLow.startsWith("adjudication:") || topicLow.startsWith("policy:") || topicLow.includes("brc181")) {
+  const rawBadge = String(p.verdict || p.decision || p.op || raw.kind || source || "EVENT").toUpperCase();
+  if (rawBadge === "DENIED" || rawBadge === "BLOCKED" || rawBadge === "BLOCK") {
     state.lastPulseLawAt = now;
+    state.lastPulseLawKind = "deny";
+  } else if (zone === "Locked Vault") {
+    state.lastPulseLawAt = now;
+    state.lastPulseLawKind = "vault";
+  } else if (source === "gate" || source === "judge" || topicLow.startsWith("adjudication:") || topicLow.startsWith("policy:") || topicLow.includes("brc181")) {
+    state.lastPulseLawAt = now;
+    state.lastPulseLawKind = "allow";
   }
 
-  let badge = String(p.verdict || p.decision || p.op || raw.kind || source || "EVENT").toUpperCase();
+  let badge = rawBadge;
   if (badge === "ALLOW" || badge === "ALLOWED") badge = "PROVEN";
   if (badge === "BLOCK") badge = "BLOCKED";
   if (topicLow.includes("escalation_created")) badge = "ESCALATED";

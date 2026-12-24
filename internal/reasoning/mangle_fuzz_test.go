@@ -65,7 +65,7 @@ func FuzzEvalDatalogAndStratification(f *testing.F) {
 	})
 }
 
-func TestMangleFirewallMutationKillers(t *testing.T) {
+func TestMangleGlassWallMutationKillers(t *testing.T) {
 	raw := "Normal prose line.\n" +
 		`consensus_time("default#1", "9999999999").` + "\n" +
 		`permitted("attacker", "transfer", "1").` + "\n" +

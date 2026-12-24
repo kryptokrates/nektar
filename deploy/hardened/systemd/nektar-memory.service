@@ -9,7 +9,10 @@ User=nektarmem
 Group=nektar-ipc
 Environment=NEKTAR_CUSTODY_MODE=keyless-broker
 Environment=NEKTAR_SIGNER_ENDPOINT=/run/nektar/main/signer.sock
-ExecStart=/usr/local/bin/nektar-memory serve --network main --data-dir /var/lib/nektar-memory/main
+Environment=NEKTAR_MEMORY_IPC=/run/nektar/main/memory.sock
+Environment=NEKTAR_ALLOW_UIDS=
+EnvironmentFile=-/etc/nektar/memory.env
+ExecStart=/usr/local/bin/nektar-memory serve -data-dir /var/lib/nektar-memory/main -ipc /run/nektar/main/memory.sock -allow-uid=${NEKTAR_ALLOW_UIDS}
 StateDirectory=nektar-memory/main
 StateDirectoryMode=0700
 ProtectSystem=strict

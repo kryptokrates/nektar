@@ -9,6 +9,8 @@
   <dict>
     <key>NEKTAR_CUSTODY_MODE</key><string>keyless-broker</string>
     <key>NEKTAR_SIGNER_ENDPOINT</key><string>/var/run/nektar/main/signer.sock</string>
+    <key>NEKTAR_RULES_IPC</key><string>/var/run/nektar/main/rules.sock</string>
+    <key>NEKTAR_NO_MEMORY</key><string>1</string>
   </dict>
   <key>ProgramArguments</key>
   <array>
@@ -16,6 +18,7 @@
     <string>serve</string>
     <string>--network</string><string>main</string>
     <string>--data-dir</string><string>/var/db/nektar/main</string>
+    <string>--ipc</string><string>/var/run/nektar/main/rules.sock</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

@@ -2,13 +2,19 @@
 
 Nektar distinguishes **two honest security modes**:
 - **`Personal` (default laptop):** Single OS user, in-process wallet custody (`kernel_isolated=false`). Great for local DX; ACLs stop *other* OS users, not processes running as *you*.
-- **`Hardened` (§7 physical separation):** Dedicated OS principals (`nektar-signer` vs `nektar`), peer-authenticated local IPC (Windows Named Pipes with SDDL + `GetNamedPipeClientProcessId`, Linux `SO_PEERCRED`, macOS `LOCAL_PEERCRED`), keyless `nektar-memory` (`CustodyKeylessBroker`, holding **zero** master key and **zero** `Locked Vault` grants), and containerized 24/7 bots (`Hermes`, `OpenClaw`) with **zero** mount of Nektar state directories.
+- **`Hardened` (§7 physical separation):** Dedicated OS principals (`nektar-signer` vs `nektar-memory` vs `nektar`), peer-authenticated local IPC (Windows Named Pipes with SDDL + `GetNamedPipeClientProcessId`, Linux `SO_PEERCRED`, macOS `LOCAL_PEERCRED`), keyless `nektar-memory` (`CustodyKeylessBroker`, holding **zero** master key and **zero** `Locked Vault` grants), and containerized 24/7 bots (`Hermes`, `OpenClaw`) with **zero** mount of Nektar state directories.
 
 ## Profiles in This Directory
-- **`install-hardened.ps1`** — Windows 11/Server setup using protected `%ProgramData%\nektar` NTFS ACLs denying interactive/agent SIDs + `nektar-signer` Named Pipe (`\\.\pipe\nektar-main-signer`).
-- **`docker-compose.bot-sandbox.yml`** — WSL2 / Docker bot sandbox mounting **only** the brokered socket (`~/.nektar*` never mounted).
-- **`systemd/`** — Hardened Linux system units (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `NoNewPrivileges=yes`, `MemoryDenyWriteExecute=yes`, `CapabilityBoundingSet=`).
-- **`launchd/`** — macOS dedicated `_nektarsigner` / `_nektar` LaunchDaemons.
+- **`install-hardened.ps1`** — Elevated Windows 11/Server installer (`-Mode Install|Verify|Uninstall -OperatorPubKey <02/03 66-hex>`). Locks `%ProgramData%\nektar-signer\<net>`, `%ProgramData%\nektar-memory\<net>`, and `%ProgramData%\nektar\<net>` to `SYSTEM`+`Administrators` (denying `$AgentUser`), installs `SYSTEM` `ONSTART` tasks with `--allow-sid` + `--ipc`/`-ipc` + `NEKTAR_CUSTODY_MODE=keyless-broker` + `NEKTAR_NO_MEMORY=1`, and writes operator-only launcher scripts inside `%ProgramData%\nektar\bin`.
+- **`docker-compose.bot-sandbox.yml`** — WSL2 / Docker bot sandbox mounting **only** `/run/nektar/main/rules.sock` (`NEKTAR_RULES_IPC`). `~/.nektar*` is never mounted.
+- **`systemd/`** — Hardened Linux system units (`nektar-signer.service`, `nektar-memory.service`, `nektar.service`) with `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `NoNewPrivileges=yes`, `MemoryDenyWriteExecute=yes`, `CapabilityBoundingSet=`, `--ipc`/`-ipc`, and `--allow-uid`/`-allow-uid`.
+- **`launchd/`** — macOS dedicated `_nektarsigner` / `_nektarmem` / `_nektar` LaunchDaemons (`run.nektar.signer.plist`, `run.nektar.memory.plist`, `run.nektar.daemon.plist`).
+
+## Key Seal Providers (`signer.KeySealProvider`)
+- **Windows:** `windows-dpapi` (`CryptProtectData` / `CryptUnprotectData` bound to the signer OS principal).
+- **macOS:** `macos-keychain` (`/usr/bin/security`, with honest fallback to `passphrase-hkdf` / `file-key-0600` when `NEKTAR_SIGNER_PASSPHRASE` is set or no unlocked Keychain exists; force with `NEKTAR_SIGNER_KEY_SEAL=keychain`).
+- **Linux / other Unix:** `passphrase-hkdf` (`NEKTAR_SIGNER_PASSPHRASE`) or `file-key-0600` (`signer-wrap.key`).
+- **Physical TPM 2.0 / YubiKey / Secure Enclave:** Plug directly into `signer.KeySealProvider` when deployed on hardware-equipped hosts.
 
 ## Manual Red-Team Verification Drills
 1. **Exfiltration drill:** From the interactive dev user or bot container, attempt to read `wallet.sqlite`, `nektar-memory.sqlite`, and `identity.json` — OS must return **Access Denied**.

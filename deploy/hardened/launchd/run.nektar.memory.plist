@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>run.nektar.memory</string>
+  <key>UserName</key><string>_nektarmem</string>
+  <key>GroupName</key><string>_nektaripc</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>NEKTAR_CUSTODY_MODE</key><string>keyless-broker</string>
+    <key>NEKTAR_SIGNER_ENDPOINT</key><string>/var/run/nektar/main/signer.sock</string>
+    <key>NEKTAR_MEMORY_IPC</key><string>/var/run/nektar/main/memory.sock</string>
+  </dict>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/nektar-memory</string>
+    <string>serve</string>
+    <string>-data-dir</string><string>/var/db/nektar-memory/main</string>
+    <string>-ipc</string><string>/var/run/nektar/main/memory.sock</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>

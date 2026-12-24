@@ -6,7 +6,9 @@ After=network.target
 Type=simple
 User=nektarsigner
 Group=nektar-ipc
-ExecStart=/usr/local/bin/nektar-signer --network main --data-dir /var/lib/nektar-signer/main --endpoint /run/nektar/main/signer.sock
+Environment=NEKTAR_ALLOW_UIDS=
+EnvironmentFile=-/etc/nektar/signer.env
+ExecStart=/usr/local/bin/nektar-signer --network main --data-dir /var/lib/nektar-signer/main --endpoint /run/nektar/main/signer.sock --allow-uid=${NEKTAR_ALLOW_UIDS}
 RuntimeDirectory=nektar/main
 RuntimeDirectoryMode=0750
 StateDirectory=nektar-signer/main
@@ -18,7 +20,6 @@ NoNewPrivileges=yes
 MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-EnvironmentFile=-/etc/nektar/signer.env
 Restart=on-failure
 
 [Install]

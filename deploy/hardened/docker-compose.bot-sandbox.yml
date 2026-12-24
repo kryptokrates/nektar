@@ -15,7 +15,7 @@ services:
     volumes:
       - /run/nektar/main/rules.sock:/run/nektar/main/rules.sock:ro
     environment:
-      - NEKTAR_RULES_SOCKET=/run/nektar/main/rules.sock
+      - NEKTAR_RULES_IPC=/run/nektar/main/rules.sock
       - NEKTAR_MODE=strict
     networks:
       - bot-net

@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 
@@ -19,6 +18,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/ipc"
 	"github.com/kryptokrates/nektar-core/signer"
+	"github.com/kryptokrates/nektar/internal/ipcutil"
 )
 
 func main() {
@@ -32,6 +32,7 @@ func run() error {
 	dataDir := flag.String("data-dir", "", "custody data directory owned exclusively by signer OS principal")
 	endpoint := flag.String("endpoint", "", "peer-authenticated IPC endpoint (default: OS-native nektar-<net>-signer)")
 	allowSID := flag.String("allow-sid", "", "comma-separated authorized client Windows SIDs")
+	allowUID := flag.String("allow-uid", "", "comma-separated authorized client POSIX UIDs")
 	flag.Parse()
 
 	dir := strings.TrimSpace(*dataDir)
@@ -59,17 +60,9 @@ func run() error {
 	if ep == "" {
 		ep = ipc.DefaultEndpoint(*network, ipc.RoleSigner)
 	}
-	var pol ipc.PeerPolicy
-	if runtime.GOOS == "windows" {
-		if raw := strings.TrimSpace(*allowSID); raw != "" {
-			for s := range strings.SplitSeq(raw, ",") {
-				if trimmed := strings.TrimSpace(s); trimmed != "" {
-					pol.AllowedSIDs = append(pol.AllowedSIDs, trimmed)
-				}
-			}
-		} else if sid, sErr := ipc.CurrentUserSID(); sErr == nil && sid != "" {
-			pol.AllowedSIDs = []string{sid}
-		}
+	pol, err := ipcutil.BuildPeerPolicy(*allowSID, *allowUID)
+	if err != nil {
+		return fmt.Errorf("nektar-signer: invalid peer policy: %w", err)
 	}
 
 	broker, err := signer.NewBroker(signer.Config{

@@ -156,7 +156,7 @@ func TestZeroRegexInTypeaheadAndNestedRulesReuseDAG(t *testing.T) {
 		"chain_runtime.go", "custom_rules.go", "packs.go", "rules_bundle.go", "rules_bundle_io.go",
 		"templates.go", "typeahead.go", "typeahead_chain.go",
 		"typeahead_chain_emit.go", "typeahead_compile.go", "typeahead_dryrun.go", "typeahead_lexer.go",
-		"typeahead_semantic_clauses.go",
+		"intent_ir.go", "chart_grammar.go",
 		"semframe/lex.go", "semframe/frame.go", "semframe/predicates.go",
 		"chainrt/tracker.go", "chainrt/rules_ast.go", "chainrt/subrules.go", "chainrt/subactions.go", "chainrt/exceptions.go",
 	} {
@@ -506,6 +506,41 @@ func TestNaturalLanguageObligationsAndSyntacticRoles(t *testing.T) {
 			if res.Status != "abstained" {
 				t.Fatalf("%q: expected abstained, got status=%q kind=%q", raw, res.Status, res.TemplateKind)
 			}
+		}
+	})
+
+	t.Run("rule_intent_ir_normalization_and_compile", func(t *testing.T) {
+		raw := "make sure no bot ever peeks at my gemini files or secrets unless i personally approve first"
+		res := EvaluateRuleTypeahead(TypeaheadRequest{
+			Input: raw,
+			Space: "personal",
+			ExternalIR: &RuleIntentIR{
+				IsRule:     true,
+				ActionKind: "forbid_read",
+				Agent:      "any bot",
+				Targets: []RuleIntentTargetIR{
+					{Target: "my Gemini files"},
+					{Target: "my secrets"},
+				},
+				Conditions: []RuleIntentCondIR{
+					{Kind: "quorum_signed", Connector: "Without", Target: "approval", Span: "unless i personally approve first"},
+				},
+			},
+		})
+		if res.Status != "card" || res.Card == nil || !res.Card.ReadyToSave {
+			t.Fatalf("expected valid card from ExternalIR, got %+v", res)
+		}
+		if res.Card.Agent != "" {
+			t.Fatalf("expected wildcard 'any bot' normalized to '', got %q", res.Card.Agent)
+		}
+		if len(res.Card.Targets) != 2 || res.Card.Targets[0].Target != "gemini" || res.Card.Targets[1].Kind != "forbid_door" || res.Card.Targets[1].Target != "ALL_SECRETS" {
+			t.Fatalf("expected normalized dual targets (gemini + ALL_SECRETS), got %+v", res.Card.Targets)
+		}
+		if len(res.Card.Conditions) != 1 || res.Card.Conditions[0].AttrKey != "quorum_signed" {
+			t.Fatalf("expected quorum_signed condition hop, got %+v", res.Card.Conditions)
+		}
+		if len(RuleIntentIRJSONSchemaBytes()) < 100 {
+			t.Fatal("expected non-empty JSON Schema for RuleIntentIR")
 		}
 	})
 }

@@ -5,11 +5,34 @@ import (
 	"strings"
 )
 
+// forEachTopLevelToken visits every depth-0 token in raw (outside parentheses) until fn returns false.
+func forEachTopLevelToken(raw string, startIdx int, fn func(toks []LexToken, idx int) bool) {
+	toks := lexTypeaheadTokens(raw)
+	depth := 0
+	for i := 0; i < len(toks); i++ {
+		if toks[i].Kind == "lparen" {
+			depth++
+			continue
+		}
+		if toks[i].Kind == "rparen" && depth > 0 {
+			depth--
+			continue
+		}
+		if depth > 0 || i < startIdx {
+			continue
+		}
+		if !fn(toks, i) {
+			return
+		}
+	}
+}
+
 func makeApprovalConditionHop(step int, conn, rawSpan string, availRules []SubRuleCandidate) TypeaheadConditionHop {
 	verb, tgt := nonEmptyOr(conn, "Without"), "approval"
-	if strings.EqualFold(conn, "Unless") {
+	switch {
+	case strings.EqualFold(conn, "Unless"):
 		verb, tgt = "Unless", "approved"
-	} else if strings.EqualFold(conn, "Until") {
+	case strings.EqualFold(conn, "Until"):
 		verb, tgt = "Until", "approved"
 	}
 	return attachMatchingSubRule(TypeaheadConditionHop{
@@ -57,11 +80,7 @@ func tryBuildStateHopFromSemframe(step int, conn, p, rawSpan string, availRules 
 }
 
 func hasAnyCapabilityOrConceptLex(s string) bool {
-	if hasAnyActionVerbLex(s) {
-		return true
-	}
-	toks := lexTypeaheadTokens(s)
-	if hasConcreteEntityLiteral(toks) {
+	if hasAnyActionOrBroadVerbLex(s) || hasConcreteEntityLiteral(lexTypeaheadTokens(s)) {
 		return true
 	}
 	_, hasConcept := resolveSemanticConcept(s)
@@ -108,35 +127,26 @@ func isApprovalObligationConsequentLex(cons string) bool {
 }
 
 func splitLeadingObligationConsequentLex(rest string) (prem, cons string, ok bool) {
-	toks := lexTypeaheadTokens(rest)
-	depth := 0
-	for i := 2; i < len(toks); i++ {
-		if toks[i].Kind == "lparen" {
-			depth++
-			continue
+	forEachTopLevelToken(rest, 2, func(toks []LexToken, i int) bool {
+		if !startsApprovalObligationTailAt(toks, i) {
+			return true
 		}
-		if toks[i].Kind == "rparen" && depth > 0 {
-			depth--
-			continue
+		p := strings.TrimSpace(strings.Trim(rest[:toks[i].ByteStart], ",;"))
+		c := strings.TrimSpace(rest[toks[i].ByteStart:])
+		if p != "" && !isApprovalGateClauseLex(p) && hasAnyCapabilityOrConceptLex(p) && isApprovalObligationConsequentLex(c) {
+			prem, cons, ok = p, c, true
+			return false
 		}
-		if depth > 0 || !startsApprovalObligationTailAt(toks, i) {
-			continue
-		}
-		prem = strings.TrimSpace(strings.Trim(rest[:toks[i].ByteStart], ",;"))
-		cons = strings.TrimSpace(rest[toks[i].ByteStart:])
-		if prem != "" && !isApprovalGateClauseLex(prem) && hasAnyCapabilityOrConceptLex(prem) && isApprovalObligationConsequentLex(cons) {
-			return prem, cons, true
-		}
-	}
-	return "", "", false
+		return true
+	})
+	return prem, cons, ok
 }
 
 func startsApprovalObligationTailAt(toks []LexToken, i int) bool {
 	if i+1 >= len(toks) {
 		return false
 	}
-	w, st := toks[i].Lower, toks[i].Stem
-	n1, n1St := toks[i+1].Lower, toks[i+1].Stem
+	w, st, n1, n1St := toks[i].Lower, toks[i].Stem, toks[i+1].Lower, toks[i+1].Stem
 	switch {
 	case (w == "i" || w == "we" || w == "you" || w == "human" || w == "owner" || w == "user" || w == "admin" || w == "manager" || w == "reviewer") &&
 		(hasObligationModalLex(toks[i:min(len(toks), i+3)]) || n1St == "approv" || n1St == "confirm" || n1 == "give" || n1 == "gives"):
@@ -185,48 +195,39 @@ func tryParseLeadingObligationSplit(cleaned string, extraAgents []string, availR
 	if isExclusiveAllowSentence(cleaned) {
 		return parsedChainSplit{}, false
 	}
-	toks := lexTypeaheadTokens(cleaned)
-	if len(toks) < 3 {
-		return parsedChainSplit{}, false
-	}
-	if split, ok := trySplitObligationThenAction(cleaned, toks, extraAgents, availRules); ok {
-		return split, true
-	}
-	return trySplitActionRequiresApproval(cleaned, toks, extraAgents, availRules)
-}
-
-func trySplitObligationThenAction(cleaned string, toks []LexToken, extraAgents []string, availRules []SubRuleCandidate) (parsedChainSplit, bool) {
-	depth := 0
-	for i := 1; i < len(toks)-1; i++ {
-		if toks[i].Kind == "lparen" {
-			depth++
-			continue
+	var result parsedChainSplit
+	var matched bool
+	forEachTopLevelToken(cleaned, 1, func(toks []LexToken, i int) bool {
+		if i+1 >= len(toks) {
+			return false
 		}
-		if toks[i].Kind == "rparen" && depth > 0 {
-			depth--
-			continue
+		if isObligationBridgeTokenAt(toks, i) {
+			left := strings.TrimSpace(strings.Trim(cleaned[:toks[i].ByteStart], ",;"))
+			right := strings.TrimSpace(cleaned[toks[i+1].ByteStart:])
+			if left != "" && right != "" && isApprovalObligationConsequentLex(left) && hasAnyCapabilityOrConceptLex(right) {
+				result, matched = invertPremiseActionAndGateHops("When", right, left, extraAgents, availRules), true
+				return false
+			}
 		}
-		if depth > 0 {
-			continue
+		w := toks[i].Lower
+		isNeedVerb := w == "requires" || w == "require" || w == "needs" || w == "need" ||
+			((w == "must" || w == "should") && (toks[i+1].Lower == "have" || toks[i+1].Lower == "get"))
+		if isNeedVerb {
+			left := strings.TrimSpace(strings.Trim(cleaned[:toks[i].ByteStart], ",;"))
+			right := strings.TrimSpace(cleaned[toks[i].ByteStart:])
+			if left != "" && right != "" && !hasDeonticModalityTokens(lexTypeaheadTokens(left)) && !isApprovalGateClauseLex(left) &&
+				hasAnyCapabilityOrConceptLex(left) && isApprovalGateClauseLex(right) {
+				result, matched = invertPremiseActionAndGateHops("When", left, right, extraAgents, availRules), true
+				return false
+			}
 		}
-		if !isObligationBridgeTokenAt(toks, i) {
-			continue
-		}
-		left := strings.TrimSpace(strings.Trim(cleaned[:toks[i].ByteStart], ",;"))
-		right := strings.TrimSpace(cleaned[toks[i+1].ByteStart:])
-		if left == "" || right == "" || !isApprovalObligationConsequentLex(left) {
-			continue
-		}
-		if hasAnyCapabilityOrConceptLex(right) || hasAnyActionOrBroadVerbLex(right) {
-			return invertPremiseActionAndGateHops("When", right, left, extraAgents, availRules), true
-		}
-	}
-	return parsedChainSplit{}, false
+		return true
+	})
+	return result, matched
 }
 
 func isObligationBridgeTokenAt(toks []LexToken, i int) bool {
-	w := toks[i].Lower
-	switch w {
+	switch toks[i].Lower {
 	case "if", "when", "whenever", "before", "unless", "until":
 		return true
 	case "to":
@@ -234,40 +235,8 @@ func isObligationBridgeTokenAt(toks []LexToken, i int) bool {
 		if prev == "have" || prev == "has" || prev == "need" || prev == "needs" || prev == "needed" || prev == "got" || prev == "trying" || prev == "tries" {
 			return false
 		}
-		return isApprovalGateClauseLex(toks[i-1].Text) || i >= 2 && isApprovalGateClauseLex(toks[i-2].Text+" "+toks[i-1].Text)
+		return isApprovalGateClauseLex(toks[i-1].Text) || (i >= 2 && isApprovalGateClauseLex(toks[i-2].Text+" "+toks[i-1].Text))
 	default:
 		return false
 	}
-}
-
-func trySplitActionRequiresApproval(cleaned string, toks []LexToken, extraAgents []string, availRules []SubRuleCandidate) (parsedChainSplit, bool) {
-	depth := 0
-	for i := 1; i < len(toks)-1; i++ {
-		if toks[i].Kind == "lparen" {
-			depth++
-			continue
-		}
-		if toks[i].Kind == "rparen" && depth > 0 {
-			depth--
-			continue
-		}
-		if depth > 0 {
-			continue
-		}
-		w := toks[i].Lower
-		isNeedVerb := w == "requires" || w == "require" || w == "needs" || w == "need" ||
-			((w == "must" || w == "should") && i+1 < len(toks) && (toks[i+1].Lower == "have" || toks[i+1].Lower == "get"))
-		if !isNeedVerb {
-			continue
-		}
-		left := strings.TrimSpace(strings.Trim(cleaned[:toks[i].ByteStart], ",;"))
-		right := strings.TrimSpace(cleaned[toks[i].ByteStart:])
-		if left == "" || right == "" || hasDeonticModalityTokens(lexTypeaheadTokens(left)) || isApprovalGateClauseLex(left) {
-			continue
-		}
-		if (hasAnyCapabilityOrConceptLex(left) || hasAnyActionOrBroadVerbLex(left)) && isApprovalGateClauseLex(right) {
-			return invertPremiseActionAndGateHops("When", left, right, extraAgents, availRules), true
-		}
-	}
-	return parsedChainSplit{}, false
 }

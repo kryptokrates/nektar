@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
+	"github.com/kryptokrates/nektar/internal/authornlp"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
@@ -25,9 +26,21 @@ const (
 
 func (a *App) registerTypeaheadRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/ilang/typeahead", a.withAuth(http.HandlerFunc(a.handleILangTypeahead)))
+	mux.Handle("GET /v1/authornlp/backends", a.withAuth(http.HandlerFunc(a.handleAuthorNLPBackends)))
 	mux.Handle("GET /v1/rules/overview", a.withAuth(http.HandlerFunc(a.handleRulesOverview)))
 	mux.Handle("GET /v1/rules/bundle", a.withOperatorAuth(http.HandlerFunc(a.handleExportRulesBundle)))
 	mux.Handle("POST /v1/rules/bundle/import", a.withOperatorAuth(http.HandlerFunc(a.handleImportRulesBundle)))
+}
+
+func (a *App) getAuthorNLP() *authornlp.Extractor {
+	if a != nil && a.authorNLP != nil {
+		return a.authorNLP
+	}
+	return authornlp.NewExtractor(authornlp.DiscoverOptions{})
+}
+
+func (a *App) handleAuthorNLPBackends(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "inventory": a.getAuthorNLP().Discover.Inventory(r.Context(), r.URL.Query().Get("refresh") == "1")})
 }
 
 func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +56,7 @@ func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
 	if ext := a.queryOptionalDecisionModel(r.Context(), req); ext != nil {
 		req.ExternalScores = ext
 	}
-	res := ilangpack.EvaluateRuleTypeahead(req)
+	res := a.getAuthorNLP().UpgradeTypeahead(r.Context(), req, ilangpack.EvaluateRuleTypeahead(req))
 	res.TotalElapsedMS = float64(time.Since(start).Microseconds()) / 1000.0
 	writeJSON(w, http.StatusOK, res)
 }
@@ -154,10 +167,7 @@ func (a *App) handleImportRulesBundle(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnprocessableEntity, impErr)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "space": imp.Shard, "importedCount": imp.ImportedRules + imp.ImportedFacts,
-			"items": a.buildRulesOverview(ctx, imp.Shard),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": imp.Shard, "importedCount": imp.ImportedRules + imp.ImportedFacts, "items": a.buildRulesOverview(ctx, imp.Shard)})
 		return
 	}
 	count := 0
@@ -176,11 +186,7 @@ func (a *App) handleImportRulesBundle(w http.ResponseWriter, r *http.Request) {
 		count++
 	}
 	for _, cr := range plan.CustomRules {
-		if _, cErr := a.mem.CommitOwnerILangRule(ctx, judge.CommitILangRuleInput{
-			RuleID: cr.RuleID, Shard: cr.Shard, Scope: cr.Scope, Agent: cr.Agent, Prose: cr.Prose,
-			RuleSet: cr.RuleSet, UsesRuleIDs: cr.UsesRuleIDs,
-			TemplateKind: cr.TemplateKind, TargetPattern: cr.TargetPattern, ILangSource: cr.ILangSource,
-		}); cErr != nil {
+		if _, cErr := a.mem.CommitOwnerILangRule(ctx, judge.CommitILangRuleInput{RuleID: cr.RuleID, Shard: cr.Shard, Scope: cr.Scope, Agent: cr.Agent, Prose: cr.Prose, RuleSet: cr.RuleSet, UsesRuleIDs: cr.UsesRuleIDs, TemplateKind: cr.TemplateKind, TargetPattern: cr.TargetPattern, ILangSource: cr.ILangSource}); cErr != nil {
 			writeErr(w, http.StatusUnprocessableEntity, cErr)
 			return
 		}
@@ -191,8 +197,5 @@ func (a *App) handleImportRulesBundle(w http.ResponseWriter, r *http.Request) {
 			count += imp.ImportedRules + imp.ImportedFacts
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "space": plan.TargetSpace, "importedCount": count,
-		"items": a.buildRulesOverview(ctx, plan.TargetSpace),
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": plan.TargetSpace, "importedCount": count, "items": a.buildRulesOverview(ctx, plan.TargetSpace)})
 }

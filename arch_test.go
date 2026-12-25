@@ -41,9 +41,10 @@ var packageLayer = map[string]int{
 	// Layer 4: Formal Rules & Live Oracle Store (BRC-105).
 	"verdictstore": 4,
 
-	// Layer 5: HTTP / MCP server transport & Cobra CLI scaffolding.
-	"server": 5,
-	"cli":    5,
+	// Layer 5: HTTP / MCP server transport, Cobra CLI scaffolding & optional Rule Authoring NLP.
+	"server":    5,
+	"cli":       5,
+	"authornlp": 5,
 
 	// Layer 6: end-to-end integration tests.
 	"e2e": 6,
@@ -545,7 +546,8 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"evalsuite":    {},
 		"judge":        {"glasswall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "shellcanon": true, "verifycore": true},
 		"verdictstore": {"ilangpack": true, "judge": true},
-		"server":       {"glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
+		"authornlp":    {"ilangpack": true},
+		"server":       {"authornlp": true, "glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
 		"cli":          {"glasswall": true, "reasoning": true},
 		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
 	}

@@ -7,11 +7,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/authornlp"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
@@ -132,5 +136,136 @@ func TestTypeaheadHTTPAndOptionalDecisionEndpointFallback(t *testing.T) {
 	var bundle ilangpack.RulesBundle
 	if err := json.Unmarshal(expBytes, &bundle); err != nil || bundle.Format != ilangpack.RulesBundleFormatV1 || len(bundle.CustomRules) == 0 {
 		t.Fatalf("invalid exported bundle: err=%v bundle=%+v", err, bundle)
+	}
+}
+
+func TestAuthorNLPBackendsAndUpgradeRoutes(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	for rel, body := range map[string]string{
+		".codex/hooks.json":     `{"hooks":{"PreToolUse":[{"command":"nektar gate -client codex"}]}}`,
+		".claude/settings.json": `{"hooks":{"PreToolUse":[{"hooks":[{"command":"nektar gate -client claude"}]}]}}`,
+	} {
+		p := filepath.Join(home, rel)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, []byte(body), 0o600)
+	}
+	fakeCodex := filepath.Join(home, "codex.cmd")
+	_ = os.WriteFile(fakeCodex, []byte("stub"), 0o600)
+
+	ollamaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name": "gemma3:1b"}}})
+		case "/api/chat":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"message": map[string]string{
+					"content": `{"isRule":true,"actionKind":"forbid_read","agent":"any bot","scope":"","space":"","targets":[{"kind":"","target":"my Gemini files","exclusions":[]},{"kind":"","target":"my secrets","exclusions":[]}],"conditions":[{"kind":"quorum_signed","connector":"Without","target":"approval","span":"unless i approve first"}],"limitAmount":"","currency":"","roleSpans":{"who":"","cond":["unless i approve first"],"what":["gemini","secrets"],"where":""}}`,
+				},
+			})
+		}
+	}))
+	defer ollamaSrv.Close()
+
+	ext := authornlp.NewExtractor(authornlp.DiscoverOptions{
+		HomeDir:      home,
+		LocalAppData: home,
+		AppData:      home,
+		OllamaURL:    ollamaSrv.URL,
+		LMStudioURL:  "http://127.0.0.1:1",
+		LookPath: func(bin string) (string, error) {
+			if bin == "codex" {
+				return fakeCodex, nil
+			}
+			return "", os.ErrNotExist
+		},
+	})
+	cliCalls := 0
+	ext.RunCLI = func(_ context.Context, _ string, bin string, args []string, _ string) ([]byte, error) {
+		cliCalls++
+		if !strings.Contains(strings.Join(args, " "), "features.hooks=false") {
+			t.Fatalf("expected anti-recursion features.hooks=false, got %v", args)
+		}
+		return []byte(`{"isRule":true,"actionKind":"forbid_write","agent":"codex","scope":"","space":"","targets":[{"kind":"forbid_write","target":"prod.yaml","exclusions":[]}],"conditions":[],"limitAmount":"","currency":"","roleSpans":{"who":"codex","cond":[],"what":["prod.yaml"],"where":""}}`), nil
+	}
+
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+	app, err := NewApp(mem, Config{AuthorNLP: ext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	ts := httptest.NewServer(app.Handler())
+	t.Cleanup(ts.Close)
+
+	bResp, err := ts.Client().Get(ts.URL + "/v1/authornlp/backends")
+	if err != nil || bResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/authornlp/backends err=%v status=%v", err, bResp)
+	}
+	var bEnv struct {
+		OK        bool                       `json:"ok"`
+		Inventory authornlp.BackendInventory `json:"inventory"`
+	}
+	if err := json.NewDecoder(bResp.Body).Decode(&bEnv); err != nil || !bEnv.OK || bEnv.Inventory.ArmedCount != 2 || bEnv.Inventory.FastLoopbackID != "ollama" || bEnv.Inventory.PreferredCLI != "codex" {
+		_ = bResp.Body.Close()
+		t.Fatalf("unexpected inventory: %+v err=%v", bEnv, err)
+	}
+	_ = bResp.Body.Close()
+
+	// Unclear phrase -> PreferLocalAI uses Ollama JSON-Schema extractor and returns ready dual-target card.
+	bodyBytes, _ := json.Marshal(ilangpack.TypeaheadRequest{
+		Input:         "keep billing spreadsheets private unless i approve first",
+		Space:         "personal",
+		PreferLocalAI: true,
+	})
+	taReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/ilang/typeahead", bytes.NewReader(bodyBytes))
+	taReq.Header.Set("Content-Type", "application/json")
+	taReq.Header.Set("X-Nektar-CSRF", "1")
+	taResp, err := ts.Client().Do(taReq)
+	if err != nil || taResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST typeahead PreferLocalAI err=%v", err)
+	}
+	var taOut ilangpack.TypeaheadResult
+	_ = json.NewDecoder(taResp.Body).Decode(&taOut)
+	_ = taResp.Body.Close()
+	if taOut.Status != "card" || taOut.Card == nil || !taOut.Card.ReadyToSave || taOut.Backend != "Ollama (gemma3:1b)" {
+		t.Fatalf("expected Ollama upgrade card, got %+v", taOut)
+	}
+	if cliCalls != 0 {
+		t.Fatalf("expected 0 CLI calls during PreferLocalAI loopback upgrade, got %d", cliCalls)
+	}
+
+	// Explicit InvokeAgent="codex" invokes hooked Codex CLI once with anti-recursion flags.
+	cliBody, _ := json.Marshal(ilangpack.TypeaheadRequest{
+		Input:       "keep codex from messing with prod.yaml",
+		Space:       "personal",
+		InvokeAgent: "codex",
+	})
+	cliReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/ilang/typeahead", bytes.NewReader(cliBody))
+	cliReq.Header.Set("Content-Type", "application/json")
+	cliReq.Header.Set("X-Nektar-CSRF", "1")
+	cliResp, err := ts.Client().Do(cliReq)
+	if err != nil || cliResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST typeahead InvokeAgent err=%v", err)
+	}
+	var cliOut ilangpack.TypeaheadResult
+	_ = json.NewDecoder(cliResp.Body).Decode(&cliOut)
+	_ = cliResp.Body.Close()
+	if cliOut.Status != "card" || cliOut.Card == nil || !cliOut.Card.ReadyToSave || cliOut.Card.Agent != "codex" || cliCalls != 1 {
+		t.Fatalf("expected Codex CLI upgraded card (cliCalls=1), got %+v calls=%d", cliOut, cliCalls)
 	}
 }

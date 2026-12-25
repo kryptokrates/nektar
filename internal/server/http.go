@@ -25,6 +25,7 @@ import (
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/telemetry"
+	"github.com/kryptokrates/nektar/internal/authornlp"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -58,6 +59,7 @@ type Config struct {
 	LoopbackBRC100Auth  bool               // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
 	DenyList            *policy.DenyList
 	HTTPClient          *http.Client
+	AuthorNLP           *authornlp.Extractor
 }
 
 // App bundles all Nektar headless HTTP & MCP interfaces into one net/http Handler.
@@ -71,6 +73,7 @@ type App struct {
 	freshness    *freshnessManager
 	toolbox      *Toolbox
 	mcpSrv       *mcp.Server
+	authorNLP    *authornlp.Extractor
 	cfg          Config
 	startedAt    time.Time
 	httpClient   *http.Client
@@ -190,6 +193,10 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	if cfg.Hub != nil {
 		cfg.Hub.SetTelemetry(tel)
 	}
+	authNLP := cfg.AuthorNLP
+	if authNLP == nil {
+		authNLP = authornlp.NewExtractor(authornlp.DiscoverOptions{})
+	}
 	app := &App{
 		mem:           mem,
 		disc:          disc,
@@ -198,6 +205,7 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		backupMgr:     cfg.Backup,
 		toolbox:       tb,
 		mcpSrv:        NewMCPServerWithToolbox(tb),
+		authorNLP:     authNLP,
 		cfg:           cfg,
 		startedAt:     time.Now(),
 		httpClient:    hc,

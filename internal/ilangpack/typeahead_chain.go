@@ -136,39 +136,27 @@ func buildSequentialThenSplit(seqParts []string, extraAgents []string, availRule
 }
 
 func splitLeadingConsequentLex(rest string) (prem, cons string, ok bool) {
-	toks := lexTypeaheadTokens(rest)
-	depth := 0
-	for i := 0; i < len(toks); i++ {
+	forEachTopLevelToken(rest, 0, func(toks []LexToken, i int) bool {
 		t := toks[i]
-		if t.Kind == "lparen" {
-			depth++
-			continue
-		}
-		if t.Kind == "rparen" && depth > 0 {
-			depth--
-			continue
-		}
-		if depth > 0 {
-			continue
-		}
+		nxt := -1
 		if t.Kind == "sep" && i+1 < len(toks) {
-			nxt := i + 1
+			nxt = i + 1
 			if toks[nxt].Lower == "then" && nxt+1 < len(toks) {
 				nxt++
 			}
+		} else if t.Lower == "then" && i+1 < len(toks) {
+			nxt = i + 1
+		}
+		if nxt >= 0 {
 			tail := strings.TrimSpace(rest[toks[nxt].ByteStart:])
 			if isConsequentRuleLeadTok(toks, nxt) || isApprovalObligationConsequentLex(tail) {
-				return strings.TrimSpace(rest[:t.ByteStart]), tail, true
+				prem, cons, ok = strings.TrimSpace(rest[:t.ByteStart]), tail, true
+				return false
 			}
 		}
-		if t.Lower == "then" && i+1 < len(toks) {
-			tail := strings.TrimSpace(rest[toks[i+1].ByteStart:])
-			if isConsequentRuleLeadTok(toks, i+1) || isApprovalObligationConsequentLex(tail) {
-				return strings.TrimSpace(rest[:t.ByteStart]), tail, true
-			}
-		}
-	}
-	return "", "", false
+		return true
+	})
+	return prem, cons, ok
 }
 
 func isConsequentRuleLeadTok(toks []LexToken, idx int) bool {
@@ -287,25 +275,14 @@ func splitSequentialThenLex(s string) []string {
 }
 
 func splitTrailingConditionLex(s string) (mainAct, connWord, trailBody string, ok bool) {
-	toks := lexTypeaheadTokens(s)
-	depth := 0
-	for i := 1; i < len(toks); i++ {
-		t := toks[i]
-		switch {
-		case t.Kind == "lparen":
-			depth++
-			continue
-		case t.Kind == "rparen" && depth > 0:
-			depth--
-			continue
-		case depth > 0:
-			continue
-		}
+	forEachTopLevelToken(s, 1, func(toks []LexToken, i int) bool {
 		if mAct, cWord, tBody, matched := matchTrailingCondTokenAt(s, toks, i); matched {
-			return mAct, cWord, tBody, true
+			mainAct, connWord, trailBody, ok = mAct, cWord, tBody, true
+			return false
 		}
-	}
-	return "", "", "", false
+		return true
+	})
+	return mainAct, connWord, trailBody, ok
 }
 
 func matchTrailingCondTokenAt(s string, toks []LexToken, i int) (mainAct, connWord, trailBody string, ok bool) {
@@ -395,22 +372,14 @@ func buildConditionHopsLex(firstConn string, condParts []string, actionPart stri
 }
 
 func splitTrailingWithoutUnlessLex(s string) (lhs, modWord, rhs string, ok bool) {
-	toks := lexTypeaheadTokens(s)
-	depth := 0
-	for i := 0; i < len(toks)-1; i++ {
-		if toks[i].Kind == "lparen" {
-			depth++
-			continue
+	forEachTopLevelToken(s, 1, func(toks []LexToken, i int) bool {
+		if i+1 < len(toks) && (toks[i].Lower == "without" || toks[i].Lower == "unless") {
+			lhs, modWord, rhs, ok = strings.TrimSpace(s[:toks[i].ByteStart]), toks[i].Lower, strings.TrimSpace(s[toks[i+1].ByteStart:]), true
+			return false
 		}
-		if toks[i].Kind == "rparen" && depth > 0 {
-			depth--
-			continue
-		}
-		if i >= 1 && depth == 0 && (toks[i].Lower == "without" || toks[i].Lower == "unless") {
-			return strings.TrimSpace(s[:toks[i].ByteStart]), toks[i].Lower, strings.TrimSpace(s[toks[i+1].ByteStart:]), true
-		}
-	}
-	return "", "", "", false
+		return true
+	})
+	return lhs, modWord, rhs, ok
 }
 
 func parseConditionGroupOrHopLex(step int, connector, rawPhrase string, extraAgents []string, availRules []SubRuleCandidate) TypeaheadConditionHop {

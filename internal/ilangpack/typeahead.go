@@ -26,6 +26,9 @@ type TypeaheadRequest struct {
 	Lang            string                `json:"lang,omitempty"`
 	Overrides       *TypeaheadOverrides   `json:"overrides,omitempty"`
 	ExternalScores  *TypeaheadModelScores `json:"externalScores,omitempty"`
+	ExternalIR      *RuleIntentIR         `json:"externalIr,omitempty"`
+	PreferLocalAI   bool                  `json:"preferLocalAi,omitempty"`
+	InvokeAgent     string                `json:"invokeAgent,omitempty"`
 	Threshold       float64               `json:"threshold,omitempty"`
 }
 
@@ -129,10 +132,12 @@ type TypeaheadResult struct {
 	Confidence        float64                  `json:"confidence,omitempty"`
 	Card              *TypeaheadRuleCard       `json:"card,omitempty"`
 	PendingConditions []TypeaheadConditionHop  `json:"pendingConditions,omitempty"`
-	FallbackHints     []string                 `json:"fallbackHints,omitempty"`
-	Highlights        []TypeaheadHighlightSpan `json:"highlights,omitempty"`
-	Trace             []TypeaheadTraceStep     `json:"trace"`
-	TotalElapsedMS    float64                  `json:"totalElapsedMs"`
+	FallbackHints     []string                  `json:"fallbackHints,omitempty"`
+	Highlights        []TypeaheadHighlightSpan  `json:"highlights,omitempty"`
+	Suggestions       []TypeaheadSuggestionChip `json:"suggestions,omitempty"`
+	NeedsUpgrade      bool                      `json:"needsUpgrade,omitempty"`
+	Trace             []TypeaheadTraceStep      `json:"trace"`
+	TotalElapsedMS    float64                   `json:"totalElapsedMs"`
 }
 
 type ruleTemplateMeta struct {
@@ -180,6 +185,15 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	if defaultSpace == "" {
 		defaultSpace = "personal"
 	}
+	if req.ExternalIR != nil {
+		extBackend := "Local AI"
+		if req.ExternalScores != nil && strings.TrimSpace(req.ExternalScores.Backend) != "" {
+			extBackend = strings.TrimSpace(req.ExternalScores.Backend)
+		}
+		if out, cErr := CompileRuleIntentIR(raw, *req.ExternalIR, extBackend, req); cErr == nil {
+			return out
+		}
+	}
 
 	trace := make([]TypeaheadTraceStep, 0, 10)
 	chainSplit := splitChainedRule(raw, req.AvailableAgents, req.AvailableRules)
@@ -206,10 +220,13 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 			appendDetectedContextTrace(&trace, raw, defaultSpace, req.AvailableAgents)
 			hl = computeTypeaheadHighlightsWithChain(req.Input, nil, chainSplit.Conditions, chainSplit.IsChained, req.AvailableAgents)
 		}
-		return TypeaheadResult{
+		res := TypeaheadResult{
 			OK: true, Status: "abstained", Backend: backend, AbstainReason: gateReason,
 			Confidence: gateScore, PendingConditions: chainSplit.Conditions, Highlights: hl, Trace: trace,
+			NeedsUpgrade: raw != "" && !isQuestionInputLex(raw),
 		}
+		res.Suggestions = ComputeGuidedSuggestionChips(req.Input, res, defaultSpace)
+		return res
 	}
 
 	routeInput := raw
@@ -221,14 +238,17 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	tplKind, tplScore, routerSkipped, _ := resolveTypeaheadTemplate(routeInput, routeReq)
 	if tplScore <= 0.10 && !routerSkipped && (req.Overrides == nil || req.Overrides.TemplateKind == "") {
 		appendDetectedContextTrace(&trace, raw, defaultSpace, req.AvailableAgents)
-		return TypeaheadResult{
+		res := TypeaheadResult{
 			OK: true, Status: "abstained", Backend: backend,
 			AbstainReason:     "Keep typing what action, file, command, or limit to enforce",
 			Confidence:        gateScore,
 			PendingConditions: chainSplit.Conditions,
 			Highlights:        computeTypeaheadHighlightsWithChain(req.Input, nil, chainSplit.Conditions, chainSplit.IsChained, req.AvailableAgents),
+			NeedsUpgrade:      raw != "" && !isQuestionInputLex(raw),
 			Trace:             trace,
 		}
+		res.Suggestions = ComputeGuidedSuggestionChips(req.Input, res, defaultSpace)
+		return res
 	}
 	trace = append(trace, TypeaheadTraceStep{
 		ID: "route:template", Kind: "route",
@@ -239,11 +259,12 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	})
 
 	if tplKind == "" || (tplScore < thresh && !routerSkipped && (req.Overrides == nil || req.Overrides.TemplateKind == "")) {
-		return TypeaheadResult{
+		res := TypeaheadResult{
 			OK: true, Status: "fallback_ilang", Backend: backend, Confidence: tplScore,
-			FallbackHints: prunedILangFallbackHints(raw),
-			Trace:         trace,
+			FallbackHints: prunedILangFallbackHints(raw), NeedsUpgrade: true, Trace: trace,
 		}
+		res.Suggestions = ComputeGuidedSuggestionChips(req.Input, res, defaultSpace)
+		return res
 	}
 
 	meta, ok := templateMetaByID(tplKind)
@@ -253,13 +274,16 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	}
 
 	card := buildTypeaheadCard(raw, defaultSpace, meta, req, chainSplit, &trace)
-	return TypeaheadResult{
+	out := TypeaheadResult{
 		OK: true, Status: "card", Backend: backend, RouterSkipped: routerSkipped,
 		TemplateKind: tplKind, TemplateLabel: meta.label, Confidence: tplScore,
 		Card:       card,
 		Highlights: computeTypeaheadHighlightsWithChain(req.Input, card, card.Conditions, chainSplit.IsChained || len(card.Conditions) > 0, req.AvailableAgents),
+		NeedsUpgrade: !card.ReadyToSave || tplScore < 0.85,
 		Trace:      trace,
 	}
+	out.Suggestions = ComputeGuidedSuggestionChips(req.Input, out, defaultSpace)
+	return out
 }
 
 func scoreNeedsRuleGate(raw string, chainSplit parsedChainSplit) (float64, string, string) {

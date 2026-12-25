@@ -12,6 +12,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/glasswall"
+	"github.com/kryptokrates/nektar/internal/ilangpack"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
@@ -103,11 +105,53 @@ func enrichShellGateActionWithAST(act *normalizedGateAction) {
 }
 
 type gateJudgeOutcome struct {
-	verdict      string
-	receiptToken string
-	errMsg       string
-	approvedOnce bool
-	effAct       normalizedGateAction
+	verdict          string
+	receiptToken     string
+	errMsg           string
+	approvedOnce     bool
+	approvalRequired bool
+	effAct           normalizedGateAction
+}
+
+func buildGateContextAttrs(act normalizedGateAction, effVerb string) map[string]string {
+	if effVerb == "" {
+		effVerb = firstNonEmptyStr(act.ILangVerb, ilangcore.MapToolActionToVerb(act.ToolClass, act.Target))
+	}
+	ctxAttrs := map[string]string{
+		"gate_harness":    firstNonEmptyStr(ilangpack.NormalizeAgentName(act.Harness), act.Harness),
+		"gate_tool_name":  act.RawTool,
+		"gate_tool_class": act.ToolClass,
+		"gate_target":     act.Target,
+		"ilang_verb":      effVerb,
+	}
+	if cwd := strings.TrimSpace(act.CWD); cwd != "" {
+		ctxAttrs["gate_cwd"] = cwd
+	}
+	if branch := detectGateGitBranch(act.CWD); branch != "" {
+		ctxAttrs["gate_git_branch"] = branch
+	}
+	return ctxAttrs
+}
+
+func extractLawSourceFragmentRef(step *reasoning.DerivationStep) string {
+	if step == nil {
+		return ""
+	}
+	for _, p := range step.Premises {
+		if strings.HasPrefix(p.Atom, "law_source_fragment(") {
+			if parsed, ok := reasoning.ParseGroundFact(p.Atom); ok && len(parsed.Args) >= 2 {
+				sp := strings.Trim(parsed.Args[0].String(), `"`)
+				seq := strings.TrimSpace(parsed.Args[1].String())
+				if sp != "" && seq != "" {
+					return sp + "#" + seq
+				}
+			}
+		}
+		if sub := extractLawSourceFragmentRef(p.Step); sub != "" {
+			return sub
+		}
+	}
+	return ""
 }
 
 // evaluateGateJudgeWithAST evaluates the primary action and every AST-extracted sub-action
@@ -121,7 +165,7 @@ func evaluateGateJudgeWithAST(
 	act normalizedGateAction,
 ) gateJudgeOutcome {
 	out := gateJudgeOutcome{effAct: act}
-	out.verdict, out.receiptToken, out.errMsg, out.approvedOnce = queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
+	out.verdict, out.receiptToken, out.errMsg, out.approvedOnce, out.approvalRequired = queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
 	if (!out.approvedOnce && out.errMsg != "") || out.verdict == "DENIED" {
 		out.approvedOnce = false
 		return out
@@ -130,12 +174,12 @@ func evaluateGateJudgeWithAST(
 		if sub.ToolClass == act.ToolClass && sub.Target == act.Target {
 			continue
 		}
-		subVerdict, subRcpt, subErr, subOnce := queryGateJudge(ctx, bundle, af, targetServer, targetShard, sub)
+		subVerdict, subRcpt, subErr, subOnce, subAppReq := queryGateJudge(ctx, bundle, af, targetServer, targetShard, sub)
 		if !subOnce && subErr != "" {
-			return gateJudgeOutcome{verdict: subVerdict, receiptToken: subRcpt, errMsg: subErr, effAct: sub}
+			return gateJudgeOutcome{verdict: subVerdict, receiptToken: subRcpt, errMsg: subErr, approvalRequired: subAppReq, effAct: sub}
 		}
 		if subVerdict == "DENIED" {
-			return gateJudgeOutcome{verdict: "DENIED", receiptToken: subRcpt, errMsg: subErr, effAct: sub}
+			return gateJudgeOutcome{verdict: "DENIED", receiptToken: subRcpt, errMsg: subErr, approvalRequired: subAppReq, effAct: sub}
 		}
 		if subVerdict == "UNPROVABLE" && !subOnce {
 			if out.verdict != "UNPROVABLE" || out.approvedOnce || glasswall.IsCrownJewelAction(sub.ToolClass, sub.Target) {

@@ -52,6 +52,8 @@ type StdioBridgeOptions struct {
 	CompanionMemoryURL string
 	// CompanionMemoryToken explicitly sets the companion HTTP bearer token when CompanionMemoryURL is set.
 	CompanionMemoryToken string
+	// ClientLabel seeds X-Nektar-Client when running as `nektar mcp --client <name>` before or if initialize lacks clientInfo.
+	ClientLabel string
 }
 
 // DaemonFingerprint computes a stable identity fingerprint over PID, Version, StartedAt, and URL.
@@ -458,6 +460,7 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 		endpoint:        strings.TrimRight(daemonURL, "/") + "/mcp",
 		bearerToken:     bearerToken,
 		lastFP:          strings.TrimSpace(opts.InitialDaemonFingerprint),
+		clientHdr:       bridgeClientHeaders{name: strings.TrimSpace(opts.ClientLabel)},
 	}
 
 	const maxConcurrentBridgeCalls = 16

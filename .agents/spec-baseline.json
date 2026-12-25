@@ -1,9 +1,9 @@
 {
-  "recordedAt": "2026-12-25T09:59:59.525Z",
+  "recordedAt": "2026-12-25T11:47:05.380Z",
   "repos": [
     {
       "name": "nektar",
-      "headSha": "73bbda0f8748f5a0772b7c15676a7e1722d9b66e"
+      "headSha": "1b789855b4729b9bc617bc4102a2be5a01e58a8d"
     },
     {
       "name": "nektar-core",
@@ -38,8 +38,8 @@
     {
       "spec": "docs/specs/02-surfaces.md",
       "updated": "2026-12-25",
-      "anchorsTotal": 26,
-      "anchorsExact": 26
+      "anchorsTotal": 28,
+      "anchorsExact": 28
     },
     {
       "spec": "docs/specs/03-memory-vault-and-sync.md",

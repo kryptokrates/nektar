@@ -15,6 +15,7 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
 // VerifyActiveKeyRingForCaller cryptographically verifies that `kr` is signed by this node's
@@ -141,10 +142,7 @@ func (s *Service) resolveAdjudicationConsensusClock(shard string, atAnchor int64
 	if atAnchor < 0 && s != nil {
 		s.clockCacheMu.RLock()
 		if cached, ok := s.clockCache[shard]; ok {
-			tsMS = cached.tsMS
-			height = cached.height
-			hdrHex = cached.hdrHex
-			haveBase = true
+			tsMS, height, hdrHex, haveBase = cached.tsMS, cached.height, cached.hdrHex, true
 		}
 		s.clockCacheMu.RUnlock()
 	}
@@ -202,12 +200,7 @@ func (s *Service) resolveAdjudicationConsensusClock(shard string, atAnchor int64
 	if height > 0 {
 		out = append(out, fmt.Sprintf("consensus_tip_height(%d)", height))
 	}
-	return adjConsensusClock{
-		timeMS:    tsMS,
-		height:    height,
-		headerHex: hdrHex,
-		facts:     out,
-	}
+	return adjConsensusClock{timeMS: tsMS, height: height, headerHex: hdrHex, facts: out}
 }
 
 func principalFromKeyRing(kr *lattice.KeyRing, shard string) policy.Principal {
@@ -228,17 +221,14 @@ func principalFromKeyRing(kr *lattice.KeyRing, shard string) policy.Principal {
 			}
 		}
 	}
-	return policy.Principal{
-		Type:  "Agent",
-		ID:    id,
-		Level: maxTier,
-	}
+	return policy.Principal{Type: "Agent", ID: id, Level: maxTier}
 }
 
 func (s *Service) evaluateAdjudicationPolicy(
 	in AdjudicateInput,
 	shard string,
 	kr *lattice.KeyRing,
+	extraOverlays ...map[string]string,
 ) (princ policy.Principal, action string, res policy.Resource, denied bool, proof *policy.PolicyDAGProof, polRoot string, err error) {
 	if in.PolicyPrincipal != nil && !in.RequireExplicitKeyRing {
 		princ = *in.PolicyPrincipal
@@ -249,13 +239,7 @@ func (s *Service) evaluateAdjudicationPolicy(
 	if in.PolicyResource != nil {
 		res = *in.PolicyResource
 	} else {
-		res = policy.Resource{
-			Type:  "Fragment",
-			ID:    shard,
-			Level: 0,
-			Shard: shard,
-			Class: "lawbook",
-		}
+		res = policy.Resource{Type: "Fragment", ID: shard, Level: 0, Shard: shard, Class: "lawbook"}
 	}
 	dag := s.PolicyDAG()
 	if dag == nil {
@@ -265,18 +249,65 @@ func (s *Service) evaluateAdjudicationPolicy(
 		return princ, action, res, true, nil, strings.Repeat("0", 64), errors.New("memory: PolicyDAG not initialized")
 	}
 	polRoot = dag.RootHex()
-	explicitGate := action != "" || in.PolicyPrincipal != nil || in.PolicyResource != nil
 	if action == "" {
 		action = "read"
 	}
+	if in.forcePolicyDeny {
+		s.RecordGateTriggerHit(in.ContextAttrs["gate_target"])
+		return princ, action, res, true, nil, polRoot, nil
+	}
+	explicitGate := strings.TrimSpace(in.PolicyAction) != "" || in.PolicyPrincipal != nil || in.PolicyResource != nil
 	if !explicitGate && !dag.HasActionRule(action) {
 		return princ, action, res, false, nil, polRoot, nil
 	}
-	pProof, allowed, err := dag.EvaluateAndProveWithContext(princ, action, res, in.ContextAttrs)
-	if err != nil {
-		return princ, action, res, false, nil, polRoot, err
+	overlays := extraOverlays
+	if len(overlays) == 0 {
+		overlays = []map[string]string{in.ContextAttrs}
 	}
-	return princ, action, res, !allowed, pProof, polRoot, nil
+	for _, ov := range overlays {
+		pProof, allowed, eErr := s.evalSinglePolicyOverlay(dag, princ, action, res, ov)
+		if eErr != nil {
+			return princ, action, res, false, nil, polRoot, eErr
+		}
+		if !allowed {
+			return princ, action, res, true, pProof, polRoot, nil
+		}
+	}
+	return princ, action, res, false, nil, polRoot, nil
+}
+
+func (s *Service) evalSinglePolicyOverlay(
+	dag *policy.PolicyDAG,
+	princ policy.Principal,
+	action string,
+	res policy.Resource,
+	ctxAttrs map[string]string,
+) (*policy.PolicyDAGProof, bool, error) {
+	if len(ctxAttrs) > 0 && (ctxAttrs["gate_tool_class"] != "" || ctxAttrs["gate_target"] != "") {
+		canon := shellcanon.CanonicalizeToolCall(ctxAttrs["gate_cwd"], ctxAttrs["gate_tool_class"], ctxAttrs["gate_target"])
+		if canon.Obfuscated {
+			s.RecordGateTriggerHit(ctxAttrs["gate_target"])
+			return nil, false, nil
+		}
+		for _, sub := range canon.SubActions {
+			subProof, subAllowed, subErr := dag.EvaluateAndProveWithContext(princ, action, res, sub.OverlayContextAttrs(ctxAttrs))
+			if subErr != nil {
+				return nil, false, subErr
+			}
+			if !subAllowed {
+				s.RecordGateTriggerHit(sub.Canonical)
+				return subProof, false, nil
+			}
+		}
+	}
+	pProof, allowed, err := dag.EvaluateAndProveWithContext(princ, action, res, ctxAttrs)
+	if err != nil {
+		return nil, false, err
+	}
+	if !allowed && len(ctxAttrs) > 0 {
+		s.RecordGateTriggerHit(ctxAttrs["gate_target"])
+	}
+	return pProof, allowed, nil
 }
 
 func (s *Service) checkCitedFragmentsPolicyDeniedWithSnapshot(
@@ -310,25 +341,13 @@ func (s *Service) checkCitedFragmentsPolicyDeniedWithSnapshot(
 			if cls == "" {
 				cls = ClassLawBookFact
 			}
-			res = policy.Resource{
-				Type:  "Fragment",
-				ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
-				Level: int64(tier),
-				Shard: ref.Shard,
-				Class: cls,
-			}
+			res = policy.Resource{Type: "Fragment", ID: fmt.Sprintf("%s#%d", ref.Shard, ref.Seq), Level: int64(tier), Shard: ref.Shard, Class: cls}
 		} else {
 			rec, err := s.db.GetFragment(ref.Shard, ref.Seq)
 			if err != nil {
 				return true
 			}
-			res = policy.Resource{
-				Type:  "Fragment",
-				ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
-				Level: int64(rec.Level),
-				Shard: rec.Shard,
-				Class: rec.Class,
-			}
+			res = policy.Resource{Type: "Fragment", ID: fmt.Sprintf("%s#%d", ref.Shard, ref.Seq), Level: int64(rec.Level), Shard: rec.Shard, Class: rec.Class}
 		}
 		if _, allowed, pErr := dag.EvaluateAndProveWithContext(princ, "read", res, ctxAttrs); pErr != nil || !allowed {
 			return true
@@ -478,10 +497,8 @@ func autoProhibitionCandidatesFromHeads(qAtom ast.Atom, normQuery string, l0Head
 }
 
 func countTopLevelCSVArgs(s string) int {
-	depth := 0
-	inQuote := false
-	escaped := false
-	count := 1
+	depth, count := 0, 1
+	inQuote, escaped := false, false
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
 		if escaped {
@@ -489,12 +506,7 @@ func countTopLevelCSVArgs(s string) int {
 			continue
 		}
 		if inQuote {
-			switch ch {
-			case '\\':
-				escaped = true
-			case '"':
-				inQuote = false
-			}
+			escaped, inQuote = ch == '\\', ch != '"'
 			continue
 		}
 		switch ch {
@@ -503,9 +515,7 @@ func countTopLevelCSVArgs(s string) int {
 		case '(', '[', '{':
 			depth++
 		case ')', ']', '}':
-			if depth > 0 {
-				depth--
-			}
+			depth = max(0, depth-1)
 		case ',':
 			if depth == 0 {
 				count++

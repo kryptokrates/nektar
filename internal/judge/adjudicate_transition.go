@@ -326,3 +326,53 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 	_, tok, _, err := s.signAndCommitReceipt(ctx, &rcpt, cites, false, nil)
 	return rcpt, tok, err
 }
+
+// ListAdjudicationTransitions returns the shard's ordered v2 AdjudicationTransition audit ledger.
+func (s *Service) ListAdjudicationTransitions(shard string) ([]protocol.AdjudicationTransition, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	s.adjChainMu.RLock()
+	if cached, ok := s.adjChainCache[sh]; ok {
+		cp := make([]protocol.AdjudicationTransition, len(cached))
+		copy(cp, cached)
+		s.adjChainMu.RUnlock()
+		return cp, nil
+	}
+	s.adjChainMu.RUnlock()
+
+	rows, err := s.db.ListAdjudicationTransitionRows(sh)
+	if err == nil && len(rows) > 0 {
+		out := make([]protocol.AdjudicationTransition, 0, len(rows))
+		for _, r := range rows {
+			var tr protocol.AdjudicationTransition
+			if json.Unmarshal(r.BodyJSON, &tr) == nil {
+				if r.AnchorBatchN >= 0 {
+					tr.AnchorBatchN = r.AnchorBatchN
+					tr.AnchorTxID = r.AnchorTxID
+				}
+				out = append(out, tr)
+			}
+		}
+		s.cacheAdjudicationChain(sh, out)
+		cp := make([]protocol.AdjudicationTransition, len(out))
+		copy(cp, out)
+		return cp, nil
+	}
+	return nil, nil
+}
+
+func (s *Service) cacheAdjudicationChain(shard string, chain []protocol.AdjudicationTransition) {
+	s.adjChainMu.Lock()
+	if s.adjChainCache == nil {
+		s.adjChainCache = make(map[string][]protocol.AdjudicationTransition, 16)
+	}
+	if len(s.adjChainCache) >= 64 {
+		clear(s.adjChainCache)
+	}
+	stored := make([]protocol.AdjudicationTransition, len(chain))
+	copy(stored, chain)
+	s.adjChainCache[shard] = stored
+	s.adjChainMu.Unlock()
+}

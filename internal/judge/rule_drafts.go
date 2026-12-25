@@ -34,13 +34,18 @@ type CreateRuleDraftInput struct {
 
 // CommitILangRuleInput compiles and arms an owner-approved iLang rule directly into :18420.
 type CommitILangRuleInput struct {
-	Shard         string `json:"shard,omitempty"`
-	Space         string `json:"space,omitempty"`
-	Scope         string `json:"scope,omitempty"` // "system" | "space"
-	TemplateKind  string `json:"templateKind,omitempty"`
-	TargetPattern string `json:"targetPattern,omitempty"`
-	ILangSource   string `json:"ilangSource"`
-	Lang          string `json:"lang,omitempty"`
+	RuleID        string   `json:"ruleId,omitempty"`
+	Shard         string   `json:"shard,omitempty"`
+	Space         string   `json:"space,omitempty"`
+	Scope         string   `json:"scope,omitempty"` // "system" | "space"
+	Agent         string   `json:"agent,omitempty"`
+	Prose         string   `json:"prose,omitempty"`
+	RuleSet       string   `json:"ruleSet,omitempty"`
+	UsesRuleIDs   []string `json:"usesRuleIds,omitempty"`
+	TemplateKind  string   `json:"templateKind,omitempty"`
+	TargetPattern string   `json:"targetPattern,omitempty"`
+	ILangSource   string   `json:"ilangSource"`
+	Lang          string   `json:"lang,omitempty"`
 }
 
 // RuleDraftDecisionResult summarizes approving, dismissing, or directly arming an iLang rule.
@@ -103,45 +108,12 @@ func (s *Service) saveRuleDraftEvent(ctx context.Context, draft RuleDraft) error
 
 // CreateRuleDraft validates an agent- or human-drafted iLang rule deterministically and queues it as pending.
 func (s *Service) CreateRuleDraft(ctx context.Context, in CreateRuleDraftInput) (*RuleDraft, error) {
-	src := strings.TrimSpace(in.ILangSource)
-	if src == "" {
-		return nil, errors.New("ilangSource is required")
-	}
-	sh := strings.TrimSpace(in.Shard)
-	if sh == "" {
-		sh = strings.TrimSpace(in.Space)
-	}
-	scope := strings.ToLower(strings.TrimSpace(in.Scope))
-	if scope != "system" && scope != "space" {
-		if sh == "" || sh == "safety" {
-			scope = "system"
-		} else {
-			scope = "space"
-		}
-	}
-	if sh == "" {
-		sh = "safety"
-	}
-	unit, explained, err := ilangpack.CompileDraftPreview(sh, src, in.Lang)
+	draft, err := ilangpack.PrepareRuleDraft(ilangpack.RuleDraftPrepInput{
+		Shard: in.Shard, Space: in.Space, Scope: in.Scope, Prose: in.Prose,
+		Source: in.ILangSource, Actor: in.DraftedBy, Lang: in.Lang, NowUnix: time.Now().Unix(),
+	})
 	if err != nil {
 		return nil, err
-	}
-	actor := strings.TrimSpace(in.DraftedBy)
-	if actor == "" {
-		actor = "agent"
-	}
-	draft := RuleDraft{
-		ID:                  ilangpack.NewRandomID("draft-"),
-		Shard:               sh,
-		Scope:               scope,
-		Prose:               strings.TrimSpace(in.Prose),
-		ILangSource:         ilangpack.SanitizeDraftSourceForAgent(src),
-		DraftedBy:           actor,
-		Status:              "pending",
-		CompiledPolicyRules: unit.PolicyDAGRules,
-		CompiledLawRules:    unit.AllLawBookRules(),
-		ExplainedRules:      explained,
-		CreatedAt:           time.Now().Unix(),
 	}
 	if err := s.saveRuleDraftEvent(ctx, draft); err != nil {
 		return nil, err
@@ -186,7 +158,7 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 	if err != nil {
 		return nil, err
 	}
-	ruleID := ilangpack.NewRandomID("crule_")
+	ruleID := s.resolveOrAllocateCustomRuleID(in.RuleID)
 	targetShard := sh
 	if scope == "system" {
 		targetShard = "safety"
@@ -227,6 +199,8 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 	}
 	rec := OwnerCustomRule{
 		RuleID: ruleID, Shard: sh, TargetShard: targetShard, Scope: scope,
+		Agent: strings.TrimSpace(in.Agent), Prose: strings.TrimSpace(in.Prose),
+		RuleSet: strings.TrimSpace(in.RuleSet), UsesRuleIDs: in.UsesRuleIDs,
 		TemplateKind: strings.TrimSpace(in.TemplateKind), TargetPattern: strings.TrimSpace(in.TargetPattern),
 		ILangSource: strings.TrimSpace(in.ILangSource), PlainSummary: summary,
 		PolicyRules: committedPolicy, LawRules: guardedLaw, CreatedAt: time.Now().Unix(),
@@ -236,6 +210,36 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 	}
 	res.CustomRule = &rec
 	return res, nil
+}
+
+func (s *Service) resolveOrAllocateCustomRuleID(requested string) string {
+	cand := strings.TrimSpace(requested)
+	if cand != "" && len(cand) <= 64 && isSafeCustomRuleID(cand) {
+		conflict := false
+		for _, r := range s.loadAllOwnerCustomRules() {
+			if r.RuleID == cand {
+				conflict = true
+				break
+			}
+		}
+		if !conflict {
+			return cand
+		}
+	}
+	return ilangpack.NewRandomID("crule_")
+}
+
+func isSafeCustomRuleID(id string) bool {
+	for i := 0; i < len(id); i++ {
+		if !isRuleIDByte(id[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isRuleIDByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 
 // DecideRuleDraft approves (compiling and arming as owner) or dismisses a pending RuleDraft.

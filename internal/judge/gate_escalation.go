@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/glasswall"
+	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ import (
 
 const (
 	kindGateActiveGrant = "gate-active-grant"
+	kindGateQuorumGrant = "gate-quorum-grant"
 	defaultGateGrantTTL = 10 * 60 // 10 minutes single-use Allow Once window
 )
 
@@ -41,6 +44,7 @@ type GateStrictEscalationPayload struct {
 	PolicyRoot           string            `json:"policyRoot,omitempty"`
 	RevocationSMTRoot    string            `json:"revocationSMTRoot,omitempty"`
 	ContextAttrs         map[string]string `json:"contextAttrs,omitempty"`
+	QuorumApproval       bool              `json:"quorumApproval,omitempty"`
 }
 
 type gateApprovedGrant struct {
@@ -55,31 +59,10 @@ type gateApprovedGrant struct {
 	Consumed          bool   `json:"consumed"`
 }
 
-// GlassWallAllowRuleView represents an owner-committed allow_tool rule in Rules.
-type GlassWallAllowRuleView struct {
-	RuleID    string `json:"ruleId"`
-	Agent     string `json:"agent"`
-	Shard     string `json:"shard"`
-	ToolClass string `json:"toolClass"`
-	Prefix    string `json:"prefix"`
-	Revoked   bool   `json:"revoked,omitempty"`
-	Seq       int64  `json:"seq"`
-}
+// GlassWallAllowRuleView aliases gatectx.GlassWallAllowRuleView.
+type GlassWallAllowRuleView = gatectx.GlassWallAllowRuleView
 
-func gateGrantKey(shard, actorPub, normQuery string) string {
-	h := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(shard)) + "\x00" + strings.ToLower(strings.TrimSpace(actorPub)) + "\x00" + strings.TrimSpace(normQuery)))
-	return hex.EncodeToString(h[:16])
-}
-
-func truncateGateDisplay(s string, maxLen int) string {
-	t := strings.TrimSpace(s)
-	if len(t) <= maxLen {
-		return t
-	}
-	return t[:maxLen] + "..."
-}
-
-// HoldGateStrictEscalation records a secret-free pending `gate_strict` escalation in brc181_escalations
+// HoldGateStrictEscalation records a secret-free pending `gate_strict` or `gate_quorum` escalation in brc181_escalations
 // so the owner can approve Allow Once, Allow Always (Rules commit), or Deny in Needs You / CLI.
 func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEscalationPayload) (*store.BRC181EscalationRecord, error) {
 	if s == nil || s.db == nil {
@@ -90,7 +73,7 @@ func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEsc
 	if in.Shard == "" {
 		in.Shard = "safety"
 	}
-	in.Target = truncateGateDisplay(in.Target, 240)
+	in.Target = gatectx.TruncateGateDisplay(in.Target, 240)
 	if in.SafePrefix == "" {
 		if pref, err := glasswall.ValidateAndExtractPrefix(in.ToolClass, in.Target); err == nil {
 			in.SafePrefix = pref
@@ -113,17 +96,26 @@ func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEsc
 	if in.RevocationSMTRoot == "" {
 		in.RevocationSMTRoot = s.RevocationSMTRoot()
 	}
-	if in.RulesRoot == "" {
-		if res, err := s.Adjudicate(ctx, AdjudicateInput{
-			Shard:                   in.Shard,
-			QueryAtom:               in.QueryAtom,
-			ProhibitionQueryAtom:    in.ProhibitionQueryAtom,
-			QueryFacts:              in.QueryFacts,
-			selfTestNoRecord:        true,
-			skipGateEscalationCheck: true,
-			skipILangEscalationHold: true,
-		}); err == nil && res != nil {
+	escKind := "gate_strict"
+	if res, err := s.Adjudicate(ctx, AdjudicateInput{
+		Shard:                   in.Shard,
+		QueryAtom:               in.QueryAtom,
+		ProhibitionQueryAtom:    in.ProhibitionQueryAtom,
+		QueryFacts:              in.QueryFacts,
+		ContextAttrs:            in.ContextAttrs,
+		selfTestNoRecord:        true,
+		skipGateEscalationCheck: true,
+		skipILangEscalationHold: true,
+	}); err == nil && res != nil {
+		if in.RulesRoot == "" {
 			in.RulesRoot = res.RulesRoot
+		}
+		if res.Verdict == protocol.VerdictDenied {
+			if !res.ApprovalRequired {
+				return nil, errors.New("judge: unconditional prohibition rule cannot be escalated for Allow Once")
+			}
+			escKind = "gate_quorum"
+			in.QuorumApproval = true
 		}
 	}
 
@@ -137,25 +129,27 @@ func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEsc
 
 	if existing, lErr := s.db.ListBRC181Escalations("pending", "", 50); lErr == nil {
 		for i := range existing {
-			if existing[i].Kind == "gate_strict" && strings.EqualFold(existing[i].RequestSHA256, reqHash) && existing[i].ExpiresAt > now {
+			if existing[i].Kind == escKind && strings.EqualFold(existing[i].RequestSHA256, reqHash) && existing[i].ExpiresAt > now {
 				return &existing[i], nil
 			}
 		}
 	}
 
 	reason := fmt.Sprintf("Strict Glass Wall blocked %s %s(%q) on %s — needs approval", in.Agent, in.ToolClass, in.Target, in.Shard)
-	if in.SafePrefix != "" {
+	if escKind == "gate_quorum" {
+		reason = fmt.Sprintf("Approval required by rule for %s %s(%q) on %s", in.Agent, in.ToolClass, in.Target, in.Shard)
+	} else if in.SafePrefix != "" {
 		reason = fmt.Sprintf("Strict Glass Wall blocked %s %s(%q) — suggest prefix %q", in.Agent, in.ToolClass, in.Target, in.SafePrefix)
 	}
 	rec := store.BRC181EscalationRecord{
 		ID:               newEscalationID(),
-		Kind:             "gate_strict",
+		Kind:             escKind,
 		Status:           "pending",
 		OriginToken:      in.ActorPubHex,
 		Shard:            in.Shard,
-		EscalationKind:   "gate_strict",
+		EscalationKind:   escKind,
 		EscalationReason: reason,
-		DestSummary:      in.Agent + " · " + in.ToolClass + ": " + truncateGateDisplay(in.Target, 120),
+		DestSummary:      in.Agent + " · " + in.ToolClass + ": " + gatectx.TruncateGateDisplay(in.Target, 120),
 		PolicyDigestHex:  computeILangPolicyCompositeDigest(in.PolicyRoot, in.RulesRoot, in.RevocationSMTRoot),
 		RequestSHA256:    reqHash,
 		RequestJSON:      raw,
@@ -175,16 +169,6 @@ func (s *Service) HoldGateStrictEscalation(ctx context.Context, in GateStrictEsc
 	return &rec, nil
 }
 
-func rootsMatchGrant(grPol, grRules, grSMT, polRoot, rulesRoot, revSMTRoot string) bool {
-	if grPol != "" && polRoot != "" && !strings.EqualFold(grPol, polRoot) {
-		return false
-	}
-	if grRules != "" && rulesRoot != "" && !strings.EqualFold(grRules, rulesRoot) {
-		return false
-	}
-	return grSMT == "" || revSMTRoot == "" || strings.EqualFold(grSMT, revSMTRoot)
-}
-
 type gateGrantLookup struct {
 	shard      string
 	actorPub   string
@@ -195,23 +179,79 @@ type gateGrantLookup struct {
 	nowUnix    int64
 }
 
-func (s *Service) consumeApprovedGateEscalation(in gateGrantLookup) (*gateApprovedGrant, bool) {
+func (s *Service) consumeApprovedGateGrantByKind(fragKind string, in gateGrantLookup) (*gateApprovedGrant, bool) {
 	gateGrantMu.Lock()
 	defer gateGrantMu.Unlock()
 
-	key := gateGrantKey(in.shard, in.actorPub, in.normQuery)
+	key := gatectx.GateGrantKey(in.shard, in.actorPub, in.normQuery)
 	var gr gateApprovedGrant
-	if !s.latestKeyedStateFrag(AccessLogShard, kindGateActiveGrant, key, &gr) || gr.Consumed || in.nowUnix > gr.ExpiresAt {
+	if !s.latestKeyedStateFrag(AccessLogShard, fragKind, key, &gr) || gr.Consumed || in.nowUnix > gr.ExpiresAt {
 		return nil, false
 	}
-	if !rootsMatchGrant(gr.PolicyRoot, gr.RulesRoot, gr.RevocationSMTRoot, in.polRoot, in.rulesRoot, in.revSMTRoot) {
+	if !gatectx.RootsMatchGrant(gr.PolicyRoot, gr.RulesRoot, gr.RevocationSMTRoot, in.polRoot, in.rulesRoot, in.revSMTRoot) {
 		return nil, false
 	}
 	gr.Consumed = true
-	if err := s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindGateActiveGrant, key, gr); err != nil {
+	if err := s.appendKeyedStateFrag(context.Background(), AccessLogShard, fragKind, key, gr); err != nil {
 		return nil, false
 	}
 	return &gr, true
+}
+
+func (s *Service) consumeApprovedGateEscalation(in gateGrantLookup) (*gateApprovedGrant, bool) {
+	return s.consumeApprovedGateGrantByKind(kindGateActiveGrant, in)
+}
+
+func (s *Service) tryConsumePreAdjudicateQuorumGrant(shard string, kr *lattice.KeyRing, snap *CompiledShardSnapshot, normQuery, pinnedSMT string, nowUnix int64) (*gateApprovedGrant, bool) {
+	if s == nil || kr == nil {
+		return nil, false
+	}
+	polRoot := ""
+	if dag := s.PolicyDAG(); dag != nil {
+		polRoot = dag.RootHex()
+	}
+	rulesRoot := ""
+	if snap != nil && snap.BaseRulesDAG != nil {
+		rulesRoot = snap.BaseRulesDAG.RootHex()
+	}
+	effSMT := pinnedSMT
+	if effSMT == "" {
+		effSMT = s.RevocationSMTRoot()
+	}
+	return s.consumeApprovedGateGrantByKind(kindGateQuorumGrant, gateGrantLookup{
+		shard: shard, actorPub: strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex)),
+		normQuery: normQuery, polRoot: polRoot, rulesRoot: rulesRoot, revSMTRoot: effSMT, nowUnix: nowUnix,
+	})
+}
+
+func (s *Service) isQuorumOnlyDenial(in AdjudicateInput, kr *lattice.KeyRing, snap *CompiledShardSnapshot, normQuery string, baseExtraFacts []string, nowUnix int64) bool {
+	var polRules, lawT0 []string
+	if dag := s.PolicyDAG(); dag != nil {
+		polRules = dag.Rules()
+	}
+	if snap != nil {
+		lawT0 = snap.RulesByTier[0]
+	}
+	if !gatectx.RulesContainQuorumSigned(polRules, lawT0) {
+		return false
+	}
+	probeIn := in
+	probeIn.approvedEscalationID = "quorum-probe"
+	enr := s.applyRuntimeChainContext(probeIn, kr, snap, normQuery, baseExtraFacts, nowUnix)
+	if enr.ObfuscatedDeny || enr.UnattributedDeny {
+		return false
+	}
+	probeIn.ContextAttrs = enr.PrimaryCtx
+	shard := strings.TrimSpace(in.Shard)
+	if shard == "" {
+		shard = "default"
+	}
+	_, _, _, polDenied, _, _, err := s.evaluateAdjudicationPolicy(probeIn, shard, kr, enr.PolicyOverlays...)
+	if err != nil || polDenied {
+		return false
+	}
+	spOut, err := EvaluateCompiledSnapshotSinglePass(snap, enr.ExtraFacts, normQuery, in.ProhibitionQueryAtom, false, enr.ExtraProhibGoals...)
+	return err == nil && spOut != nil && spOut.Verdict != protocol.VerdictDenied
 }
 
 func (s *Service) reenterGateStrictEscalation(
@@ -219,9 +259,26 @@ func (s *Service) reenterGateStrictEscalation(
 	rec *store.BRC181EscalationRecord,
 	finalize escalationFinalizer,
 ) *EscalationDecisionResult {
+	return s.reenterGateEscalationByKind(ctx, rec, kindGateActiveGrant, "", finalize)
+}
+
+func (s *Service) reenterGateQuorumEscalation(
+	ctx context.Context,
+	rec *store.BRC181EscalationRecord,
+	finalize escalationFinalizer,
+) *EscalationDecisionResult {
+	return s.reenterGateEscalationByKind(ctx, rec, kindGateQuorumGrant, rec.ID, finalize)
+}
+
+func (s *Service) reenterGateEscalationByKind(
+	ctx context.Context,
+	rec *store.BRC181EscalationRecord,
+	grantFragKind, approvedEscID string,
+	finalize escalationFinalizer,
+) *EscalationDecisionResult {
 	var payload GateStrictEscalationPayload
 	if err := json.Unmarshal(rec.RequestJSON, &payload); err != nil {
-		fail := protocol.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held Glass Wall Escalation", "Could not decode held gate_strict payload.")
+		fail := protocol.NewInvalidRequestFailure("ERR_MALFORMED_REQUEST", "Invalid Held Glass Wall Escalation", "Could not decode held gate escalation payload.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", err.Error(), &fail, nil, nil)
 	}
@@ -247,12 +304,13 @@ func (s *Service) reenterGateStrictEscalation(
 		ProhibitionQueryAtom:    payload.ProhibitionQueryAtom,
 		QueryFacts:              payload.QueryFacts,
 		ContextAttrs:            payload.ContextAttrs,
+		approvedEscalationID:    approvedEscID,
 		selfTestNoRecord:        true,
 		skipGateEscalationCheck: true,
 		skipILangEscalationHold: true,
 	})
 	if checkErr != nil || checkRes == nil || checkRes.Verdict == protocol.VerdictDenied {
-		errStr := "action is DENIED by Rules or PolicyDAG and cannot be allowed once"
+		errStr := "action is DENIED by unconditional Rules or PolicyDAG and cannot be allowed once"
 		if checkErr != nil {
 			errStr = checkErr.Error()
 		}
@@ -278,7 +336,7 @@ func (s *Service) reenterGateStrictEscalation(
 		ExpiresAt:         time.Now().Unix() + defaultGateGrantTTL,
 		Consumed:          false,
 	}
-	_ = s.appendKeyedStateFrag(ctx, AccessLogShard, kindGateActiveGrant, gateGrantKey(payload.Shard, payload.ActorPubHex, payload.QueryAtom), grant)
+	_ = s.appendKeyedStateFrag(ctx, AccessLogShard, grantFragKind, gatectx.GateGrantKey(payload.Shard, payload.ActorPubHex, payload.QueryAtom), grant)
 	gateGrantMu.Unlock()
 
 	return finalize("approved_executed", rec.ID, "", nil, nil, nil)
@@ -349,34 +407,9 @@ func (s *Service) ListGlassWallAllowRules(ctx context.Context, space string) ([]
 }
 
 func extractShardGlassWallAllows(contents *LawBookContents, shard string) []GlassWallAllowRuleView {
-	revoked := make(map[string]bool)
-	var items []GlassWallAllowRuleView
+	batches := make([]gatectx.FactAtomBatch, 0, len(contents.Facts))
 	for _, f := range contents.Facts {
-		for _, raw := range f.Atoms {
-			parsed, ok := reasoning.ParseGroundFact(raw)
-			if !ok || len(parsed.Args) == 0 {
-				continue
-			}
-			switch parsed.Predicate.Symbol {
-			case glasswall.RevokedPredicateFact:
-				revoked[strings.Trim(parsed.Args[0].String(), `"`)] = true
-			case glasswall.AllowPredicateFact:
-				if len(parsed.Args) < 4 {
-					continue
-				}
-				items = append(items, GlassWallAllowRuleView{
-					RuleID:    strings.Trim(parsed.Args[0].String(), `"`),
-					Agent:     strings.Trim(parsed.Args[1].String(), `"`),
-					Shard:     shard,
-					ToolClass: strings.Trim(parsed.Args[2].String(), `"`),
-					Prefix:    strings.Trim(parsed.Args[3].String(), `"`),
-					Seq:       f.Seq,
-				})
-			}
-		}
+		batches = append(batches, gatectx.FactAtomBatch{Seq: f.Seq, Atoms: f.Atoms})
 	}
-	for i := range items {
-		items[i].Revoked = revoked[items[i].RuleID]
-	}
-	return items
+	return gatectx.ExtractGlassWallAllows(batches, shard)
 }

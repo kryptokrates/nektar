@@ -232,23 +232,28 @@
         </div>
       </section>
 
-      <section class="ta-web-wrap" id="rules-demo" aria-label="Interactive rule builder: write rules in plain English as deterministic Mangle compiles live">
+      <section class="ta-web-wrap" id="rules-demo" aria-label="Interactive rule builder: write direct or chained rules in plain English and watch the enforcement graph assemble live">
         <div class="ta-web-head">
           <div>
-            <h2 class="ta-web-h2">Write agent rules in plain English.</h2>
-            <p class="ta-web-sub">As you type, a card forms and compiles deterministic rules outside the AI — zero API key, zero guesswork.</p>
+            <h2 class="ta-web-h2">Type a rule. Watch Nektar build the wall.</h2>
+            <div class="ta-web-legend">
+              <span class="ta-wk is-who">Who</span>
+              <span class="ta-wk is-cond">Condition</span>
+              <span class="ta-wk is-what">Blocked</span>
+              <span class="ta-wk is-where">Where</span>
+            </div>
           </div>
           <div class="ta-web-pills">
-            <button type="button" class="ta-web-play" id="web-ta-play">Play demo</button>
-            <button type="button" class="ta-web-chip" data-web-ta="Never let Hermes run rm -rf or read .env in finance">rm -rf + .env</button>
-            <button type="button" class="ta-web-chip" data-web-ta="Cap Hermes to 50 eur per day">Spend cap</button>
-            <button type="button" class="ta-web-chip" data-web-ta="Block webhook.site for all agents">Block site</button>
-            <button type="button" class="ta-web-chip" data-web-ta="How does Nektar encrypt memory?">Ask question</button>
+            <button type="button" class="ta-web-play" id="web-ta-play">Play chain</button>
+            <button type="button" class="ta-web-chip" data-web-ta="If Hermes reads .env and visits webhook.site without approval, block it in finance">3-hop chain</button>
+            <button type="button" class="ta-web-chip" data-web-ta="Never let Hermes run rm -rf or read .env in finance">Parallel</button>
+            <button type="button" class="ta-web-chip" data-web-ta="Cap Hermes to 50 eur per day">50 EUR cap</button>
+            <button type="button" class="ta-web-chip" data-web-ta="How does Nektar encrypt memory?">Question</button>
           </div>
         </div>
-        <div class="ta-web-input-row">
-          <input type="text" id="web-ta-input" class="ta-web-input" value="" placeholder="Type a rule… e.g. Never let Hermes run rm -rf or read .env in finance" aria-label="Plain-English rule input" />
-          <button type="button" class="ta-web-trace-btn" id="web-ta-trace-toggle">Hide Trace</button>
+        <div class="ta-web-editor">
+          <div id="web-ta-backdrop" class="ta-web-backdrop" aria-hidden="true"></div>
+          <input type="text" id="web-ta-input" class="ta-web-input" autocomplete="off" spellcheck="false" value="" placeholder="e.g. If Hermes reads .env and visits webhook.site without approval, block it in finance" aria-label="Plain-English rule input" />
         </div>
         <div id="web-ta-out"></div>
       </section>
@@ -317,7 +322,7 @@
         var META_HTML = {
           unix: '<span>Installs <code>nektar</code> + <code>nektar-memory</code>. Then run <code>nektar setup</code>.</span>',
           win: '<span>PowerShell one-liner for Windows. Then run <code>nektar setup</code>.</span>',
-          obsidian: '<span>Zero Obsidian plugins. Keeps <code>[!LOCK]</code> in your Locked Vault and preserves <code>[[wikilinks]]</code>.</span><a class="inst-meta-link obsidian-link" href="/docs#obsidian">Obsidian guide →</a>',
+          obsidian: '<span>Zero Obsidian plugins. Keeps <code>[!LOCK]</code> in your Vault and preserves <code>[[wikilinks]]</code>.</span><a class="inst-meta-link obsidian-link" href="/docs#obsidian">Obsidian guide →</a>',
           skills: '<span>Adds Nektar skills for Claude Code, Cursor, Codex, and compatible agents.</span>',
           hermes: '<span>One-line Hermes plugin. Then run <code>/nektar connect</code> inside Hermes.</span>',
           agent: '<span>Paste into Claude, Cursor, Codex, or Gemini to let it install &amp; wire Nektar.</span>'
@@ -374,10 +379,9 @@
 
         /* Zero-key client-side Rule Typeahead playground (mirrors Go ilangpack.EvaluateRuleTypeahead) */
         var wIn = document.getElementById('web-ta-input');
+        var wBd = document.getElementById('web-ta-backdrop');
         var wOut = document.getElementById('web-ta-out');
         var wPlay = document.getElementById('web-ta-play');
-        var wToggle = document.getElementById('web-ta-trace-toggle');
-        var wShowTrace = true;
         var wLocked = '';
         var wOptEnabled = {};
         var wTimer = null;
@@ -388,148 +392,237 @@
           });
         }
 
+        function parseWebChain(rawNoSpace) {
+          var conds = [];
+          var actionText = rawNoSpace.trim();
+          var leadM = actionText.match(/^\s*(if|when|after)\s+(.+)$/i);
+          if (leadM) {
+            var rest = leadM[2];
+            var sepM = rest.match(/^(.*?)(?:,\s*(?:then\s+)?|\s+then\s+)((?:block|forbid|never|stop|deny)\b.*)$/i);
+            var prem = sepM ? sepM[1] : rest;
+            var cons = sepM ? sepM[2] : '';
+            var parts = prem.split(/\s*(?:,\s*and\s+|\s+and\s+|,\s*)\s*/i).filter(Boolean);
+            var anaphoric = /^\s*(?:block|forbid|never|stop|deny)\s*(?:it|that|this)?\s*$/i.test(cons);
+            if (!sepM && parts.length <= 1) {
+              return { awaiting: true, conds: [{ verb: 'If reads/on', target: prem.replace(/^(hermes|claude|cursor|codex|gemini|openclaw)\s+/i, '').trim() }], actionText: '' };
+            }
+            var actPart = (!sepM || anaphoric) ? parts.pop() : cons;
+            parts.forEach(function (p) {
+              var clean = p.replace(/^(hermes|claude|cursor|codex|gemini|openclaw)\s+/i, '').trim();
+              if (clean) conds.push({ verb: 'If', target: clean });
+            });
+            var woM = actPart.match(/^(.+?)\s+\b(without|unless|when)\s+(.+)$/i);
+            if (woM) {
+              actPart = woM[1];
+              conds.push({ verb: woM[2].charAt(0).toUpperCase() + woM[2].slice(1).toLowerCase(), target: woM[3].trim() });
+            }
+            return { awaiting: false, conds: conds, actionText: 'block ' + actPart };
+          }
+          var trailM = actionText.match(/^(.+?)\s+\b(when|if|after|unless|without)\s+(.+)$/i);
+          if (trailM) {
+            trailM[3].split(/\s+and\s+/i).forEach(function (p, i) {
+              if (p.trim()) conds.push({ verb: i === 0 ? trailM[2].charAt(0).toUpperCase() + trailM[2].slice(1).toLowerCase() : 'And', target: p.trim() });
+            });
+            return { awaiting: false, conds: conds, actionText: trailM[1] };
+          }
+          return { awaiting: false, conds: [], actionText: actionText };
+        }
+
         function evalWebTypeahead(raw) {
           var t = String(raw || '').trim();
           var t0 = performance.now();
           var words = t ? t.split(/\s+/) : [];
-          var isQ = /^\s*(what|how|why|when|where|who|which|does|is|are|explain)\b/i.test(t) || (/\?$/.test(t) && !/\b(block|never|forbid|cap|limit|protect)\b/i.test(t));
-          var hasVerb = /\b(block|forbid|never|ban|prevent|stop|protect|lock|cap|limit|require|only\s+allow|don't\s+let)\b/i.test(t);
+          var isQ = /^\s*(what|how|why|where|who|which|does|is|are|explain)\b/i.test(t) || (/\?$/.test(t) && !/\b(block|never|forbid|cap|limit|protect)\b/i.test(t));
+          var hasVerb = /\b(block|forbid|never|ban|prevent|stop|protect|lock|cap|limit|require|only\s+allow|don't\s+let|if|when|after)\b/i.test(t);
           var trace = [];
 
           if (!t || isQ || words.length < 2) {
-            var reason = !t ? 'Type a plain-English rule above — or click Play demo.' : isQ ? 'Question detected — plain answer, no rule needed.' : 'Incomplete phrase — keep typing what to block or cap.';
-            trace.push({ id: 'gate:needs_rule', ans: 'no', score: isQ ? 8 : 18, span: words[0] || '' });
+            var reason = !t ? 'Type a plain-English rule above — or click Play chain.' : isQ ? 'Question detected — plain answer, no rule needed.' : 'Incomplete phrase — keep typing what to block or cap.';
             return { status: 'abstained', reason: reason, trace: trace, ms: (performance.now() - t0).toFixed(2) };
           }
+
+          var spaceM = t.match(/\b(?:in|for)\s+([a-z0-9][a-z0-9_/-]{1,24})\b/i);
+          var sp = spaceM && !/^(all|my|the|any)$/i.test(spaceM[1]) ? spaceM[1].toLowerCase() : '';
+          var rawNoSpace = t.replace(/\b(?:in|for)\s+([a-z0-9][a-z0-9_/-]{1,24})\b/gi, '');
+          var chain = parseWebChain(rawNoSpace);
+          if (chain.awaiting) {
+            return { status: 'abstained', reason: 'Condition hop spotted — keep typing next hop or what to block…', conds: chain.conds, scope: sp ? 'Space: ' + sp : 'All spaces', trace: trace };
+          }
           if (hasVerb && words.length === 2 && !/(rm\s+-rf|\.env|webhook|http)/i.test(t)) {
-            trace.push({ id: 'gate:needs_rule', ans: 'no (waiting)', score: 42, span: words[0] });
             return { status: 'abstained', reason: 'Keep typing what to block, protect, or cap…', trace: trace, ms: (performance.now() - t0).toFixed(2) };
           }
-          trace.push({ id: 'gate:needs_rule', ans: 'yes', score: 94, span: words[0] });
 
-          var capM = t.match(/(?:\$\s*(\d+)|(\d+)\s*(eur|euro|usd|chf|sats?)\b)/i);
-          var tpl = wLocked;
+          var evalStr = chain.conds.length ? chain.actionText : rawNoSpace;
+          var capM = evalStr.match(/(?:\$\s*(\d+)|(\d+)\s*(eur|euro|usd|chf|sats?)\b)/i);
+          var tpl = chain.conds.length ? '' : wLocked;
           var lockedUsed = false;
           if (!tpl || isQ) {
-            if (capM || /\b(cap|limit|budget|spend)\b/i.test(t)) tpl = 'spend_limit';
-            else if (/\b(website|domain|url|webhook)\b/i.test(t) || /\.[a-z]{2,}\b/i.test(t) && !/\.env|\.md/i.test(t)) tpl = 'forbid_network';
-            else if (/\b(delete|deleting|remove|erase)\b/i.test(t)) tpl = 'forbid_delete';
-            else if (/\b(edit|editing|write|writing|protect|soul\.md|memory\.md)\b/i.test(t)) tpl = 'forbid_write';
-            else if (/\b(read|reading|open|view)\b/i.test(t) || /\.env\b/i.test(t)) tpl = 'forbid_read';
-            else if (/\b(run|running|exec|command|shell)\b|rm\s+-rf|git\s+push/i.test(t)) tpl = 'forbid_cmd';
+            if (capM || /\b(cap|limit|budget|spend)\b/i.test(evalStr)) tpl = 'spend_limit';
+            else if (/\b(website|domain|url|webhook|visits?)\b/i.test(evalStr) || /\.[a-z]{2,}\b/i.test(evalStr) && !/\.env|\.md/i.test(evalStr)) tpl = 'forbid_network';
+            else if (/\b(deletes?|deleting|removes?|erase)\b/i.test(evalStr)) tpl = 'forbid_delete';
+            else if (/\b(edits?|editing|writes?|writing|protect|soul\.md|memory\.md)\b/i.test(evalStr)) tpl = 'forbid_write';
+            else if (/\b(reads?|reading|opens?|views?)\b/i.test(evalStr) || /\.env\b/i.test(evalStr)) tpl = 'forbid_read';
+            else if (/\b(runs?|running|exec|command|shell)\b|rm\s+-rf|git\s+push/i.test(evalStr)) tpl = 'forbid_cmd';
             else tpl = '';
           } else {
             lockedUsed = true;
           }
           if (!tpl) {
-            trace.push({ id: 'route:template', ans: 'none (fallback)', score: 41, span: '' });
-            return { status: 'fallback', trace: trace, ms: (performance.now() - t0).toFixed(2) };
+            return { status: 'fallback', conds: chain.conds, trace: trace, ms: (performance.now() - t0).toFixed(2) };
           }
-          wLocked = tpl;
-          trace.push({ id: 'route:template', ans: tpl + (lockedUsed ? ' (locked)' : ''), score: lockedUsed ? 96 : 91, span: '' });
+          if (!chain.conds.length) wLocked = tpl;
 
           var agentM = t.match(/\b(hermes|claude|cursor|codex|gemini|openclaw)\b/i);
           var agent = agentM ? agentM[1].toLowerCase() : '';
-          trace.push({ id: 'bind:agent', ans: agent || 'All agents', score: agent ? 93 : 80, span: agentM ? agentM[1] : '' });
-
-          var spaceM = t.match(/\b(?:in|for)\s+([a-z0-9][a-z0-9_-]{1,24})\b/i);
-          var sp = spaceM && !/^(all|my|the|any)$/i.test(spaceM[1]) ? spaceM[1].toLowerCase() : '';
-          trace.push({ id: 'bind:space', ans: sp ? 'Space: ' + sp : 'All spaces', score: sp ? 91 : 84, span: sp ? spaceM[0] : '' });
 
           if (tpl === 'spend_limit') {
             var amt = capM ? (capM[1] || capM[2]) : '';
             var cur = capM && capM[3] ? capM[3].toLowerCase().replace(/^euro$/, 'eur').replace(/^sat$/, 'sats') : (capM && capM[1] ? 'usd' : 'eur');
-            trace.push({ id: 'bind:spend_cap', ans: amt ? (amt + ' ' + cur.toUpperCase()) : 'missing', score: amt ? 95 : 15, span: capM ? capM[0] : '' });
             var mangleSpend = amt ? 'forbid_spend(A, "' + cur + '", Amt) :- request_spend(A, "' + cur + '", Amt), :gt(Amt, ' + amt + ').' : '';
-            if (amt) trace.push({ id: 'compile:mangle', ans: 'valid (2 rules)', score: 100, span: '' });
             return {
               status: 'card', tplLabel: 'Cap autonomous spending', locked: lockedUsed, agent: agent || 'All agents',
-              scope: sp ? 'Space: ' + sp : 'All spaces', zone: 'Public',
-              slots: [{ id: 's0', label: 'Spending limit', val: amt ? (amt + ' ' + cur.toUpperCase()) : '', opt: false, on: true }],
-              ready: Boolean(amt), blockingReason: amt ? '' : 'missing spending amount',
-              explain: amt ? 'Blocks any spend in ' + cur.toUpperCase() + ' above ' + amt + ' at Public priority.' : 'Enter an amount such as 50 eur or 5000 sats.',
-              mangle: mangleSpend,
-              tests: amt ? [{ v: 'ALLOWED', a: Math.max(1, Math.floor(Number(amt) / 2)) + ' ' + cur.toUpperCase() }, { v: 'BLOCKED', a: (Number(amt) + 1) + ' ' + cur.toUpperCase() }] : [],
-              trace: trace, ms: (performance.now() - t0).toFixed(2)
+              scope: sp ? 'Space: ' + sp : 'All spaces', zone: 'Public', conds: chain.conds,
+              slots: [{ id: 's0', label: 'Spend', val: amt ? ('> ' + amt + ' ' + cur.toUpperCase()) : '', opt: false, on: true }],
+              ready: Boolean(amt), mangle: mangleSpend,
+              tests: amt ? [{ v: 'ALLOWED', a: Math.max(1, Math.floor(Number(amt) / 2)) + ' ' + cur.toUpperCase() }] : []
             };
           }
 
-          var rawNoSpace = t.replace(/\b(?:in|for)\s+([a-z0-9][a-z0-9_-]{1,24})\b/gi, '');
           var pri = '';
-          var cmdM = rawNoSpace.match(/\b(rm\s+-rf|git\s+push(?:\s+--force)?|sudo\s+\S+|terraform\s+destroy)\b/i);
-          var domM = rawNoSpace.match(/\b([a-z0-9-]+\.(?:site|com|org|net|io|dev)(?:\/\S*)?)\b/i);
-          var fileM = rawNoSpace.match(/(\.[a-z0-9_.-]+|[a-z0-9_.-]+\.(?:md|env|json|yaml)|[a-z0-9_.-]+\/)/i);
+          var cmdM = evalStr.match(/\b(rm\s+-rf|git\s+push(?:\s+--force)?|sudo\s+\S+|terraform\s+destroy|curl)\b/i);
+          var domM = evalStr.match(/\b([a-z0-9-]+\.(?:site|com|org|net|io|dev)(?:\/\S*)?)\b/i);
+          var fileM = evalStr.match(/(\.[a-z0-9_.-]+|[a-z0-9_.-]+\.(?:md|env|json|yaml)|[a-z0-9_.-]+\/)/i);
           if (tpl === 'forbid_cmd' && cmdM) pri = cmdM[1];
           else if (tpl === 'forbid_network' && domM) pri = domM[1];
           else if (fileM) pri = fileM[1];
           else {
-            var after = rawNoSpace.match(/\b(?:run|edit|protect|read|delete|block|visit|stop\s+\w+\s+from)\s+(?:the\s+)?(.+)/i);
+            var after = evalStr.match(/\b(?:runs?|edits?|protect|reads?|deletes?|block|visits?|stop\s+\w+\s+from)\s+(?:the\s+)?(.+)/i);
             if (after) pri = after[1].split(/\s+(?:or|and)\s+/i)[0].trim();
           }
 
-          var slots = [{ id: 's0', label: tpl === 'forbid_cmd' ? 'Block shell command' : tpl === 'forbid_network' ? 'Block website' : tpl === 'forbid_delete' ? 'Block deleting' : tpl === 'forbid_write' ? 'Protect edits' : 'Block reading', val: pri, opt: false, on: true }];
-          trace.push({ id: 'bind:target', ans: pri || 'missing', score: pri ? 92 : 20, span: pri });
+          var verbShort = tpl === 'forbid_cmd' ? 'Run' : tpl === 'forbid_network' ? 'Visit' : tpl === 'forbid_delete' ? 'Delete' : tpl === 'forbid_write' ? 'Edit' : 'Read';
+          var slots = [{ id: 's0', label: verbShort, val: pri, opt: false, on: true }];
 
-          var compM = rawNoSpace.match(/\b(?:or|and)\s+(read|write|edit|delete|run)\s+([^\s,;]+)/i);
-          if (compM && compM[2].toLowerCase() !== pri.toLowerCase()) {
-            var key = 'comp:' + compM[1].toLowerCase() + ':' + compM[2];
-            var on = wOptEnabled[key] !== false;
-            slots.push({ id: key, label: 'Also block ' + compM[1].toLowerCase(), val: compM[2], opt: true, on: on });
-            trace.push({ id: 'gate:compound_1', ans: (on ? 'enabled: ' : 'skipped: ') + compM[2], score: 90, span: compM[0] });
+          if (!chain.conds.length) {
+            var compM = evalStr.match(/\b(?:or|and)\s+(reads?|writes?|edits?|deletes?|runs?)\s+([^\s,;]+)/i);
+            if (compM && compM[2].toLowerCase() !== pri.toLowerCase()) {
+              var key = 'comp:' + compM[1].toLowerCase() + ':' + compM[2];
+              slots.push({ id: key, label: compM[1].charAt(0).toUpperCase() + compM[1].slice(1).replace(/s$/, ''), val: compM[2], opt: true, on: wOptEnabled[key] !== false });
+            }
           }
 
-          var clauses = [];
-          slots.forEach(function (s) {
-            if (!s.on || !s.val) return;
-            var tc = /read/i.test(s.label) ? 'file_read' : /website/i.test(s.label) ? 'network' : /delet/i.test(s.label) ? 'DEL' : /edit/i.test(s.label) ? 'file_write' : 'shell';
-            clauses.push('forbid(P, A, R) :- requested_action(P, A, R), context_attr("' + (tc === 'DEL' ? 'ilang_verb' : 'gate_tool_class') + '", "' + tc + '"), context_attr("gate_target", T), :string:contains(T, "' + s.val + '").');
-          });
-          if (clauses.length) trace.push({ id: 'compile:mangle', ans: 'valid (' + clauses.length + ' rule' + (clauses.length > 1 ? 's' : '') + ')', score: 100, span: '' });
-
-          var tests = [];
-          if (pri) {
-            slots.forEach(function (s) { if (s.on && s.val) tests.push({ v: 'BLOCKED', a: s.val }); });
-            tests.push({ v: 'ALLOWED', a: tpl === 'forbid_network' ? 'https://docs.example.org' : tpl === 'forbid_cmd' ? 'git status' : 'README.md' });
-          }
+          var safeSample = chain.conds.length && pri
+            ? (pri + ' (without ' + chain.conds[0].target + ')')
+            : (tpl === 'forbid_network' ? 'docs.example.org' : tpl === 'forbid_cmd' ? 'git status' : 'README.md');
           return {
-            status: 'card', tplLabel: slots[0].label, locked: lockedUsed, agent: agent || 'All agents',
-            scope: sp ? 'Space: ' + sp : 'All spaces', zone: 'Public', slots: slots,
-            ready: clauses.length > 0, blockingReason: clauses.length ? '' : 'missing target (e.g. rm -rf or .env)',
-            explain: clauses.length ? 'Deterministically blocks ' + slots.filter(function (s) { return s.on && s.val; }).map(function (s) { return '`' + s.val + '`'; }).join(' and ') + (sp ? ' inside Space `' + sp + '`' : ' across all Spaces') + ' outside the AI.' : 'Keep typing a file, command, or domain.',
-            mangle: clauses.join('\n'), tests: tests, trace: trace, ms: (performance.now() - t0).toFixed(2)
+            status: 'card', agent: agent || 'All agents', scope: sp ? 'Space: ' + sp : 'All spaces',
+            conds: chain.conds, slots: slots, ready: Boolean(pri), mangle: pri ? 'ok' : '',
+            tests: pri ? [{ v: 'ALLOWED', a: safeSample }] : []
           };
         }
 
-        function renderWebTypeahead() {
-          var r = evalWebTypeahead(wIn.value);
-          wToggle.textContent = wShowTrace ? 'Hide Trace' : 'Show Trace';
-          var traceHTML = !wShowTrace ? '' : '<aside class="ta-web-trace"><div class="ta-web-trace-head"><strong>Decision Trace</strong><span>RuleStandIn · ' + escHtml(r.ms) + ' ms · LLM calls: 0</span></div>' +
-            r.trace.map(function (s) {
-              return '<div class="ta-web-trace-row"><code class="t-id">' + escHtml(s.id) + '</code><span class="t-ans">' + escHtml(s.ans) + (s.span ? ' <code>' + escHtml(s.span) + '</code>' : '') + '</span><span class="t-sc">' + escHtml(s.score) + '%</span></div>';
-            }).join('') + '</aside>';
+        function niceAgent(a) {
+          if (!a || a.toLowerCase() === 'all agents') return 'All agents';
+          return a.charAt(0).toUpperCase() + a.slice(1);
+        }
 
-          if (r.status === 'abstained') {
-            wOut.innerHTML = '<div class="ta-web-grid' + (wShowTrace ? ' has-trace' : '') + '"><div class="ta-web-abstain">' + escHtml(r.reason) + '</div>' + traceHTML + '</div>';
+        function buildWebBackdrop(raw) {
+          if (!raw || /^\s*(what|how|why|where|who|which|does|is|are|explain)\b/i.test(raw)) return escHtml(raw || '');
+          var spans = [];
+          var hasChain = /^\s*(if|when|after)\b/i.test(raw) || /\b(when|if|after|unless|without|then)\b/i.test(raw);
+          function collect(re, role) {
+            var m;
+            while ((m = re.exec(raw)) !== null) {
+              if (role === 'where' && m[1] && /^(all|my|the|any|public|memory|vault|main)$/i.test(m[1])) continue;
+              spans.push({ st: m.index, en: m.index + m[0].length, role: role });
+            }
+          }
+          collect(/\b(?:in|for|on)\s+([a-z0-9][a-z0-9_/-]{1,28})\b/gi, 'where');
+          collect(/\b(hermes|openclaw|claude|cursor|codex|gemini)\b/gi, 'who');
+          if (hasChain) {
+            collect(/\b(if|when|after|then|unless|without(?:\s+approval)?|reads?\s+\.[a-z0-9_.-]+|on\s+main\s+branch|untrusted\s+web)\b/gi, 'cond');
+          }
+          collect(/(?:\$\s*\d+|\d+\s*(?:eur|euro|usd|chf|sats?)\b|\b(?:rm\s+-rf|git\s+push(?:\s+--force)?|webhook\.site|[a-z0-9-]+\.(?:site|com|org|io|net|dev)|\.[a-z0-9_.-]+|[a-z0-9_-]+\.(?:md|env|json|yaml))\b)/gi, 'what');
+          collect(/\b(blocks?|forbids?|never|bans?|prevents?|stops?|protects?|locks?|caps?|limits?|runs?|reads?|edits?|writes?|deletes?|removes?|visits?|spend)\b/gi, 'what');
+          var pri = { where: 4, who: 4, cond: 3, what: 2 };
+          spans.sort(function (a, b) { return (pri[b.role] - pri[a.role]) || ((b.en - b.st) - (a.en - a.st)) || (a.st - b.st); });
+          var keep = [];
+          spans.forEach(function (s) {
+            if (!keep.some(function (c) { return s.st < c.en && s.en > c.st; })) keep.push(s);
+          });
+          keep.sort(function (a, b) { return a.st - b.st; });
+          var out = '', pos = 0;
+          keep.forEach(function (s) {
+            if (s.st > pos) out += escHtml(raw.slice(pos, s.st));
+            out += '<mark class="ta-whl is-' + s.role + '">' + escHtml(raw.slice(s.st, s.en)) + '</mark>';
+            pos = s.en;
+          });
+          if (pos < raw.length) out += escHtml(raw.slice(pos));
+          return out;
+        }
+
+        function renderWebTypeahead() {
+          if (wBd) {
+            wBd.innerHTML = buildWebBackdrop(wIn.value);
+            wBd.scrollLeft = wIn.scrollLeft;
+          }
+          var r = evalWebTypeahead(wIn.value);
+          if (!wIn.value.trim()) {
+            wOut.innerHTML = '<div class="ta-web-abstain"><span class="ta-wk is-who">Who</span> → <span class="ta-wk is-cond">Condition 1…N</span> → <span class="ta-wk is-what">Blocked action</span> → <strong>Nektar</strong> (<span class="ta-wk is-where">Where</span>) → <strong>✕ Blocked / ✓ Allowed</strong> · Start typing above or click Play chain.</div>';
             return;
           }
-          if (r.status === 'fallback') {
-            wOut.innerHTML = '<div class="ta-web-grid' + (wShowTrace ? ' has-trace' : '') + '"><div class="ta-web-card"><div class="ta-web-card-top"><span class="ta-web-badge">Custom Rule Fallback</span></div><pre class="ta-web-pre">::RULE{id:ONLY_IF_VERIFIED|allow:deploy|when:tests_passed|unless:revoked}</pre></div>' + traceHTML + '</div>';
+          if (r.status === 'abstained' && /question/i.test(r.reason || '')) {
+            wOut.innerHTML = '<div class="ta-web-abstain">That is a question, so no rule was created. Type what an agent should not run, read, edit, or spend.</div>';
             return;
           }
-          var cardHTML = '<div class="ta-web-card' + (r.ready ? ' is-ready' : '') + '">' +
-            '<div class="ta-web-card-top">' +
-              '<div class="ta-web-tags"><span class="ta-web-badge">' + escHtml(r.tplLabel) + '</span>' + (r.locked ? '<span class="ta-web-chip-sm">Template locked</span>' : '') + '</div>' +
-              '<div class="ta-web-tags"><span class="ta-web-chip-sm">Agent: ' + escHtml(r.agent) + '</span><span class="ta-web-chip-sm">' + escHtml(r.scope) + '</span><span class="ta-web-chip-sm">Zone: ' + escHtml(r.zone) + '</span></div>' +
-            '</div>' +
-            '<div class="ta-web-slots">' + r.slots.map(function (s) {
-              return '<label class="ta-web-slot' + (s.opt ? ' is-opt' : '') + '">' + (s.opt ? '<input type="checkbox" class="web-ta-opt" data-opt="' + escHtml(s.id) + '"' + (s.on ? ' checked' : '') + '> ' : '') + '<span>' + escHtml(s.label) + '</span><code>' + escHtml(s.val || 'waiting…') + '</code></label>';
-            }).join('') + '</div>' +
-            '<p class="ta-web-explain">' + escHtml(r.explain) + '</p>' +
-            (r.tests.length ? '<div class="ta-web-tests">' + r.tests.map(function (t) { return '<span class="ta-web-test ' + (t.v === 'BLOCKED' ? 'bad' : 'ok') + '"><strong>' + escHtml(t.v) + '</strong> · <code>' + escHtml(t.a) + '</code></span>'; }).join('') + '</div>' : '') +
-            (r.mangle ? '<details class="ta-web-raw"><summary>Compiled Mangle clause</summary><pre>' + escHtml(r.mangle) + '</pre></details>' : '') +
-            '<div class="ta-web-foot"><span>' + escHtml(r.ready ? 'Compiled & checked outside the AI' : r.blockingReason) + '</span><button type="button" class="copy-btn sm" id="web-ta-copy"' + (r.ready ? '' : ' disabled') + '>Copy CLI rule</button></div>' +
-            '</div>';
-          wOut.innerHTML = '<div class="ta-web-grid' + (wShowTrace ? ' has-trace' : '') + '">' + cardHTML + traceHTML + '</div>';
+
+          var who = niceAgent(r.agent || ((wIn.value.match(/\b(hermes|claude|cursor|codex|gemini|openclaw)\b/i) || [])[1] || ''));
+          var named = who !== 'All agents';
+          var isSp = Boolean(r.scope && r.scope.indexOf('Space:') === 0);
+          var scopeTxt = isSp ? 'in ' + r.scope.slice(7) : 'All spaces';
+          var condHops = r.conds || [];
+          var lanes = [];
+
+          if (r.status === 'card') {
+            (r.slots || []).forEach(function (s) {
+              var st = !s.on ? 'off' : s.val ? 'blocked' : 'pending';
+              var hops = condHops.length ? condHops.concat([{ role: 'action', verb: s.label, target: s.val || 'type target…', st: st }]) : null;
+              lanes.push({ id: s.id, opt: s.opt, on: s.on, verb: s.label, target: s.val || 'type target…', st: st, hops: hops });
+            });
+            var safe = (r.tests || []).filter(function (t) { return t.v === 'ALLOWED'; })[0];
+            if (safe) lanes.push({ verb: 'Safe check', target: safe.a, st: 'allowed' });
+          } else if (condHops.length) {
+            lanes.push({ verb: 'Next hop', target: 'keep typing…', st: 'pending', hops: condHops.concat([{ role: 'action', verb: 'Then block…', target: 'keep typing…', st: 'pending' }]) });
+          } else {
+            lanes.push({ verb: 'What to block?', target: 'keep typing…', st: 'pending' });
+          }
+
+          var n = Math.max(1, lanes.length);
+          var circuitHTML = '<div class="ta-web-circuit">' +
+            '<div class="ta-wc-agent' + (named ? ' is-lit' : '') + '" style="grid-column:1;grid-row:1 / span ' + n + '"><small>Who</small><strong>' + escHtml(who) + '</strong></div>' +
+            lanes.map(function (ln, i) {
+              var outTxt = ln.st === 'blocked' ? '✕ Blocked' : ln.st === 'allowed' ? '✓ Allowed' : ln.st === 'off' ? 'Skipped' : 'Waiting';
+              var cellHTML = ln.hops && ln.hops.length >= 2
+                ? '<div class="ta-wc-chain" style="grid-column:2;grid-row:' + (i + 1) + '">' + ln.hops.map(function (hp, hi) {
+                    var cls = hp.role === 'action' ? ('is-' + (hp.st || 'blocked')) : 'is-cond';
+                    return '<div class="ta-wc-hop ' + cls + '"><small>' + (hi + 1) + ' · ' + escHtml(hp.verb) + '</small><code>' + escHtml(hp.target) + '</code></div>' + (hi < ln.hops.length - 1 ? '<span class="ta-wc-arr">→</span>' : '');
+                  }).join('') + '</div>'
+                : '<label class="ta-wc-lane is-' + ln.st + '" style="grid-column:2;grid-row:' + (i + 1) + '">' +
+                  (ln.opt ? '<input type="checkbox" class="web-ta-opt" data-opt="' + escHtml(ln.id) + '"' + (ln.on ? ' checked' : '') + '> ' : '') +
+                  '<span>' + escHtml(ln.verb) + '</span><code>' + escHtml(ln.target) + '</code></label>';
+              return cellHTML + '<div class="ta-wc-out is-' + ln.st + '" style="grid-column:4;grid-row:' + (i + 1) + '">' + escHtml(outTxt) + '</div>';
+            }).join('') +
+            '<div class="ta-wc-wall' + (r.ready ? ' is-armed' : '') + '" style="grid-column:3;grid-row:1 / span ' + n + '"><strong>Nektar</strong><small>Outside AI</small><span class="' + (isSp ? 'is-where' : '') + '">' + escHtml(scopeTxt) + '</span></div>' +
+          '</div>';
+
+          var activeTargets = (r.slots || []).filter(function (s) { return s.on && s.val; }).map(function (s) { return s.val; });
+          var condTxt = condHops.length ? ('When ' + condHops.map(function (c) { return c.target; }).join(' → ') + ', ') : '';
+          var summary = r.ready ? (condTxt + who + ' cannot touch or run ' + activeTargets.join(' or ') + ' (' + scopeTxt + ').') : (who + ' · keep typing next hop or what to block…');
+
+          wOut.innerHTML = '<div class="ta-web-card' + (r.ready ? ' is-ready' : '') + '">' +
+            circuitHTML +
+            '<div class="ta-web-foot"><strong class="ta-web-sum">' + escHtml(summary) + '</strong><button type="button" class="copy-btn sm" id="web-ta-copy"' + (r.ready ? '' : ' disabled') + '>Copy CLI rule</button></div>' +
+          '</div>';
 
           wOut.querySelectorAll('.web-ta-opt').forEach(function (chk) {
             chk.addEventListener('change', function () {
@@ -540,20 +633,17 @@
           var cpBtn = document.getElementById('web-ta-copy');
           if (cpBtn && r.mangle) {
             cpBtn.addEventListener('click', function () {
-              var cmd = "nektar rule -space " + (r.scope.indexOf('Space:') === 0 ? r.scope.slice(7) : 'safety') + " -rule '" + r.mangle.replace(/\n/g, ' ') + "'";
+              var cmd = "nektar protect -space " + (isSp ? r.scope.slice(7) : 'safety');
               if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(function () {});
-              showToast('CLI rule copied');
+              showToast('CLI command copied');
             });
           }
         }
 
+        wIn.addEventListener('scroll', function () { if (wBd) wBd.scrollLeft = wIn.scrollLeft; });
         wIn.addEventListener('input', function () {
           if (wTimer) { clearInterval(wTimer); wTimer = null; }
           if (!wIn.value.trim()) wLocked = '';
-          renderWebTypeahead();
-        });
-        wToggle.addEventListener('click', function () {
-          wShowTrace = !wShowTrace;
           renderWebTypeahead();
         });
         document.querySelectorAll('[data-web-ta]').forEach(function (btn) {
@@ -568,7 +658,7 @@
         });
         wPlay.addEventListener('click', function () {
           if (wTimer) clearInterval(wTimer);
-          var parts = 'Never let Hermes run rm -rf or read .env in finance'.split(' ');
+          var parts = 'If Hermes reads .env and visits webhook.site without approval, block it in finance'.split(' ');
           var idx = 0;
           wLocked = '';
           wOptEnabled = {};

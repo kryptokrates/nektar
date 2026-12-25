@@ -48,7 +48,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	if isDocked {
 		switch act {
 		case "anchor", "publish_offer", "revoke_offer", "issue_keyring", "rotate_epoch", "set_domains", "set_counterparty":
-			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: rules action=%q requires human CLI (`nektar`) or operator authentication (hint: docked agents can inspect Rules, author user rules/facts in Public or Working Memory, and export scoped .zip snapshots)", act)
+			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: rules action=%q requires human CLI (`nektar`) or operator authentication (hint: docked agents can inspect Rules, author user rules/facts in Public or Context, and export scoped JSON snapshots)", act)
 		}
 		effMax, err := resolveJudgeMaxZoneCap(ctx, "", in.MaxTier)
 		if err != nil {

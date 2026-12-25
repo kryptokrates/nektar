@@ -118,7 +118,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 	if netStr != "" && netStr != "memory" {
 		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 		if hs, okH := fetchCompanionHygieneSummary(ctx, netStr); okH {
-			brainDetail = fmt.Sprintf("%d space(s) · Public=%d · Working Memory=%d · drifted=%d", hs.SpacesCount, hs.PublicNotes, hs.WorkingMemoryNotes, hs.DriftedNotes)
+			brainDetail = fmt.Sprintf("%d space(s) · Public=%d · Context=%d · drifted=%d", hs.SpacesCount, hs.PublicNotes, hs.WorkingMemoryNotes, hs.DriftedNotes)
 			vaultSummary = fmt.Sprintf("%d [!LOCK] block(s) hidden · Glass Wall audit=%d", hs.LockedVaultNotes, hs.VaultAuditEvents)
 		} else if probeCompanionHealth(ctx, "http://"+companionAddrForNetwork(netStr)) {
 			brainDetail = "running"

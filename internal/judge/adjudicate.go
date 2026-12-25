@@ -56,11 +56,13 @@ type AdjudicateInput struct {
 	Anchor                    bool                     `json:"anchor,omitempty"`
 	RequireExplicitKeyRing    bool                     `json:"-"` // server-enforced for non-operator callers
 	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
+	AuthenticatedDockClient   string                   `json:"-"` // server-verified docked client token ID (claude|cursor|codex|gemini|hermes)
 	ZeroRetention             bool                     `json:"-"` // server-enforced for external paid BRC-105 callers: detached Seq=0 verdict, zero plaintext SQLite persistence
 	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
 	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
 	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
 	skipGateEscalationCheck   bool                     `json:"-"` // internal gate_strict re-entry check flag
+	forcePolicyDeny           bool                     `json:"-"` // internal fail-closed flag for obfuscated shell or unattributed agent-scoped calls
 	selfTestNoRecord          bool                     `json:"-"` // internal pack self-test: formal verdict with zero ledger/audit/transparency writes
 	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
 }
@@ -102,61 +104,12 @@ type AdjudicateResult struct {
 	ILangForged          bool                            `json:"ilangForged,omitempty"`
 	ILangEscalated       bool                            `json:"ilangEscalated,omitempty"`
 	OperatorApprovedOnce bool                            `json:"operatorApprovedOnce,omitempty"`
+	ApprovalRequired     bool                            `json:"approvalRequired,omitempty"`
 	EscalationID         string                          `json:"escalationId,omitempty"`
 	Failure              *protocol.FailurePresentation   `json:"failure,omitempty"`
 	Receipt              reasoning.Receipt               `json:"receipt"`
 	PublicSnippets       []offers.PublicMemorySnippet    `json:"publicSnippets,omitempty"`
 	Bundle               *verifycore.AuditBundle         `json:"bundle,omitempty"`
-}
-
-// ListAdjudicationTransitions returns the shard's ordered v2 AdjudicationTransition audit ledger.
-func (s *Service) ListAdjudicationTransitions(shard string) ([]protocol.AdjudicationTransition, error) {
-	sh := strings.TrimSpace(shard)
-	if sh == "" {
-		sh = "default"
-	}
-	s.adjChainMu.RLock()
-	if cached, ok := s.adjChainCache[sh]; ok {
-		cp := make([]protocol.AdjudicationTransition, len(cached))
-		copy(cp, cached)
-		s.adjChainMu.RUnlock()
-		return cp, nil
-	}
-	s.adjChainMu.RUnlock()
-
-	rows, err := s.db.ListAdjudicationTransitionRows(sh)
-	if err == nil && len(rows) > 0 {
-		out := make([]protocol.AdjudicationTransition, 0, len(rows))
-		for _, r := range rows {
-			var tr protocol.AdjudicationTransition
-			if json.Unmarshal(r.BodyJSON, &tr) == nil {
-				if r.AnchorBatchN >= 0 {
-					tr.AnchorBatchN = r.AnchorBatchN
-					tr.AnchorTxID = r.AnchorTxID
-				}
-				out = append(out, tr)
-			}
-		}
-		s.cacheAdjudicationChain(sh, out)
-		cp := make([]protocol.AdjudicationTransition, len(out))
-		copy(cp, out)
-		return cp, nil
-	}
-	return nil, nil
-}
-
-func (s *Service) cacheAdjudicationChain(shard string, chain []protocol.AdjudicationTransition) {
-	s.adjChainMu.Lock()
-	if s.adjChainCache == nil {
-		s.adjChainCache = make(map[string][]protocol.AdjudicationTransition, 16)
-	}
-	if len(s.adjChainCache) >= 64 {
-		clear(s.adjChainCache)
-	}
-	stored := make([]protocol.AdjudicationTransition, len(chain))
-	copy(stored, chain)
-	s.adjChainCache[shard] = stored
-	s.adjChainMu.Unlock()
 }
 
 // Adjudicate runs the pure keyless Rules pipeline against `in.Shard`:
@@ -276,20 +229,36 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		effectiveILangMode = ilangcore.NormalizeMode(in.ContextAttrs["ilang_mode"])
 	}
 
-	// Step A: Always-on PolicyDAG gate check (with full v2 ForbidRulesRoot + ContextAttrs).
-	polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(in, shard, kr)
+	var quorumApprovedOnce bool
+	var preApprovedEscID string
+	if !in.selfTestNoRecord && !in.skipGateEscalationCheck && in.approvedEscalationID == "" {
+		if qGr, okQ := s.tryConsumePreAdjudicateQuorumGrant(shard, kr, snap, normQuery, p.pinnedSMTRoot, p.nowUnix); okQ {
+			quorumApprovedOnce = true
+			preApprovedEscID = qGr.EscalationID
+			in.approvedEscalationID = qGr.EscalationID
+			if in.ContextAttrs == nil {
+				in.ContextAttrs = make(map[string]string, 1)
+			}
+			in.ContextAttrs["ilang_operator_approved"] = qGr.EscalationID
+		}
+	}
+
+	baseExtraFacts := append(append([]string(nil), p.clk.facts...), p.validatedQueryFacts...)
+	enr := s.applyRuntimeChainContext(in, kr, snap, normQuery, baseExtraFacts, p.clk.timeMS/1000)
+	in.ContextAttrs = enr.PrimaryCtx
+	in.forcePolicyDeny = enr.ObfuscatedDeny || enr.UnattributedDeny
+	extraFacts := enr.ExtraFacts
+
+	// Step A: Always-on PolicyDAG gate check (with full v2 ForbidRulesRoot + collision-free ContextAttrs overlays).
+	polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(
+		in, shard, kr, enr.PolicyOverlays...,
+	)
 	if err != nil {
 		return nil, err
 	}
 
 	// Step B+C: Single-pass multi-goal Mangle fixed-point evaluation over precompiled snapshot!
-	var extraFacts []string
-	if len(p.clk.facts) > 0 || len(p.validatedQueryFacts) > 0 {
-		extraFacts = make([]string, 0, len(p.clk.facts)+len(p.validatedQueryFacts))
-		extraFacts = append(extraFacts, p.clk.facts...)
-		extraFacts = append(extraFacts, p.validatedQueryFacts...)
-	}
-	spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, in.ProhibitionQueryAtom, polDenied)
+	spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, in.ProhibitionQueryAtom, polDenied, enr.ExtraProhibGoals...)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +347,11 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	}
 
 	var operatorApprovedOnce bool
-	if !in.selfTestNoRecord && !in.skipGateEscalationCheck && !polDenied && verdict == protocol.VerdictUnprovable && !ilangcore.RequiresHardStop(effectiveILangMode) {
+	if quorumApprovedOnce && verdict != protocol.VerdictDenied {
+		operatorApprovedOnce = true
+		ilangEscID = preApprovedEscID
+	}
+	if !operatorApprovedOnce && !in.selfTestNoRecord && !in.skipGateEscalationCheck && !polDenied && verdict == protocol.VerdictUnprovable && !ilangcore.RequiresHardStop(effectiveILangMode) {
 		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
 		effSMTRoot := p.pinnedSMTRoot
 		if effSMTRoot == "" {
@@ -396,6 +369,11 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		}
 	}
 
+	var approvalRequired bool
+	if verdict == protocol.VerdictDenied && !enr.ObfuscatedDeny && !enr.UnattributedDeny && in.ContextAttrs["quorum_signed"] == "false" {
+		approvalRequired = s.isQuorumOnlyDenial(in, kr, snap, normQuery, baseExtraFacts, p.clk.timeMS/1000)
+	}
+
 	if verdict == protocol.VerdictDenied && (derivDigest == "" || derivDigest == strings.Repeat("0", 64)) {
 		sum := sha256.Sum256([]byte("nektar:denial-digest:v1\x00" + shard + "\x00" + denialSource + "\x00" + polRoot + "\x00" + normQuery))
 		derivDigest = hex.EncodeToString(sum[:])
@@ -411,6 +389,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 			RulesRoot:        evalRes.RulesDAG.RootHex(),
 			PolicyRoot:       polRoot,
 			DenialSource:     denialSource,
+			ApprovalRequired: approvalRequired,
 			TruthNote:        reasoning.TruthNote,
 		}, nil
 	}
@@ -418,6 +397,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	derivedTier := computeAdjudicationDerivedTierWithSnapshot(snap, snap.FactRecords, snap.EvalRuleRecords, finalStep)
 	authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
 	s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != protocol.VerdictDenied)
+	s.recordRuntimeChainObservation(ctx, verdict != protocol.VerdictDenied, in.ContextAttrs, p.clk.timeMS/1000)
 
 	res, err := s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
 		in:            in,
@@ -451,6 +431,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	res.ILangForged = ilangForged
 	res.ILangEscalated = ilangEscalated
 	res.OperatorApprovedOnce = operatorApprovedOnce
+	res.ApprovalRequired = approvalRequired
 	res.EscalationID = ilangEscID
 	if operatorApprovedOnce {
 		res.AttestationOnly = true

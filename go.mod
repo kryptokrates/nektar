@@ -8,18 +8,21 @@ require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
-	github.com/kryptokrates/nektar-core v1.3.0-rc.3.0.20261225091339-e78d820de583
-	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261225091850-2282c813e1a0
+	github.com/kljensen/snowball v0.10.0
+	github.com/kryptokrates/nektar-core v1.3.0-rc.3.0.20261225203858-c2ae8aa6eb3d
+	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261225203917-74630898ec84
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2
 	github.com/lightwebinc/shard-common v0.29.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/odvcencio/gotreesitter v0.59.0
 	github.com/prometheus/common v0.73.0
 	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/spf13/cobra v1.9.1
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/mod v0.43.0
+	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	mvdan.cc/sh/v3 v3.15.0
@@ -104,7 +107,6 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
-	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect

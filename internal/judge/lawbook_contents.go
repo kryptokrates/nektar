@@ -95,6 +95,7 @@ type LawBookImportResult struct {
 type AccessPassRecord struct {
 	ID                string           `json:"id"`
 	Label             string           `json:"label"`
+	Harness           string           `json:"harness,omitempty"`
 	Shard             string           `json:"shard"`
 	RecipientHandle   string           `json:"recipientHandle,omitempty"`
 	RecipientPubHex   string           `json:"recipientPubHex,omitempty"`

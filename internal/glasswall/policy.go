@@ -102,7 +102,7 @@ func ZoneLabel(raw string) string {
 func IsCrownJewelAction(toolClass, target string) bool {
 	low := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(target), `\`, "/"))
 	tc := strings.ToLower(strings.TrimSpace(toolClass))
-	if tc == "wallet_spend" || tc == "export" || tc == "authority" || tc == "locked_vault" {
+	if tc == "wallet_spend" || tc == "export" || tc == "authority" || tc == "vault" || tc == "locked_vault" {
 		return true
 	}
 	for _, marker := range []string{"[!lock]", "locked vault", "/wallet/", "wallet.sqlite", "nektar.sqlite", "nektar-memory.sqlite", "/.nektar-memory/", "identity.json", "bsecret://"} {

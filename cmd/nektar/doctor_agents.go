@@ -156,7 +156,7 @@ func fetchCompanionHygieneCheck(ctx context.Context, netName string) (map[string
 	}
 	status := "green"
 	var action string
-	detail := fmt.Sprintf("%d space(s) · Public=%d · Working Memory=%d · Locked Vault=%d · superseded=%d · drifted=%d · Glass Wall audit=%d",
+	detail := fmt.Sprintf("%d space(s) · Public=%d · Context=%d · Vault=%d · superseded=%d · drifted=%d · Glass Wall audit=%d",
 		s.SpacesCount, s.PublicNotes, s.WorkingMemoryNotes, s.LockedVaultNotes, s.SupersededNotes, s.DriftedNotes, s.VaultAuditEvents)
 	if len(s.ConflictBranches) > 0 {
 		status = "amber"

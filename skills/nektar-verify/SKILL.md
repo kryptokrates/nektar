@@ -15,7 +15,7 @@ Use this skill when creating a verifiable handoff for a pull request, auditing a
    ```sh
    nektar share -preview
    ```
-   Shows exactly which **Public** verified steps and files will be shared and confirms that **Locked Vault** (`> [!LOCK]`) blocks, **Working Memory** internals, and detected secrets stay private on your machine.
+   Shows exactly which **Public** verified steps and files will be shared and confirms that **Vault** (`> [!LOCK]`) secrets and private **Context** notes stay on your machine.
 2. **Export a signed offline proof bundle (`.zip`):**
    ```sh
    nektar share -out fix.zip

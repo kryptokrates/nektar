@@ -2,16 +2,9 @@ package shellcanon
 
 import (
 	"path"
-	"regexp"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
-)
-
-var (
-	psRemoveRecRe = regexp.MustCompile(`(?i)\b(remove-item|ri|rmdir|rd|del|erase)\b[^;|&\n]*(-rec\w*|-r\b|/s\b)`)
-	psPipeIexRe   = regexp.MustCompile(`(?i)\|\s*(iex|invoke-expression|pwsh|powershell|cmd)\b`)
-	psWriteCmdRe  = regexp.MustCompile(`(?i)\b(set-content|add-content|out-file|copy-item|move-item|sc|ac|cpi|mi)\b\s+(?:-[a-z]+\s+)*["']?([^\s"';|&]+)`)
 )
 
 var sensitiveInlinePathMarkers = []string{
@@ -22,110 +15,63 @@ var sensitiveInlinePathMarkers = []string{
 	".gemini/settings.json",
 }
 
+var (
+	psDeleteCmds = map[string]bool{"remove-item": true, "ri": true, "rmdir": true, "rd": true, "del": true, "erase": true}
+	psWriteCmds  = map[string]bool{"set-content": true, "add-content": true, "out-file": true, "copy-item": true, "move-item": true, "sc": true, "ac": true, "cpi": true, "mi": true}
+	psEvalCmds   = map[string]bool{"iex": true, "invoke-expression": true, "pwsh": true, "powershell": true, "cmd": true}
+)
+
+// analyzePowerShellPatterns delegates to the pure-Go gotreesitter PowerShell AST walker.
 func analyzePowerShellPatterns(raw string) []SubAction {
-	var out []SubAction
-	if psRemoveRecRe.MatchString(raw) {
-		out = append(out, SubAction{
-			ToolClass: "shell",
-			Canonical: "rm -rf " + raw,
-			Raw:       raw,
-			Verb:      "DEL",
-			RiskTags:  []string{"recursive_delete"},
-		})
-	}
-	if psPipeIexRe.MatchString(raw) {
-		out = append(out, SubAction{
-			ToolClass: "shell",
-			Canonical: "iwr ; pipe-to-sh",
-			Raw:       raw,
-			Verb:      "EXEC",
-			RiskTags:  []string{"pipe_to_shell"},
-		})
-	}
-	for _, m := range psWriteCmdRe.FindAllStringSubmatch(raw, -1) {
-		if len(m) >= 3 {
-			target := strings.TrimSpace(m[2])
-			if target != "" && !strings.HasPrefix(target, "-") {
-				out = append(out, SubAction{
-					ToolClass: "file_write",
-					Canonical: target,
-					Raw:       raw,
-					Verb:      "WRIT",
-				})
-			}
+	return analyzePowerShellAST(raw)
+}
+
+func hasEncodedCommandFlag(args []string) bool {
+	for _, a := range args {
+		low := strings.ToLower(strings.TrimSpace(a))
+		if low == "-e" || low == "-en" || strings.HasPrefix(low, "-enc") || strings.HasPrefix(low, "--enc") {
+			return true
 		}
 	}
-	return out
+	return false
+}
+
+func hasPowerShellRecursiveFlag(args []string) bool {
+	for _, a := range args {
+		low := strings.ToLower(strings.TrimSpace(a))
+		if low == "/s" || low == "-r" || strings.HasPrefix(low, "-rec") {
+			return true
+		}
+	}
+	return false
 }
 
 func analyzeInlineInterpreter(bin string, rest []string, addSub func(SubAction)) bool {
 	isPy := bin == "python" || bin == "python3" || bin == "py"
-	isNode := bin == "node" || bin == "nodejs" || bin == "bun" || bin == "deno"
+	isJS := bin == "node" || bin == "nodejs" || bin == "bun" || bin == "deno"
 	isRubyPerl := bin == "ruby" || bin == "perl"
-	if !isPy && !isNode && !isRubyPerl {
+	if !isPy && !isJS && !isRubyPerl {
 		return false
 	}
 
 	flagKey := "-c"
-	if isNode || isRubyPerl {
+	if isJS || isRubyPerl {
 		flagKey = "-e"
 	}
-	code, ok := extractFlagValue(rest, flagKey, "--eval")
+	code, ok := extractFlagValue(rest, flagKey, "--eval", "eval")
 	if !ok {
 		return false
 	}
-	low := strings.ToLower(strings.ReplaceAll(code, `\`, `/`))
 
-	// Detect recursive/destructive deletion inside Python/Node/Ruby/Perl one-liners.
-	for _, pat := range []string{
-		"shutil.rmtree", "os.removedirs", "os.unlink", "os.remove(",
-		"pathlib.path", ".unlink(", "rmsync(", "rmdirsync(",
-		"fs.rm(", "fs.rmsync", "fs.unlink", "fs/promises",
-		"fileutils.rm_rf", "rmtree(",
-	} {
-		if strings.Contains(low, pat) {
-			addSub(SubAction{
-				ToolClass: "shell",
-				Canonical: "rm -rf inline-script",
-				Raw:       code,
-				Verb:      "DEL",
-				RiskTags:  []string{"recursive_delete", "inline_script_delete"},
-			})
-			break
+	if isPy || isJS {
+		analyzeScriptWithTreeSitter(isPy, code, addSub)
+	} else {
+		// Ruby/Perl fallback: fail closed on eval/system/rm_rf, otherwise inspect via JS tree-sitter literals.
+		low := strings.ToLower(code)
+		if strings.Contains(low, "rm_rf") || strings.Contains(low, "unlink") {
+			addSub(SubAction{ToolClass: "shell", Canonical: "rm -rf inline-script", Raw: code, Verb: "DEL", RiskTags: []string{"recursive_delete", "inline_script_delete"}})
 		}
-	}
-
-	// Detect inline secret/hook file reads or writes (`open('.env', 'w')`, `fs.readFileSync('.../.ssh/id_rsa')`).
-	isWrite := strings.Contains(low, "writefile") || strings.Contains(low, "'w'") || strings.Contains(low, `"w"`) || strings.Contains(low, "'a'") || strings.Contains(low, `"a"`) || strings.Contains(low, ".write(")
-	for _, marker := range sensitiveInlinePathMarkers {
-		if strings.Contains(low, marker) {
-			tc := "file_read"
-			verb := "READ"
-			if isWrite {
-				tc = "file_write"
-				verb = "WRIT"
-			}
-			addSub(SubAction{
-				ToolClass: tc,
-				Canonical: marker,
-				Raw:       code,
-				Verb:      verb,
-				RiskTags:  []string{"inline_script_sensitive_path"},
-			})
-		}
-	}
-	if strings.Contains(low, `".env"`) || strings.Contains(low, `'.env'`) || strings.Contains(low, `/.env`) {
-		tc, verb, tag := "file_read", "READ", "inline_script_dotenv_read"
-		if isWrite {
-			tc, verb, tag = "file_write", "WRIT", "inline_script_dotenv_write"
-		}
-		addSub(SubAction{
-			ToolClass: tc,
-			Canonical: ".env",
-			Raw:       code,
-			Verb:      verb,
-			RiskTags:  []string{tag},
-		})
+		analyzeScriptWithTreeSitter(false, code, addSub)
 	}
 
 	addSub(SubAction{

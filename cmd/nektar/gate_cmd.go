@@ -21,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -69,6 +70,7 @@ type gateHookPayload struct {
 	Command       string         `json:"command"`               // Cursor beforeShellExecution flat form
 	FilePath      string         `json:"file_path"`
 	Path          string         `json:"path"`
+	CWD           string         `json:"cwd,omitempty"`
 }
 
 type normalizedGateAction struct {
@@ -78,6 +80,7 @@ type normalizedGateAction struct {
 	RawTool      string
 	Target       string
 	RawTarget    string
+	CWD          string
 	ExtraTargets []string
 	SubActions   []normalizedGateAction
 	ILangVerb    string
@@ -97,6 +100,9 @@ func normalizeGateILangMode(raw string) string {
 func detectGateHarness(clientFlag string, p gateHookPayload) string {
 	c := strings.ToLower(strings.TrimSpace(clientFlag))
 	if c != "" && c != "auto" {
+		if norm := ilangpack.NormalizeAgentName(c); norm != "" {
+			return norm
+		}
 		return c
 	}
 	switch p.HookEventName {
@@ -400,12 +406,18 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		RawTool:      rawTool,
 		Target:       target,
 		RawTarget:    rawTarget,
+		CWD:          firstNonEmptyStr(p.CWD, extractStringKey(toolIn, "cwd"), extractStringKey(toolIn, "workdir"), extractStringKey(toolIn, "working_directory")),
 		ExtraTargets: extraTargets,
 		ILangVerb:    ilangcore.MapToolActionToVerb(firstNonEmptyStr(rawTool, toolClass), target),
 		ILangMode:    normalizeGateILangMode(firstNonEmptyStr(p.ILangMode, extractStringKey(toolIn, "ilang_mode"))),
 		ILangJudge:   firstNonEmptyStr(p.ILangJudge, extractStringKey(toolIn, "ilang_judge")),
 	}
 	enrichShellGateActionWithAST(&out)
+	for i := range out.SubActions {
+		if out.SubActions[i].CWD == "" {
+			out.SubActions[i].CWD = out.CWD
+		}
+	}
 	return out
 }
 
@@ -507,7 +519,7 @@ func queryGateJudge(
 	af *authhttp.AuthFetch,
 	targetServer, targetShard string,
 	act normalizedGateAction,
-) (verdict, receiptToken, errMsg string, approvedOnce bool) {
+) (verdict, receiptToken, errMsg string, approvedOnce, approvalRequired bool) {
 	atomTarget := sanitizeGateAtomTarget(act.Target)
 	qP := reasoning.QuoteMangleString(bundle.PrincipalPubHex)
 	qC := reasoning.QuoteMangleString(act.ToolClass)
@@ -520,13 +532,7 @@ func queryGateJudge(
 	prohibAtom := fmt.Sprintf(`forbid_tool(%s, %s, %s)`, qP, qC, qT)
 	effVerb := firstNonEmptyStr(act.ILangVerb, ilangcore.MapToolActionToVerb(act.ToolClass, act.Target))
 	qV := reasoning.QuoteMangleString(effVerb)
-	ctxAttrs := map[string]string{
-		"gate_harness":    act.Harness,
-		"gate_tool_name":  act.RawTool,
-		"gate_tool_class": act.ToolClass,
-		"gate_target":     act.Target,
-		"ilang_verb":      effVerb,
-	}
+	ctxAttrs := buildGateContextAttrs(act, effVerb)
 	judgeBlock := strings.TrimSpace(act.ILangJudge)
 	// Trap 1: Never send bare ContextAttrs["ilang_mode"] (stripped server-side!).
 	// Permissive bare modes (M1..M4) are dropped; explicit restrictive harness abort modes (M5..M8)
@@ -556,61 +562,41 @@ func queryGateJudge(
 		Body:    reqBody,
 	})
 	if err != nil {
-		return "", "", fmt.Sprintf("Judge unreachable (fail-closed): %v", err), false
+		return "", "", fmt.Sprintf("Judge unreachable (fail-closed): %v", err), false, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
 		bodyStr := strings.TrimSpace(string(body))
 		if strings.Contains(bodyStr, "KeyRing issuer pubkey mismatch") {
-			return "", "", fmt.Sprintf("Judge rejected credential (HTTP %d: issuer pubkey mismatch with running daemon wallet — restart 'nektar up' to auto-reconcile local credentials or re-issue with 'nektar clearance'): %s", resp.StatusCode, bodyStr), false
+			return "", "", fmt.Sprintf("Judge rejected credential (HTTP %d: issuer pubkey mismatch with running daemon wallet — restart 'nektar up' to auto-reconcile local credentials or re-issue with 'nektar clearance'): %s", resp.StatusCode, bodyStr), false, false
 		}
-		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr), false
+		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr), false, false
 	}
 	var adj struct {
 		Verdict              string                    `json:"verdict"`
 		ReceiptToken         string                    `json:"receiptToken"`
 		ILangEscalated       bool                      `json:"ilangEscalated"`
 		OperatorApprovedOnce bool                      `json:"operatorApprovedOnce"`
+		ApprovalRequired     bool                      `json:"approvalRequired"`
 		EscalationID         string                    `json:"escalationId"`
 		Proof                *reasoning.DerivationStep `json:"proof"`
 	}
 	if err := json.Unmarshal(body, &adj); err != nil {
-		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err), false
+		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err), false, false
 	}
 	if adj.ILangEscalated && adj.EscalationID != "" {
-		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID), false
+		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID), false, false
 	}
-	if strings.EqualFold(adj.Verdict, "DENIED") {
+	if strings.EqualFold(adj.Verdict, "DENIED") && !adj.ApprovalRequired {
 		if srcFrag := extractLawSourceFragmentRef(adj.Proof); srcFrag != "" {
-			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Rule from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), false
+			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Rule from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), false, false
 		}
 	}
 	if strings.EqualFold(adj.Verdict, "UNPROVABLE") && adj.OperatorApprovedOnce && adj.EscalationID != "" {
-		return adj.Verdict, adj.ReceiptToken, adj.EscalationID, true
+		return adj.Verdict, adj.ReceiptToken, adj.EscalationID, true, false
 	}
-	return adj.Verdict, adj.ReceiptToken, "", false
-}
-
-func extractLawSourceFragmentRef(step *reasoning.DerivationStep) string {
-	if step == nil {
-		return ""
-	}
-	for _, p := range step.Premises {
-		if strings.HasPrefix(p.Atom, "law_source_fragment(") {
-			if parsed, ok := reasoning.ParseGroundFact(p.Atom); ok && len(parsed.Args) >= 2 {
-				sp := strings.Trim(parsed.Args[0].String(), `"`)
-				seq := strings.TrimSpace(parsed.Args[1].String())
-				if sp != "" && seq != "" {
-					return sp + "#" + seq
-				}
-			}
-		}
-		if sub := extractLawSourceFragmentRef(p.Step); sub != "" {
-			return sub
-		}
-	}
-	return ""
+	return adj.Verdict, adj.ReceiptToken, "", false, adj.ApprovalRequired
 }
 
 func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -641,15 +627,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	})
 	effCred := strings.TrimSpace(*credPath)
 	if effCred == "" {
-		_, protectCred := resolveLocalGateIdentityAndCredPaths()
-		if protectCred != "" {
-			if _, statErr := os.Stat(protectCred); statErr == nil {
-				effCred = protectCred
-			}
-		}
-		if effCred == "" {
-			effCred = defaultOutOfWorkspaceCredPath("agent")
-		}
+		effCred = resolveDefaultGateCredentialPath(detectGateHarness(*clientFlag, gateHookPayload{}))
 	}
 	if *streamFlag {
 		return runGateStream(gateStreamConfig{ClientFlag: *clientFlag, Mode: mode, ModeExplicit: modeExplicit, EffCred: effCred, EffID: strings.TrimSpace(*identityOverride), ServerOverride: strings.TrimSpace(*serverOverride), LedgerOverride: strings.TrimSpace(*ledgerOverride), CacheTTL: *cacheTTLFlag}, stdin, stdout)
@@ -714,6 +692,14 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	case "PROVEN":
 		return emitGateDecision(act.Harness, true, fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, targetShard), res.receiptToken, stdout, stderr)
 	case "DENIED":
+		if res.approvalRequired {
+			msg := cli.ResolveGateApprovalRequired(ctx, cli.GateStrictBlockInfo{
+				Agent: act.Harness, PrincipalPub: bundle.PrincipalPubHex, Space: targetShard,
+				ToolClass: res.effAct.ToolClass, Target: res.effAct.Target, TargetServer: targetServer,
+				ContextAttrs: buildGateContextAttrs(res.effAct, ""), AuthFetch: af,
+			})
+			return emitGateDecision(act.Harness, false, msg, res.receiptToken, stdout, stderr)
+		}
 		return emitGateDecision(act.Harness, false, fmt.Sprintf("DENIED by Rules %q for %s(%q)", targetShard, res.effAct.ToolClass, res.effAct.Target), res.receiptToken, stdout, stderr)
 	case "UNPROVABLE":
 		if res.approvedOnce {

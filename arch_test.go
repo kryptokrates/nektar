@@ -213,7 +213,6 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 		"github.com/consensys/gnark",
 		"github.com/tetratelabs/wazero",
 		"github.com/google/go-sev-guest",
-		"github.com/odvcencio/gotreesitter",
 		"github.com/knights-analytics/hugot",
 		// Rules Glass Wall purity bans (v0.4+): zero neural NLP, scraping, Markdown sync, IDE docking, or vector search.
 		"github.com/tsawler/prose",
@@ -230,10 +229,21 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 		"github.com/kryptokrates/nektar/internal/dock",
 		"github.com/kryptokrates/nektar/internal/market",
 	}
+	allowedTreeSitterInShellCanon := map[string]bool{
+		"github.com/odvcencio/gotreesitter":                     true,
+		"github.com/odvcencio/gotreesitter/grammars/powershell": true,
+		"github.com/odvcencio/gotreesitter/grammars/python":     true,
+		"github.com/odvcencio/gotreesitter/grammars/javascript": true,
+	}
 	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, f *ast.File) {
 		pkg := internalPkgName(relPath)
 		for _, imp := range f.Imports {
 			p := strings.Trim(imp.Path.Value, `"`)
+			if p == "github.com/odvcencio/gotreesitter" || strings.HasPrefix(p, "github.com/odvcencio/gotreesitter/") {
+				if pkg != "shellcanon" || !allowedTreeSitterInShellCanon[p] {
+					t.Errorf("%s: gotreesitter import %q forbidden (only internal/shellcanon may import standalone grammars/{powershell,python,javascript}; never the 200-language grammars bundle)", relPath, p)
+				}
+			}
 			for _, bad := range forbiddenImports {
 				if p == bad || strings.HasPrefix(p, bad+"/") {
 					t.Errorf("%s: forbidden dependency %q (violates Rules purity boundary)", relPath, p)
@@ -529,11 +539,11 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"reasoning":    {},
 		"policy":       {"reasoning": true},
 		"render":       {"reasoning": true},
-		"ilangpack":    {"policy": true, "reasoning": true, "render": true},
+		"ilangpack":    {"policy": true, "reasoning": true, "render": true, "shellcanon": true},
 		"verifycore":   {"policy": true, "reasoning": true, "render": true},
 		"offers":       {"reasoning": true, "verifycore": true},
 		"evalsuite":    {},
-		"judge":        {"glasswall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "verifycore": true},
+		"judge":        {"glasswall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "shellcanon": true, "verifycore": true},
 		"verdictstore": {"ilangpack": true, "judge": true},
 		"server":       {"glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
 		"cli":          {"glasswall": true, "reasoning": true},

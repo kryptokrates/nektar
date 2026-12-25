@@ -97,12 +97,12 @@ func resolveJudgeZoneToTier(rawZone string, fallbackTier int) (int, error) {
 		return fallbackTier, nil
 	case "public":
 		return 0, nil
-	case "working_memory", "working-memory", "working", "private":
+	case "context", "working_memory", "working-memory", "working", "private":
 		return dockedWorkingMemoryMaxTier, nil
-	case "locked_vault", "locked-vault", "locked", "vault":
+	case "vault", "locked_vault", "locked-vault", "locked", "secrets", "secret":
 		return 80, nil
 	default:
-		return 0, fmt.Errorf("invalid zone %q (hint: use \"public\", \"working_memory\", or \"locked_vault\")", rawZone)
+		return 0, fmt.Errorf("invalid zone %q (hint: use \"public\", \"context\", or \"vault\")", rawZone)
 	}
 }
 
@@ -122,7 +122,7 @@ func resolveJudgeMaxZoneCap(ctx context.Context, rawMaxZone string, explicitMaxT
 	auth, hasAuth := CallerAuthFromContext(ctx)
 	if hasAuth && isDockedWorkingMemoryCaller(auth) {
 		if tierPtr != nil && *tierPtr >= 80 {
-			return nil, errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents are bounded to Working Memory (hint: pass maxZone=\"working_memory\" or run from a terminal with `nektar` CLI for Locked Vault inspection)")
+			return nil, errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents are bounded to Context (hint: pass maxZone=\"context\" or run from a terminal with `nektar` CLI for Vault inspection)")
 		}
 		capped := dockedWorkingMemoryMaxTier
 		if tierPtr != nil && *tierPtr >= 0 && *tierPtr < capped {
@@ -153,7 +153,7 @@ func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier 
 		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Space %q is a protected Rules boot-shield shard (hint: author project/budget rules in a user Space such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
 	}
 	if tier >= 80 || tier < 0 {
-		return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents may write Public or Working Memory rules/facts (zone=\"public\" or \"working_memory\"), never Locked Vault")
+		return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents may write Public or Context rules/facts (zone=\"public\" or \"context\"), never Vault")
 	}
 	if anchorSpend {
 		return errors.New("ERR_OPERATOR_REQUIRED: explicit on-chain spend anchoring requires human CLI or operator authentication (0-sat Hub timestamping runs automatically)")

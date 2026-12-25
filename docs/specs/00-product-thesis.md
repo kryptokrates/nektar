@@ -17,12 +17,12 @@ updated: 2026-12-25
 ### Tuesday Example
 
 - **11:00 (`Cursor`):** Fix auth bug → Nektar saves it with file provenance, isolates `> [!LOCK]` secrets, and swaps inline keys into **Secret Doors**.
-- **15:00 (`Claude Code`):** Recalls the verified fix automatically — or warns `<2 ms` later if auth files changed.
+- **15:00 (`Claude Code`):** Recalls the verified fix — or warns `<2 ms` later if auth files changed.
 - **03:00 (`Hermes`):** Poisoned webpage tries editing `soul.md` or running destructive commands. **Rules** block it outside the LLM.
 
 ## 1. Problem & Users
 
-Daytime IDEs and 24/7 assistants keep separate fragile `MEMORY.md` / `soul.md` files. Fixes get rediscovered, notes rot silently, secrets sit exposed, and untrusted inputs hijack instructions. Model judgement is not a security boundary.
+Daytime IDEs and 24/7 assistants keep separate fragile `MEMORY.md` / `soul.md` files. Fixes get rediscovered, notes rot, secrets sit exposed, and untrusted inputs hijack instructions. Model judgement is not a security boundary.
 
 - **Primary:** Solo builders pairing IDE agents with a 24/7 assistant.
 - **Second wave:** Teams handing off bounded slices.
@@ -53,7 +53,7 @@ Daytime IDEs and 24/7 assistants keep separate fragile `MEMORY.md` / `soul.md` f
 
 ## 5. Canonical Glossary
 
-Orthogonal coordinates: **Space** (*project*) and **Access Zone** (*read clearance*). Never mix them, never print raw wire numbers in UI copy, and only call **`Locked Vault`** (or Obsidian folders) a "vault".
+Orthogonal coordinates: **Space** (*project*) and **Access Zone** (*read clearance*). Never mix them, never print raw wire numbers in UI copy, and keep **`Vault`** separated from the AI Memory feed.
 
 | Term | Plain-English Meaning |
 |---|---|
@@ -62,7 +62,7 @@ Orthogonal coordinates: **Space** (*project*) and **Access Zone** (*read clearan
 | **Read-Only Projection** | One-way Markdown/Obsidian export — never authoritative over fragments. |
 | **Rules** | Deterministic facts and policies enforced outside the LLM. |
 | **Space / Domain** | **Space** = project namespace (`"finance"`); **Domain** = topic (`"billing"`). |
-| **Access Zones** | **`Public`** (shareable + un-overridable base bans) · **`Working Memory`** (private local agents) · **`Locked Vault`** (`> [!LOCK]` owner-only secrets). |
+| **Access Zones** | **`Context`** (private local agents + inline human edits) · **`Public`** (shareable + un-overridable base bans) · **`Vault`** (separated `> [!LOCK]` & `bsecret://` owner-only secrets). |
 | **Drift check** | `<2 ms` verification of cited files before recall. |
 | **Handoff Key** | Expiring scoped key opening one `(Space, Domain, Zone, Epoch)` slice without the master key. |
 | **Secret Door** | Swaps inline keys into `{{NAME}}` placeholders unlocked only in RAM. |

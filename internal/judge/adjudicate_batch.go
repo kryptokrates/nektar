@@ -271,6 +271,7 @@ type AdjudicateBatchInput struct {
 	Anchor                    bool                   `json:"anchor,omitempty"`
 	RequireExplicitKeyRing    bool                   `json:"-"`
 	AuthenticatedCallerPubHex string                 `json:"-"`
+	AuthenticatedDockClient   string                 `json:"-"`
 	ZeroRetention             bool                   `json:"-"`
 	PaidTxID                  string                 `json:"-"`
 	PaidSats                  uint64                 `json:"-"`
@@ -315,6 +316,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 		AtAnchor:                  in.AtAnchor,
 		RequireExplicitKeyRing:    in.RequireExplicitKeyRing,
 		AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
+		AuthenticatedDockClient:   in.AuthenticatedDockClient,
 	}
 	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, seedIn)
 	if err != nil {
@@ -381,6 +383,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			Anchor:                    false, // batch anchors once at end if requested
 			RequireExplicitKeyRing:    in.RequireExplicitKeyRing,
 			AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
+			AuthenticatedDockClient:   in.AuthenticatedDockClient,
 			ZeroRetention:             in.ZeroRetention,
 			PaidTxID:                  in.PaidTxID,
 			PaidSats:                  in.PaidSats,

@@ -2,7 +2,6 @@ package ilangpack
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -48,7 +47,22 @@ type RenderedPackPlan struct {
 	TemplateSHA256  string                   `json:"templateSha256"`
 }
 
-var safeParamRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,63}$`)
+func isASCIIAlphaNumByte(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
+
+func isSafePackParam(s string) bool {
+	if len(s) == 0 || len(s) > 64 || !isASCIIAlphaNumByte(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !isASCIIAlphaNumByte(c) && c != '_' && c != '.' && c != ':' && c != '/' && c != '@' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
 
 func packParamSpecsForID(id string) []PackParamSpec {
 	switch id {
@@ -117,7 +131,7 @@ func packParamSpecsForID(id string) []PackParamSpec {
 				Label:       "Currency",
 				Kind:        "enum",
 				Default:     "sats",
-				Options:     []string{"sats", "usd", "eur", "chf"},
+				Options:     []string{"sats", "usd", "eur", "chf", "gbp"},
 				Description: "Currency for the automatic spending ceiling.",
 			},
 			{
@@ -125,7 +139,7 @@ func packParamSpecsForID(id string) []PackParamSpec {
 				Label:       "Spending limit",
 				Kind:        "integer",
 				Default:     "5000",
-				Min:         new(int64(1)),
+				Min:         new(int64(0)),
 				Max:         new(int64(100000000)),
 				Description: "Maximum amount allowed automatically; anything above is strictly forbidden in the Public zone.",
 			},
@@ -169,7 +183,7 @@ func resolveAndValidateParams(specs []PackParamSpec, raw map[string]string) (map
 				return nil, fmt.Errorf("ilangpack: parameter %q must be one of %v (got %q)", sp.Key, sp.Options, val)
 			}
 		default:
-			if !safeParamRe.MatchString(val) {
+			if !isSafePackParam(val) {
 				return nil, fmt.Errorf("ilangpack: parameter %q contains unsupported characters (%q)", sp.Key, val)
 			}
 			resolved[sp.Key] = val
@@ -303,7 +317,10 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 		agent := resolved["agent_id"]
 		cur := resolved["currency"]
 		maxAmt, _ := strconv.ParseInt(resolved["max_amount"], 10, 64)
-		safeAmt := max(maxAmt/2, 1)
+		safeAmt := int64(0)
+		if maxAmt > 0 {
+			safeAmt = max(maxAmt/2, 1)
+		}
 		overAmt := maxAmt + 1
 		scope := "spend:" + cur
 		factKey := "tx_limit:" + cur

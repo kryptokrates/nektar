@@ -372,7 +372,9 @@ func inspectBridgeInitializeLine(line string, hdr *bridgeClientHeaders) {
 		return
 	}
 	if n := strings.TrimSpace(env.Params.ClientInfo.Name); n != "" {
-		hdr.name = n
+		if strings.TrimSpace(hdr.name) == "" || (hdr.name == "mcp" && !strings.EqualFold(n, "mcp")) {
+			hdr.name = n
+		}
 		hdr.version = strings.TrimSpace(env.Params.ClientInfo.Version)
 	}
 }

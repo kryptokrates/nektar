@@ -6,8 +6,7 @@ package server
 func compactJudgeInputSchema(toolName string) map[string]any {
 	zoneProp := map[string]any{
 		"type":        "string",
-		"enum":        []string{"public", "working_memory", "locked_vault"},
-		"description": "Access Zone (public = safe to share & base bans; working_memory = private across local agents; locked_vault = hidden secrets)",
+		"description": "Access Zone: context (private across local AI agents) | public (safe to share & base bans) | vault (isolated secrets)",
 	}
 	spaceProp := map[string]any{
 		"type":        "string",
@@ -84,22 +83,22 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":     map[string]any{"type": "string", "enum": []string{"token", "pr_proof", "bundle", "lawbook", "instance_dag", "freshness_check", "freshness_watch", "freshness_list", "freshness_unwatch"}, "description": "Verification or freshness action (default: auto-detect)"},
-				"token":      map[string]any{"type": "string", "description": "Single nektarr1.* or nektarp1.* proof token"},
-				"tokens":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 proof tokens in 1 call"},
-				"markdown":   map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},
-				"bundle":     map[string]any{"type": "object", "description": "Standalone AuditBundle proof JSON"},
+				"action":          map[string]any{"type": "string", "enum": []string{"token", "pr_proof", "bundle", "lawbook", "instance_dag", "freshness_check", "freshness_watch", "freshness_list", "freshness_unwatch"}, "description": "Verification or freshness action (default: auto-detect)"},
+				"token":           map[string]any{"type": "string", "description": "Single nektarr1.* or nektarp1.* proof token"},
+				"tokens":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 proof tokens in 1 call"},
+				"markdown":        map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},
+				"bundle":          map[string]any{"type": "object", "description": "Standalone AuditBundle proof JSON"},
 				"lawBookJson":     map[string]any{"type": "object", "description": "Signed RFC 8259 nektar-lawbook/json Rules snapshot"},
 				"lawBookJsonPath": map[string]any{"type": "string", "description": "Local .json path to a signed Rules snapshot (operator profile)"},
 				"queryAtom":       map[string]any{"type": "string", "description": "Optional query atom for independent offline JSON Rules replay"},
-				"shard":      map[string]any{"type": "string", "description": "Optional local Space name for freshness_check"},
-				"shardTag":   map[string]any{"type": "string", "description": "64-hex pseudonymous shardTag for freshness_*"},
-				"oldBatchN":  map[string]any{"type": "integer", "description": "Batch number where fragment was anchored"},
-				"oldLeafHex": map[string]any{"type": "string", "description": "64-hex fragment Leaf digest for freshness_*"},
-				"label":      map[string]any{"type": "string", "description": "Optional human label for freshness_watch"},
-				"freshHubs":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional Overlay Hub origins for freshness_*"},
-				"offline":    map[string]any{"type": "boolean", "description": "Skip Overlay Hub network checks"},
-				"force":      map[string]any{"type": "boolean", "description": "Bypass 5-minute freshness cache"},
+				"shard":           map[string]any{"type": "string", "description": "Optional local Space name for freshness_check"},
+				"shardTag":        map[string]any{"type": "string", "description": "64-hex pseudonymous shardTag for freshness_*"},
+				"oldBatchN":       map[string]any{"type": "integer", "description": "Batch number where fragment was anchored"},
+				"oldLeafHex":      map[string]any{"type": "string", "description": "64-hex fragment Leaf digest for freshness_*"},
+				"label":           map[string]any{"type": "string", "description": "Optional human label for freshness_watch"},
+				"freshHubs":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional Overlay Hub origins for freshness_*"},
+				"offline":         map[string]any{"type": "boolean", "description": "Skip Overlay Hub network checks"},
+				"force":           map[string]any{"type": "boolean", "description": "Bypass 5-minute freshness cache"},
 			},
 		}
 	default:

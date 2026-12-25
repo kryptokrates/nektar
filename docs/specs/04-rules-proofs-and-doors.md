@@ -31,7 +31,7 @@ Enforce a deterministic boundary **outside** the LLM where untrusted web/DM inpu
   - Unwraps launchers (`env`, `command`, `nohup`, `timeout`, `xargs`, `sudo`), normalizes flag aliases (`rm -fr` → `rm -rf`, `git push +ref` → `--force`), splits compound pipelines/redirects (`curl | sh`, `eval`), and resolves ancestor symlinks.
   - Malformed stdin, unreachable **Rules** daemon, permissive caller `ilang_mode` downgrades, and protected credential/hook writes (`.env`, `.cred.json`, `.identity.json`; allowing `.env.example`/`.sample`/`.template`) fail closed.
 - **Governed Secret Doors (`bsecret://`):**
-  - Inline vendor tokens and `.env` secrets harvest into `{{NAME}}` `bsecret://` placeholders (zeroing RAM, blocking raw pushes while passing `> [!LOCK]` to Locked Vault).
+  - Inline vendor tokens and `.env` secrets harvest into `{{NAME}}` `bsecret://` placeholders (zeroing RAM, blocking raw pushes while passing `> [!LOCK]` to Vault).
   - RAM unlock checks non-revoked device membership (`RevocationSMTRoot`), pinned owner pubkey, monotonic `handoff_seq` against `::PROGRESS` replay, single-use OTP on `Top` Doors, and fails closed if **Rules** is unreachable.
 
 ## 3. Hard Invariants

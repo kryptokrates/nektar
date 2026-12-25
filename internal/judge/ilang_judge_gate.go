@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
+	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 
@@ -26,6 +27,7 @@ import (
 const (
 	kindILangActiveGrant = "ilang-active-grant"
 	kindILangBinding     = "ilang-binding"
+	kindGateChainObs     = "gate-chain-obs"
 	defaultILangGrantTTL = 5 * 60 // 5-minute single-use window after operator approval
 )
 
@@ -623,4 +625,96 @@ func (s *Service) reenterILangJudgeEscalation(
 	ilangGrantMu.Unlock()
 
 	return finalize("approved_executed", adjRes.ReceiptToken, "", nil, nil, nil)
+}
+
+func (s *Service) applyRuntimeChainContext(
+	in AdjudicateInput,
+	kr *lattice.KeyRing,
+	snap *CompiledShardSnapshot,
+	normQuery string,
+	extraFacts []string,
+	nowUnix int64,
+) ilangpack.ChainEnrichResult {
+	if s == nil || s.chainRuntime == nil {
+		return ilangpack.ChainEnrichResult{PrimaryCtx: in.ContextAttrs, ExtraFacts: extraFacts}
+	}
+	s.hydrateRuntimeChainOnce(nowUnix)
+	var polRules []string
+	if dag := s.PolicyDAG(); dag != nil {
+		polRules = dag.Rules()
+	}
+	var lawRules map[int][]string
+	if snap != nil {
+		lawRules = snap.RulesByTier
+	}
+	var balFn func() uint64
+	if s.port != nil {
+		balFn = s.port.BalanceSats
+	}
+	return s.chainRuntime.Enrich(ilangpack.ChainEnrichInput{
+		ContextAttrs:       in.ContextAttrs,
+		BoundHarness:       s.resolveBoundCallerHarness(in, kr),
+		RequireExplicitKR:  in.RequireExplicitKeyRing,
+		QueryAtom:          normQuery,
+		ProhibitionAtom:    in.ProhibitionQueryAtom,
+		QueryFacts:         extraFacts,
+		PolicyRules:        polRules,
+		LawRulesByTier:     lawRules,
+		ActiveSubRules:     gatectx.BuildActiveSubRuleDefs(s.loadAllOwnerCustomRules()),
+		UnattendedMode:     s.unattendedMode,
+		AllowCallerQuorum:  !in.RequireExplicitKeyRing,
+		EscalationApproved: in.approvedEscalationID != "",
+		BalanceSats:        balFn,
+		NowUnix:            nowUnix,
+	}, extraFacts)
+}
+
+func (s *Service) resolveBoundCallerHarness(in AdjudicateInput, kr *lattice.KeyRing) string {
+	if h := ilangpack.NormalizeAgentName(in.AuthenticatedDockClient); h != "" {
+		return h
+	}
+	pub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex))
+	if pub == "" && in.RequireExplicitKeyRing && kr != nil {
+		pub = strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+	}
+	if pub == "" || s == nil || s.db == nil {
+		return ""
+	}
+	passes := s.replayAccessPasses("")
+	for i := len(passes) - 1; i >= 0; i-- {
+		rec := passes[i]
+		if rec.Status == "revoked" || !strings.EqualFold(strings.TrimSpace(rec.RecipientPubHex), pub) {
+			continue
+		}
+		if h := gatectx.ResolveHarnessFromPassMeta(rec.Harness, rec.Label, rec.RecipientHandle); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+func (s *Service) hydrateRuntimeChainOnce(nowUnix int64) {
+	if s == nil || s.chainRuntime == nil || s.db == nil {
+		return
+	}
+	s.chainRuntime.HydrateOnce(func() map[string][]ilangpack.GateObservation {
+		loaded := make(map[string][]ilangpack.GateObservation)
+		s.replayStateFrags(AccessLogShard, kindGateChainObs, func(key string, payload json.RawMessage) {
+			var list []ilangpack.GateObservation
+			if key != "" && json.Unmarshal(payload, &list) == nil {
+				loaded[key] = list
+			}
+		})
+		return loaded
+	}, nowUnix)
+}
+
+func (s *Service) recordRuntimeChainObservation(ctx context.Context, allowed bool, ctxAttrs map[string]string, nowUnix int64) {
+	if s == nil || s.chainRuntime == nil {
+		return
+	}
+	agentKey, list := s.chainRuntime.RecordGateObservationWithOutcome(ctxAttrs, nowUnix, !allowed)
+	if agentKey != "" && len(list) > 0 && s.db != nil {
+		_ = s.appendKeyedStateFrag(ctx, AccessLogShard, kindGateChainObs, agentKey, list)
+	}
 }

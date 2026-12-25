@@ -200,6 +200,11 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 		kr = issued
 		serverURL = protocol.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
 		syncCompanionHermesCredential(ctx, rt.mem, nil, opts.Home, effNet, serverURL, shard)
+		if !opts.NoHooks {
+			provisionPerHarnessGateCreds(ctx, harnessCredProvisionSpec{
+				inProcMem: rt.mem, homeOverride: resolveProtectHome(opts.Home), effNet: effNet, serverURL: serverURL, shard: shard,
+			})
+		}
 	} else {
 		serverURL = strings.TrimRight(info.URL, "/")
 		err = callLiveAPIInto(ctx, info, http.MethodPost, "/v1/ilang/packs/"+opts.PackID+"/apply", map[string]any{
@@ -239,6 +244,11 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 		}
 		kr = krResp.KeyRing
 		syncCompanionHermesCredential(ctx, nil, info, opts.Home, effNet, serverURL, shard)
+		if !opts.NoHooks {
+			provisionPerHarnessGateCreds(ctx, harnessCredProvisionSpec{
+				info: info, homeOverride: resolveProtectHome(opts.Home), effNet: effNet, serverURL: serverURL, shard: shard,
+			})
+		}
 	}
 
 	absID, _ := filepath.Abs(idPath)

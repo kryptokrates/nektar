@@ -37,7 +37,7 @@ func cmdSync(args []string) error {
 	label := fs.String("label", "", "Human label for this laptop/device")
 	hubFlag := fs.String("hub", "", "Comma-separated Hub URLs (defaults to active Mainnet/Testnet Hubs)")
 	modeFlag := fs.String("mode", "", "Sync transport mode: auto (direct P2P first + Hub fallback) | p2p (zero-Hub direct) | ring | blogs")
-	incLocked := fs.Bool("include-locked-vault", false, "Opt in to E2E-encrypted syncing of Locked Vault [!LOCK] notes (Secret Doors always stay device-local)")
+	incLocked := fs.Bool("include-locked-vault", false, "Opt in to E2E-encrypted syncing of Vault [!LOCK] notes (Secret Doors always stay device-local)")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON")
 	pos, err := parseMemoryArgs(fs, rest)
 	if err != nil {
@@ -385,9 +385,9 @@ func printSyncHuman(sub string, raw []byte) {
 				}
 			}
 		}
-		zonePolicy := "Public + Working Memory (Locked Vault & Secret Doors stay device-local)"
+		zonePolicy := "Public + Context (Vault & Secret Doors stay device-local)"
 		if st.IncludeLockedVault {
-			zonePolicy = "Public + Working Memory + Locked Vault [!LOCK] (Secret Doors stay device-local)"
+			zonePolicy = "Public + Context + Vault [!LOCK] (Secret Doors stay device-local)"
 		}
 		fmt.Printf("Access Zones: %s\n", zonePolicy)
 		fmt.Printf("Synced Spaces: %d | Memory spaces: %d | Devices: %d\n", st.SyncedShards, st.SyncedMemorySpaces, len(st.Devices))

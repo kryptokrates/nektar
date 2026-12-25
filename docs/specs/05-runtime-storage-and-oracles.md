@@ -34,7 +34,7 @@ Pair decoupled **Rules** (`nektar`, `127.0.0.1:18420`) and **Memory** (`nektar-m
 ### Part B — Optional Satoshi Safety & Creator Live Oracles (`nektar store`)
 
 - **Fail-Closed `SpendGuard` Breaker:** Defaults to `10,000` sats/tx and `100,000` sats/UTC-day in append-only NDJSON (`spend-guard.json`). Corrupt/empty logs abort (`ErrSpendStateCorrupt`); `~/.nektar/KILL` or `NEKTAR_KILL_SWITCH=1` halts all spends immediately before overrides; monotonic UTC day keys defeat clock rollbacks.
-- **Piracy-Free `BRC-105` Live Oracles & Fraud Proofs:** Raw memory stays on the creator's machine (`.zip` sales and Community Pools are removed). Paid HTTP 402 routes validate query syntax (`MaxCallerQueryFacts = 32`, `input_*`/`req_*`/`case_*` only) before charging `x-bsv-payment` (`guard.ParseBEEF`). Spent `txid`s bind to one `QueryHash` (`HTTP 409 ERR_PAYMENT_REPLAYED`, `doNotPayAgain: true`); identical retries hit 15m cache (`8 MiB` total / `1 MiB` item). Evaluation caps at `<= MaxPublicTier` (default `Public`, never `Locked Vault`). Any `RulesRoot` or `IssuerSeq` equivocation produces an ECDSA `OracleFraudProof` tripping local and Hub circuit breakers.
+- **Piracy-Free `BRC-105` Live Oracles & Fraud Proofs:** Raw memory stays on the creator's machine (`.zip` sales and Community Pools are removed). Paid HTTP 402 routes validate query syntax (`MaxCallerQueryFacts = 32`, `input_*`/`req_*`/`case_*` only) before charging `x-bsv-payment` (`guard.ParseBEEF`). Spent `txid`s bind to one `QueryHash` (`HTTP 409 ERR_PAYMENT_REPLAYED`, `doNotPayAgain: true`); identical retries hit 15m cache (`8 MiB` total / `1 MiB` item). Evaluation caps at `<= MaxPublicTier` (default `Public`, never `Vault`). Any `RulesRoot` or `IssuerSeq` equivocation produces an ECDSA `OracleFraudProof` tripping local and Hub circuit breakers.
 
 ## 3. Hard Invariants
 
@@ -50,7 +50,7 @@ Pair decoupled **Rules** (`nektar`, `127.0.0.1:18420`) and **Memory** (`nektar-m
 - **I4 — Fail-Closed `SpendGuard`, Kill Switch & UTC Cap:** Corrupt logs or kill switches halt every spend before signing or override checks.
   - Chokepoints: `nektar-core/spendguard` (`NewSpendGuard`, `ErrSpendStateCorrupt`, `ErrKillSwitchEngaged`).
   - Evidence: `TestArchPurityAndKeyCustody`, `TestUnifiedServerRESTA2AProxyPaywallAndDashboard`.
-- **I5 — Validate-Before-Charge `BRC-105` & `OracleFraudProof` Breaker:** Bad queries fail pre-payment, altered `txid` replays return `409 ERR_PAYMENT_REPLAYED`, `Locked Vault` stays sealed, and equivocation slashes providers.
+- **I5 — Validate-Before-Charge `BRC-105` & `OracleFraudProof` Breaker:** Bad queries fail pre-payment, altered `txid` replays return `409 ERR_PAYMENT_REPLAYED`, `Vault` stays sealed, and equivocation slashes providers.
   - Chokepoints: `nektar/internal/verdictstore` (`Store.MeteredAdjudicateMiddlewareWithValidator`), `nektar/internal/offers` (`ValidateCallerQueryFactsWithAllowlist`, `Store.TripProvider`), `nektar/internal/judge` (`Service.RecordOracleFraudProof`), `nektar-core/protocol` (`VerifyOracleFraudProof`).
   - Evidence: `TestVerdictStoreBRC105MeteringAndDurableAntiReplay`, `TestBRC105RejectValidateBeforeChargeAndCrossQueryReplay409`, `TestRejectCallerQueryFactRuleInjectionAndCapOverflow`, `TestProviderCircuitBreakerTrippedPersistenceAndReset`, `TestGlobalOracleFraudProofSlashesAcrossBuyers`.
 
@@ -58,7 +58,7 @@ Pair decoupled **Rules** (`nektar`, `127.0.0.1:18420`) and **Memory** (`nektar-m
 
 - **Two Loopback Processes Over Monolith:** Keeping UI/Markdown/hooks in `nektar-memory` keeps `nektar`'s verification graph frozen (`TestArchVerifyCoreImportGraphFrozen`). *(Windows E2E tests set `NEKTAR_NO_MEMORY=1` so subprocesses do not lock `t.TempDir()`.)*
 - **Append-Only NDJSON Over Rewrites:** `O(1)` appends prevent `O(N^2)` churn and fail closed on corrupt tails.
-- **Owns:** Daemon pairing, `judgebridge`, WAL, Timestamping, `SpendGuard`, `BRC-105` Live Oracles & fraud proofs. **Must NOT touch:** raw key custody outside `nektar-core` allowlist (`TestArchKeyCustodyBoundary`) or **Locked Vault** exposure.
+- **Owns:** Daemon pairing, `judgebridge`, WAL, Timestamping, `SpendGuard`, `BRC-105` Live Oracles & fraud proofs. **Must NOT touch:** raw key custody outside `nektar-core` allowlist (`TestArchKeyCustodyBoundary`) or **Vault** exposure.
 
 | Observable Symptom | Diagnostic Command | Safe Recovery |
 |---|---|---|

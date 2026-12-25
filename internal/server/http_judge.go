@@ -361,6 +361,7 @@ func resolveAccessPassLabel(label, recipientHandle string) string {
 type issueKeyRingHTTPRequest struct {
 	lattice.KeyRingRequest
 	Label            string `json:"label,omitempty"`
+	Harness          string `json:"harness,omitempty"`
 	RecipientHandle  string `json:"recipientHandle,omitempty"`
 	ExpiresAtUnix    int64  `json:"expiresAtUnix,omitempty"`
 	SealForRecipient bool   `json:"sealForRecipient,omitempty"`
@@ -373,6 +374,7 @@ func (a *App) maybePersistIssuedAccessPass(kr *lattice.KeyRing, in issueKeyRingH
 	g := in.Grants[0]
 	saved, err := a.mem.SaveAccessPass(judge.AccessPassRecord{
 		Label:             resolveAccessPassLabel(in.Label, in.RecipientHandle),
+		Harness:           strings.TrimSpace(in.Harness),
 		Shard:             g.Shard,
 		RecipientHandle:   strings.TrimSpace(in.RecipientHandle),
 		RecipientPubHex:   strings.TrimSpace(in.PrincipalPubHex),

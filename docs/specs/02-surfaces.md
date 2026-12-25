@@ -17,7 +17,7 @@ Expose one calm, wallet-free **Memory & Rules** experience across IDEs, 24/7 ass
 | Surface | User Moment | Must Answer Immediately | Must Quarantine / Omit |
 |---|---|---|---|
 | `site/index.html`, top `README.md` | **A0–A4** (60s trust gate) | Concrete pain, local privacy, \$0 + `.md` exit + `nektar demo -open`, offline proof checks, open-read/closed-write posture | Wire integers (`0`/`25`/`80`), BSV jargon, creator billing |
-| CLI, 9-tool MCP, hooks, `localapp`, `docs/GUIDE.md` | **Q1–Q7** (daily loop) | Agent hook liveness (`Q1`), drift/decay/5m `undo` (`Q2`), active `Space` (`Q3`), **Locked Vault** + **Secret Doors** (`Q4`), `<140 ms` context (`Q5`), 10s rule diagnosis (`Q6`), `share -preview` / `handoff` (`Q7`) | Unprompted wallet prompts, onboarding bloat, raw Datalog |
+| CLI, 9-tool MCP, hooks, `localapp`, `docs/GUIDE.md` | **Q1–Q7** (daily loop) | Agent hook liveness (`Q1`), drift/decay/5m `undo` (`Q2`), active `Space` (`Q3`), separated **Vault** (`[!LOCK]` + **Secret Doors**, `Q4`), `<140 ms` context (`Q5`), 10s rule diagnosis (`Q6`), `share -preview` / `handoff` (`Q7`) | Unprompted wallet prompts, onboarding bloat, raw Datalog |
 | `nektar store`, `/docs#creators` | **C1–C3** (creator opt-in) | Selective-disclosure IP privacy (`C1`), `UNPROVABLE` gaps (`C2`), sats + tunnel `SpendGuard` health (`C3`) | Static `.zip` or raw file sales |
 
 ## 2. Unified 9-Tool MCP (`nektar mcp`)
@@ -26,13 +26,13 @@ Expose one calm, wallet-free **Memory & Rules** experience across IDEs, 24/7 ass
 
 | Tool | Role | Defaults & Safety Caps |
 |---|---|---|
-| `remember` | Save note / `::EXCLUDE` | `space="personal"`, `zone="working_memory"`, `branch="main"`; binds `cwd`; siphons `> [!LOCK]` to **Locked Vault**. |
+| `remember` | Save note / `::EXCLUDE` | `space="personal"`, `zone="context"`, `branch="main"`; binds `cwd`; siphons `> [!LOCK]` to **Vault**. |
 | `recall` | Search Spaces | Empty `space` searches allowed Spaces; `<2 ms` **Drift check** on (`SkipDriftCheck=false`); `anchoredOnly=false` reads drafts. |
 | `groundedAnswer` | Verify cited claims | Requires `claims[].citations[]` (`space`, `seq`); emits offline receipt. |
-| `spaces` | Manage Spaces & projections | `list`, `fragments`, `lineage`, `explore`, `read`, `log`, `branches`, `branch`, `diff`, `merge`, `tag`, `tags`, `graph`, `backlinks`, `sessions`, `promote_session`, `pin_authority`, `ingest`, `materialize` (`Unseal=false`). |
+| `spaces` | Manage Spaces, UI & projections | `list`, `fragments`, `lineage`, `explore`, `read`, `log`, `branches`, `branch`, `diff`, `merge`, `tag`, `tags`, `graph`, `backlinks`, `sessions`, `promote_session`, `pin_authority`, `ingest`, `materialize` (`Unseal=false`), `rpc` (A2UI v1.0 + MCP Apps UI). |
 | `hygiene` | Health, `undo`, doors & sync | Default `summary`; `verify_workspace`, 5m `undo`/`list_undo`, `confirm`/`refute`/`forget`, `consolidate`, `doors`, `clients`, `audit` (`<=100`), `sync`. |
 | `handoff` | Handoffs, `MemoryPacket` & keys | `share`/`share_preview`/`adopt` (`MemoryPacket`), `boot_packet`/`paste_packet`/`handoff_review`, `promote_to_judge`, `issue_keyring`/`list_keyrings`/`revoke_keyring`/`simulate_view`/`rotate_epoch`. |
-| `rules` | Inspect, author & export Rules | Default `list` (`add_facts`/`add_rules`; base bans in `public`); `export_json` emits `nektar-lawbook/json`; docked cap `working_memory`. |
+| `rules` | Inspect, author & export Rules | Default `list` (`add_facts`/`add_rules`; base bans in `public`); `export_json` emits `nektar-lawbook/json`; docked cap `context`. |
 | `adjudicate` | Deterministic checks (`1..32`) | Query + `<=32` temp `input_*`/`req_*`/`case_*` `queryFacts`; returns `PROVEN`/`DENIED`/`UNPROVABLE` + `receiptToken` + `truthNote`. |
 | `verify` | Offline proof & freshness | Verifies `nektarr1.*`/`nektarp1.*`, PR Markdown, `.receipt.json`, `nektar-lawbook/json`, `instance_dag`, `freshness_*`. |
 
@@ -40,12 +40,12 @@ Expose one calm, wallet-free **Memory & Rules** experience across IDEs, 24/7 ass
 
 - **Frozen CLI:** `nektar --help` caps top-level entries at 18: 7 verbs (`setup`, `up`, `down`, `ask`, `remember`, `verify`, `status`) + 3 groups (`memory`, `rules`, `system`); operator commands behind `--help-all`.
 - **Exit Codes:** `0` Success (`Cursor`/`Gemini` JSON-deny) · `1` I/O error · `2` `REFUSED-POLICY` / bad CLI arg · `3` `REFUSED-SIG`/`BUMP`/`TRAJECTORY`/`TRUNCATED-TRAJECTORY`/`RETRACTED`/`TAMPERED`/`REPLAY`/`PARSE`/`NETWORK`/`REORGED-BRANCH` · `4` `REFUSED-UNTRUSTED` signer/root mismatch.
-- **Control Panel & Live Typeahead:** `localapp` (tray idle, `cwd` auto-pin, zero wallet chrome) and `nektar.run` run a `40 ms`-debounced **Typeahead Composer** building Rule Cards live: fragments/questions abstain; matched intents lock templates and skip re-routing; slots bind `agent`, `space`, `zone`, `targets[]`, `limit`/`currency`; gated toggles expand; deterministic `mangle-go` compile + English explanation + dry-run test gate **Save Rule**; unmatched text drops to pruned iLang; a collapsible right-hand **Decision Trace** drawer logs `gate`, `route`, `bind`, `source_span`, `ms`, `LLM calls: 0`.
+- **Control Panel Two-Pane Rules & Multi-Hop Underlines:** `localapp` (tray idle, `cwd` auto-pin, zero wallet chrome) splits **Rules** into two side-by-side panes: left runs a `35 ms`-debounced **Typeahead Composer & Visualizer** underlining triggered words (**Who** amber, **Condition** sky-blue, **Blocked** red, **Where** violet) across 1-hop, parallel, and multi-hop chained circuits (`Who → Hops 1…N → Nektar → Blocked/Allowed`) hiding raw Mangle/iLang; right lists deduplicated **Active Rules** (**Who · Where**, **Import / Export** `nektar-ruleset/v1` + `nektar-lawbook/json`) selecting any rule onto the left visualizer.
 - **Hooks, `Hermes` & `Obsidian`:** Prefetch caps latency at `140 ms` / `1,800` bytes (fail-open, hiding `STALE`/`AGED_OUT`/paused Spaces). `Hermes` blocks unverified outbound `nektarr1.*`; `Obsidian` unlocks `{{NEKTAR_LOCK:...}}` only in RAM.
 
 ## 4. Hard Invariants
 
-- **I1 — Fail-Closed MCP Profile & Docked Zone Ceiling:** Unknown MCP profiles expose read-only tools only; docked clients never access `locked_vault` (`80`) or unsealed projections.
+- **I1 — Fail-Closed MCP Profile & Docked Zone Ceiling:** Unknown MCP profiles expose read-only tools only; docked clients never access `vault` (`80`) or unsealed projections.
   - Chokepoints: `nektar/internal/server` (`NewMCPServerForClient`), `nektar-memory/internal/server` (`NewMCPServerForClient`).
   - Evidence: `TestStdioBridgeUnifiedCompanionMultiplexing`, `TestRunStdioBridgeReconnectKeepsDockedClientClearance`, `TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints`.
 - **I2 — Boiled-Down Wallet-Free Default CLI:** Default `nektar --help` hides off-thesis (`vault`, `automaton`) and operator/wallet commands.
@@ -58,8 +58,8 @@ Expose one calm, wallet-free **Memory & Rules** experience across IDEs, 24/7 ass
   - Chokepoints: `nektar-hermes` (`verify_receipt_token`, `on_transform_llm_output`), `nektar-obsidian` (`RamSecretVault`, `formatLockedStub`).
   - Evidence: `TestOutboundReceiptGuard`, `TestNektarNativeToolsAndApprovalGate`, `TestCrossClientSeams_CodexClaudeObsidianHermes`.
 - **I5 — Zero-Key Typeahead Abstention & Human-Gated Save:** Typeahead abstains on questions/stubs, never auto-arms rules, gates **Save** on deterministic Mangle compile, and defaults to offline local routing.
-  - Chokepoints: `nektar/internal/ilangpack` (`EvaluateRuleTypeahead`), `nektar/internal/server` (`App.Handler`).
-  - Evidence: `TestTypeaheadAbstainsAndLocksTemplateCompoundSlots`, `TestTypeaheadHTTPAndOptionalDecisionEndpointFallback`.
+  - Chokepoints: `nektar/internal/ilangpack` (`EvaluateRuleTypeahead`, `BuildUnifiedRulesOverview`), `nektar/internal/server` (`App.Handler`).
+  - Evidence: `TestTypeaheadAbstainsAndLocksTemplateCompoundSlots`, `TestTypeaheadMultiHopChainedRulesAndOverview`, `TestTypeaheadHTTPAndOptionalDecisionEndpointFallback`.
 
 ## 5. Scope Boundaries & Operator Recovery
 

@@ -5,18 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/render"
-)
-
-var (
-	reDraftByTag    = regexp.MustCompile(`(?i)\bby\s*:\s*[a-z0-9_-]+`)
-	reDraftConfTag  = regexp.MustCompile(`(?i)\bconf\s*:\s*[a-z0-9_-]+`)
-	reDraftOwnerSig = regexp.MustCompile(`(?i)\|?\s*owner_sig\s*:\s*[^|}\s]+`)
 )
 
 // RuleDraft is a quarantined iLang rule drafted by an AI agent (or pasted by a human)
@@ -37,12 +30,16 @@ type RuleDraft struct {
 }
 
 // OwnerCustomRule records an owner-confirmed Zero-LLM rule committed via + Add Rule,
-// preserving append-only provenance and clean Tier-0 revocation.
+// preserving append-only provenance, rule-set attribution, nested sub-rule links, and clean Tier-0 revocation.
 type OwnerCustomRule struct {
 	RuleID        string   `json:"ruleId"`
 	Shard         string   `json:"shard"`
 	TargetShard   string   `json:"targetShard"`
 	Scope         string   `json:"scope"` // "system" | "space"
+	Agent         string   `json:"agent,omitempty"`
+	Prose         string   `json:"prose,omitempty"`
+	RuleSet       string   `json:"ruleSet,omitempty"`
+	UsesRuleIDs   []string `json:"usesRuleIds,omitempty"`
 	TemplateKind  string   `json:"templateKind,omitempty"`
 	TargetPattern string   `json:"targetPattern,omitempty"`
 	ILangSource   string   `json:"ilangSource"`
@@ -61,22 +58,105 @@ func NewRandomID(prefix string) string {
 	return prefix + hex.EncodeToString(b[:])
 }
 
-// SanitizeDraftSourceForAgent strips any forged owner tags and marks the draft tentative.
+// SanitizeDraftSourceForAgent strips any forged owner tags and marks the draft tentative without regex.
 func SanitizeDraftSourceForAgent(raw string) string {
-	s := strings.TrimSpace(raw)
-	s = reDraftOwnerSig.ReplaceAllString(s, "")
-	s = reDraftByTag.ReplaceAllString(s, "by:agent_inferred")
-	s = reDraftConfTag.ReplaceAllString(s, "conf:tentative")
-	return s
+	return rewriteILangProvenanceTags(raw, "agent_inferred", "tentative")
 }
 
-// PromoteDraftSourceToOwner normalizes an approved draft's provenance tags to owner_confirmed.
+// PromoteDraftSourceToOwner normalizes an approved draft's provenance tags to owner_confirmed without regex.
 func PromoteDraftSourceToOwner(raw string) string {
+	return rewriteILangProvenanceTags(raw, "owner_confirmed", "confirmed")
+}
+
+func rewriteILangProvenanceTags(raw, byVal, confVal string) string {
 	s := strings.TrimSpace(raw)
-	s = reDraftOwnerSig.ReplaceAllString(s, "")
-	s = reDraftByTag.ReplaceAllString(s, "by:owner_confirmed")
-	s = reDraftConfTag.ReplaceAllString(s, "conf:confirmed")
-	return s
+	if !strings.Contains(s, "{") || !strings.Contains(s, "}") {
+		return s
+	}
+	var out strings.Builder
+	for len(s) > 0 {
+		lb := strings.IndexByte(s, '{')
+		if lb < 0 {
+			out.WriteString(s)
+			break
+		}
+		rb := strings.IndexByte(s[lb:], '}')
+		if rb < 0 {
+			out.WriteString(s)
+			break
+		}
+		rb += lb
+		out.WriteString(s[:lb+1])
+		var segs []string
+		for seg := range strings.SplitSeq(s[lb+1:rb], "|") {
+			k, _, hasColon := strings.Cut(seg, ":")
+			key := strings.ToLower(strings.TrimSpace(k))
+			switch {
+			case hasColon && key == "owner_sig":
+				continue
+			case hasColon && key == "by":
+				segs = append(segs, "by:"+byVal)
+			case hasColon && key == "conf":
+				segs = append(segs, "conf:"+confVal)
+			default:
+				segs = append(segs, seg)
+			}
+		}
+		out.WriteString(strings.Join(segs, "|"))
+		out.WriteByte('}')
+		s = s[rb+1:]
+	}
+	return out.String()
+}
+
+// RuleDraftPrepInput groups inputs for PrepareRuleDraft.
+type RuleDraftPrepInput struct {
+	Shard, Space, Scope, Prose, Source, Actor, Lang string
+	NowUnix                                         int64
+}
+
+// PrepareRuleDraft normalizes scope/shard, deterministically compiles, and constructs a pending RuleDraft.
+func PrepareRuleDraft(in RuleDraftPrepInput) (RuleDraft, error) {
+	trimmedSrc := strings.TrimSpace(in.Source)
+	if trimmedSrc == "" {
+		return RuleDraft{}, errors.New("ilangSource is required")
+	}
+	sh := strings.TrimSpace(in.Shard)
+	if sh == "" {
+		sh = strings.TrimSpace(in.Space)
+	}
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	if scope != "system" && scope != "space" {
+		if sh == "" || sh == "safety" {
+			scope = "system"
+		} else {
+			scope = "space"
+		}
+	}
+	if sh == "" {
+		sh = "safety"
+	}
+	unit, explained, err := CompileDraftPreview(sh, trimmedSrc, in.Lang)
+	if err != nil {
+		return RuleDraft{}, err
+	}
+	actor := strings.TrimSpace(in.Actor)
+	if actor == "" {
+		actor = "agent"
+	}
+	return RuleDraft{
+		ID:                  NewRandomID("draft-"),
+		Shard:               sh,
+		Scope:               scope,
+		Prose:               strings.TrimSpace(in.Prose),
+		ILangSource:         SanitizeDraftSourceForAgent(trimmedSrc),
+		DraftedBy:           actor,
+		Status:              "pending",
+		CompiledPolicyRules: unit.PolicyDAGRules,
+		CompiledLawRules:    unit.AllLawBookRules(),
+		ExplainedRules:      explained,
+		CreatedAt:           in.NowUnix,
+	}, nil
 }
 
 // CompileDraftPreview deterministically compiles and explains an iLang draft or custom rule.

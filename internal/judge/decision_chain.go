@@ -52,12 +52,7 @@ func (s *Service) computeActiveGraphHash() string {
 	s.mu.RLock()
 	ontH := s.ontologyHead
 	s.mu.RUnlock()
-	return core.ToHex(core.DSHA256(core.Concat(
-		[]byte("nektar:decision-graph:v1"),
-		[]byte(polH),
-		[]byte(":"),
-		[]byte(ontH),
-	)))
+	return core.ToHex(core.DSHA256(core.Concat([]byte("nektar:decision-graph:v1"), []byte(polH), []byte(":"), []byte(ontH))))
 }
 
 // RecordDecision appends a cryptographically chained DecisionTuple T_i into __decisions__
@@ -84,11 +79,7 @@ func (s *Service) RecordDecision(ctx context.Context, in DecisionInput) (*protoc
 			if json.Unmarshal(last.Data, &prev) == nil && prev.DecisionHash != "" {
 				nextSeq = prev.Seq + 1
 				prevHash = prev.DecisionHash
-				priorDecisionLink = &protocol.CausalLink{
-					DecisionHash:  prev.DecisionHash,
-					Role:          protocol.CausalRolePriorDecision,
-					ConsensusTime: prev.ConsensusTime,
-				}
+				priorDecisionLink = &protocol.CausalLink{DecisionHash: prev.DecisionHash, Role: protocol.CausalRolePriorDecision, ConsensusTime: prev.ConsensusTime}
 				break
 			}
 			nextSeq = max(nextSeq, last.Seq+1)
@@ -173,16 +164,10 @@ func (s *Service) recordGroundedAnswerDecision(
 	shards := make([]string, 0, len(refs))
 	links := make([]protocol.CausalLink, 0, len(refs)+len(rcp.RuleRefs)+2)
 	if rcp.PolicyRef != nil {
-		links = append(links, protocol.CausalLink{
-			Ref:  rcp.PolicyRef.String(),
-			Role: protocol.CausalRolePolicy,
-		})
+		links = append(links, protocol.CausalLink{Ref: rcp.PolicyRef.String(), Role: protocol.CausalRolePolicy})
 	}
 	for _, rr := range rcp.RuleRefs {
-		links = append(links, protocol.CausalLink{
-			Ref:  rr.String(),
-			Role: protocol.CausalRoleOntology,
-		})
+		links = append(links, protocol.CausalLink{Ref: rr.String(), Role: protocol.CausalRoleOntology})
 	}
 	for _, ref := range refs {
 		shards = append(shards, ref.Shard)

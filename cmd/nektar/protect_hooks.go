@@ -226,7 +226,8 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 		if remove && fileErr != nil {
 			continue
 		}
-		cmdStr := buildGateHookCommand(exeCmd, tgt.clientFlag, mode, shard, credPath)
+		effCredPath := resolveHarnessOrFallbackCredPath(credPath, tgt.clientFlag)
+		cmdStr := buildGateHookCommand(exeCmd, tgt.clientFlag, mode, shard, effCredPath)
 		var changed bool
 		var err error
 		switch tgt.kind {
@@ -237,7 +238,7 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 		case "antigravity":
 			changed, err = mergeAntigravityGateHookFile(tgt.configPath, cmdStr, remove)
 		case "hermes":
-			changed, err = mergeHermesGateConfigFile(home, tgt.configPath, mode, shard, credPath, remove)
+			changed, err = mergeHermesGateConfigFile(home, tgt.configPath, mode, shard, effCredPath, remove)
 		default:
 			changed, err = mergeMatcherGateHookFile(tgt.configPath, "PreToolUse", cmdStr, remove)
 		}

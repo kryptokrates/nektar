@@ -17,17 +17,26 @@ import (
 	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
-func runMCPBridgeWithCredential(ctx context.Context, credPath, identityPath, serverURL, dataDir, netName string) error {
-	bundle, pw, err := loadAgentCredential(ctx, credPath, identityPath)
+type mcpCredentialBridgeOpts struct {
+	credPath     string
+	identityPath string
+	serverURL    string
+	dataDir      string
+	netName      string
+	clientID     string
+}
+
+func runMCPBridgeWithCredential(ctx context.Context, opts mcpCredentialBridgeOpts) error {
+	bundle, pw, err := loadAgentCredential(ctx, opts.credPath, opts.identityPath)
 	if err != nil {
 		return err
 	}
-	targetURL := strings.TrimSpace(serverURL)
+	targetURL := strings.TrimSpace(opts.serverURL)
 	if targetURL == "" {
 		targetURL = strings.TrimSpace(bundle.ServerURL)
 	}
 	if targetURL == "" {
-		if info, ok := detectDaemon(dataDir, netName); ok && info != nil {
+		if info, ok := detectDaemon(opts.dataDir, opts.netName); ok && info != nil {
 			targetURL = info.URL
 		}
 	}
@@ -36,10 +45,11 @@ func runMCPBridgeWithCredential(ctx context.Context, credPath, identityPath, ser
 	}
 	return server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{
 		DaemonURL:       targetURL,
-		ExpectedNetwork: netName,
+		ExpectedNetwork: opts.netName,
 		BRC104Wallet:    pw,
 		DefaultKeyRing:  bundle.KeyRing,
 		AllowRemote:     true,
+		ClientLabel:     opts.clientID,
 	}, os.Stdin, os.Stdout)
 }
 
@@ -60,7 +70,14 @@ func cmdMCP(args []string) error {
 	defer stop()
 
 	if strings.TrimSpace(*credFlag) != "" {
-		return runMCPBridgeWithCredential(ctx, *credFlag, *identityFlag, *serverFlag, *dataDir, *netName)
+		return runMCPBridgeWithCredential(ctx, mcpCredentialBridgeOpts{
+			credPath:     *credFlag,
+			identityPath: *identityFlag,
+			serverURL:    *serverFlag,
+			dataDir:      *dataDir,
+			netName:      *netName,
+			clientID:     normClient,
+		})
 	}
 
 	effNet := *netName
@@ -109,6 +126,7 @@ func cmdMCP(args []string) error {
 			PinnedDataDir:            pinDir,
 			InitialDaemonFingerprint: server.DaemonFingerprint(info),
 			ResolveToken:             resolveBridgeTok, // re-derive per-client dock token after daemon restarts
+			ClientLabel:              normClient,
 			AutoDiscoverCompanion:    true,
 			CompanionNetwork:         compNet,
 		}, os.Stdin, os.Stdout)

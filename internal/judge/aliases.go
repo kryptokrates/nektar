@@ -87,10 +87,6 @@ var (
 
 func ownerPrincipal() policy.Principal            { return memengine.OwnerPrincipal() }
 func isOperatorPrincipal(p policy.Principal) bool { return memengine.IsOperatorPrincipal(p) }
-func verifyStoredFragmentLeaf(f store.FragmentRecord) bool {
-	return memengine.VerifyStoredFragmentLeaf(f)
-}
-func strictStoredFragmentHDPValid(f store.FragmentRecord) bool {
-	return memengine.StrictStoredFragmentHDPValid(f)
-}
+func verifyStoredFragmentLeaf(f store.FragmentRecord) bool   { return memengine.VerifyStoredFragmentLeaf(f) }
+func strictStoredFragmentHDPValid(f store.FragmentRecord) bool { return memengine.StrictStoredFragmentHDPValid(f) }
 func decodeHex32(s string) []byte { return memengine.DecodeHex32(s) }

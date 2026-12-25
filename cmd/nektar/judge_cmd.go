@@ -96,19 +96,19 @@ func parseAccessZoneFlag(zone string, fallbackTier int) (int, error) {
 		return fallbackTier, nil
 	case "public", "0":
 		return 0, nil
-	case "working_memory", "working-memory", "working", "25":
+	case "context", "working_memory", "working-memory", "working", "25":
 		return 25, nil
-	case "locked_vault", "locked-vault", "locked", "vault", "80":
+	case "vault", "locked_vault", "locked-vault", "locked", "80":
 		return 80, nil
 	default:
-		return 0, fmt.Errorf("invalid -zone %q (expected public, working_memory, or locked_vault)", zone)
+		return 0, fmt.Errorf("invalid -zone %q (expected public, context, or vault)", zone)
 	}
 }
 
 func parseAccessZonesCSV(raw string) ([]int, error) {
 	parts := parseStrCSV(raw)
 	if len(parts) == 0 {
-		return nil, errors.New("at least one Access Zone is required (e.g. public,working_memory)")
+		return nil, errors.New("at least one Access Zone is required (e.g. public,context)")
 	}
 	out := make([]int, 0, len(parts))
 	seen := make(map[int]bool, len(parts))
@@ -129,7 +129,7 @@ func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	tier := fs.Int("tier", 25, "Legacy alias for -zone")
-	zone := fs.String("zone", "", "Access Zone: public | working_memory | locked_vault")
+	zone := fs.String("zone", "", "Access Zone: public | context | vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
@@ -153,7 +153,7 @@ func cmdAssert(args []string) error {
 	atoms := append([]string(nil), flagAtoms...)
 	atoms = append(atoms, pos...)
 	if len(atoms) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar assert [-space <name>] [-zone public|working_memory|locked_vault] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar assert [-space <name>] [-zone public|context|vault] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
 	}
 	effTier, zErr := parseAccessZoneFlag(*zone, *tier)
 	if zErr != nil {
@@ -193,7 +193,7 @@ func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	tier := fs.Int("tier", 25, "Legacy alias for -zone")
-	zone := fs.String("zone", "", "Access Zone: public | working_memory | locked_vault")
+	zone := fs.String("zone", "", "Access Zone: public | context | vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
@@ -216,7 +216,7 @@ func cmdRule(args []string) error {
 	rules := append([]string(nil), flagRules...)
 	rules = append(rules, pos...)
 	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar rule [-space <name>] [-zone public|working_memory|locked_vault] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar rule [-space <name>] [-zone public|context|vault] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
 	}
 	effTier, zErr := parseAccessZoneFlag(*zone, *tier)
 	if zErr != nil {
@@ -315,7 +315,7 @@ func cmdClearance(args []string) error {
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
 	minEp := fs.Uint64("min-epoch", 1, "Minimum GGM epoch bound (inclusive)")
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
-	zonesStr := fs.String("zones", "public,working_memory", "Comma-separated allowed Access Zones (public,working_memory)")
+	zonesStr := fs.String("zones", "public,context", "Comma-separated allowed Access Zones (public,context)")
 	tiersStr := fs.String("tiers", "", "Legacy numeric alias for -zones")
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed topics (Domains)")
 	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Space Rules (e.g. finance>finance/eu)")

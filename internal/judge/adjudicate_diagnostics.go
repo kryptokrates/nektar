@@ -7,6 +7,7 @@ import (
 
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 
 	"github.com/kryptokrates/nektar-core/protocol"
@@ -49,7 +50,7 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	}
 	if !snapshotDefinesPredicate(f.snap, target, extraFacts) {
 		known := collectKnownUnlockedPredicates(f.snap, extraFacts)
-		if sug := suggestPredicateMismatch(target, known); sug != "" {
+		if sug := gatectx.SuggestPredicateMismatch(target, known); sug != "" {
 			return fmt.Sprintf("query predicate %s/%d has no matching facts or rule heads in unlocked space %q (%s)", target.Symbol, target.Arity, f.shard, sug)
 		}
 		return fmt.Sprintf("query predicate %s/%d has no matching facts or rule heads in unlocked space %q", target.Symbol, target.Arity, f.shard)
@@ -116,75 +117,4 @@ func collectKnownUnlockedPredicates(snap *CompiledShardSnapshot, extraFacts []st
 		return out[i].Arity < out[j].Arity
 	})
 	return out
-}
-
-func suggestPredicateMismatch(target ast.PredicateSym, known []ast.PredicateSym) string {
-	var sameName []string
-	bestDist := 3
-	bestSym := ""
-	for _, cand := range known {
-		if cand.Symbol == target.Symbol && cand.Arity != target.Arity {
-			sameName = append(sameName, fmt.Sprintf("%s/%d", cand.Symbol, cand.Arity))
-			continue
-		}
-		if strings.EqualFold(cand.Symbol, target.Symbol) {
-			return fmt.Sprintf("did you mean %s/%d?", cand.Symbol, cand.Arity)
-		}
-		if d := levenshteinBounded(target.Symbol, cand.Symbol, 2); d <= 2 && d < bestDist {
-			bestDist = d
-			bestSym = fmt.Sprintf("%s/%d", cand.Symbol, cand.Arity)
-		}
-	}
-	if len(sameName) > 0 {
-		return fmt.Sprintf("found %s — check argument count", strings.Join(sameName, ", "))
-	}
-	if bestSym != "" {
-		return fmt.Sprintf("did you mean %s?", bestSym)
-	}
-	return ""
-}
-
-func levenshteinBounded(a, b string, maxDist int) int {
-	la, lb := len(a), len(b)
-	diff := la - lb
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff > maxDist {
-		return maxDist + 1
-	}
-	prev := make([]int, lb+1)
-	curr := make([]int, lb+1)
-	for j := 0; j <= lb; j++ {
-		prev[j] = j
-	}
-	for i := 1; i <= la; i++ {
-		curr[0] = i
-		rowMin := curr[0]
-		for j := 1; j <= lb; j++ {
-			cost := 0
-			if a[i-1] != b[j-1] {
-				cost = 1
-			}
-			ins := curr[j-1] + 1
-			del := prev[j] + 1
-			sub := prev[j-1] + cost
-			v := ins
-			if del < v {
-				v = del
-			}
-			if sub < v {
-				v = sub
-			}
-			curr[j] = v
-			if v < rowMin {
-				rowMin = v
-			}
-		}
-		if rowMin > maxDist {
-			return maxDist + 1
-		}
-		prev, curr = curr, prev
-	}
-	return prev[lb]
 }

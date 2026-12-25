@@ -50,19 +50,19 @@ Every item lives at coordinate **`(Space, Domain, Access Zone)`**:
   - **`AGED_OUT`** — Uncorroborated agent note older than 14 days; drops from default recall without erasure.
   - **`SUPERSEDED` / `RETRACTED`** — Replaced by a newer fragment or canceled in the 5-minute `undo` window.
   - **`QUARANTINED`** — External **Memory-Pack** import; readable with provenance after screening, never trusted instructions.
-- **Monotonic `Rules` Hierarchy:** Base prohibitions live in **`Public`**. Higher zones (**`Working Memory`**, **`Locked Vault`**) add private scope rules but can never override a **`Public`** ban.
+- **Monotonic `Rules` Hierarchy:** Base prohibitions live in **`Public`**. Higher zones (**`Context`**, **`Vault`**) add private scope rules but can never override a **`Public`** ban.
 
 ## 3. Five Cross-Cutting System Laws
 
 1. **Zero Probabilistic Logic Inside the Trust Boundary:** No LLM, embedding, float, wall-clock guess, or network lookup runs during rule evaluation or offline proof replay.
 2. **Fast Open Reads, Strict Closed Writes:** Prompt prefetch (`<140 ms`) **fails open** on timeout so editors stay responsive. Writes, destructive tools, **Secret Doors**, imports, and spends **always fail closed**.
 3. **Fragment Authority Over File Paths:** Governance evaluates fragment provenance, content, and **Access Zone** — never caller filenames or symlinks.
-4. **Keyless Least Privilege:** Teammates and offline audits hold bounded **Handoff Keys** (`Space + Domain + Zone + Epochs`) with zero master-key or **Locked Vault** access.
+4. **Keyless Least Privilege:** Teammates and offline audits hold bounded **Handoff Keys** (`Space + Domain + Zone + Epochs`) with zero master-key or **Vault** access.
 5. **Offline Survival & Markdown Exit:** Running `--offline` breaks zero local **Memory**, **Rules**, or verification guarantees; plain Markdown reconstructs anytime.
 
 ## 4. Three Core Loops (+ Optional Creator Callout)
 
-- **Loop A — Save, Isolate & Drift-Check:** Save note → siphon `> [!LOCK]` into **Locked Vault**, swap inline keys to **Secret Doors**, mirror safe declarations to **Rules** → timestamp 32-byte hash after 5m `undo` → verify cited files in `<2 ms` on recall.
+- **Loop A — Save, Isolate & Drift-Check:** Save note → siphon `> [!LOCK]` into **Vault**, swap inline keys to **Secret Doors**, mirror safe declarations to **Rules** → timestamp 32-byte hash after 5m `undo` → verify cited files in `<2 ms` on recall.
 - **Loop B — Block Poison & Obfuscated Tools:** Canonicalize launchers, flags, and symlinks, guard protected config/secrets, and require `PROVEN` from **Rules** (`DENIED` or `UNPROVABLE` blocks with explanation).
 - **Loop C — Handoff, Device Sync & Exit:** Mint expiring **Handoff Keys** or `Public` **Memory-Packs**, sync owned machines E2EE, or materialize read-only Markdown/Obsidian folders.
 - *Optional Creator Expansion:* Expose a **`Public`** slice via a **Live Oracle** answering paid queries while keeping source notes local.

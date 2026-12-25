@@ -24,6 +24,7 @@ const maxStaticResourceItems = 16
 func registerMCPResourcesAndPrompts(srv *mcp.Server, tb *Toolbox) {
 	registerMCPStaticResources(srv, tb)
 	registerMCPMemoryResourceTemplates(srv, tb)
+	registerBridgedMemoryUIResources(srv, tb)
 	registerMCPWorkflowPrompts(srv)
 }
 
@@ -72,6 +73,36 @@ func (tb *Toolbox) companionBaseURLAndToken() (string, string) {
 	}
 	tok := readCompanionMemoryTokenWithDataDir(netName, pinnedDir)
 	return strings.TrimRight(rawURL, "/"), tok
+}
+
+func (tb *Toolbox) fetchCompanionResourceRawText(ctx context.Context, path string) (string, bool) {
+	baseURL, tok := tb.companionBaseURLAndToken()
+	if baseURL == "" {
+		return "", false
+	}
+	cCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cCtx, http.MethodGet, baseURL+path, nil)
+	if err != nil {
+		return "", false
+	}
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	hc := &http.Client{Timeout: 1200 * time.Millisecond}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil || len(body) == 0 {
+		return "", false
+	}
+	return string(body), true
 }
 
 func (tb *Toolbox) fetchCompanionResourceJSON(ctx context.Context, path string) (map[string]any, bool) {
@@ -178,7 +209,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 		}
 		return jsonResourceResult(req.Params.URI, map[string]any{
 			"count": len(slim),
-			"zones": []string{"public", "working_memory", "locked_vault"},
+			"zones": []string{"public", "context", "vault"},
 			"items": slim,
 		}), nil
 	})
@@ -209,7 +240,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://hygiene",
 		Name:        "Memory Hygiene & Drift Summary",
-		Description: "Compact workspace drift, stale-note, and Locked Vault isolation health summary (<4 KB).",
+		Description: "Compact workspace drift, stale-note, and Vault isolation health summary (<4 KB).",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		if comp, ok := tb.fetchCompanionResourceJSON(ctx, "/v1/hygiene/summary"); ok {
@@ -407,6 +438,13 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	})
 }
 
+func userPromptResult(desc, text string) (*mcp.GetPromptResult, error) {
+	return &mcp.GetPromptResult{
+		Description: desc,
+		Messages:    []*mcp.PromptMessage{{Role: mcp.Role("user"), Content: &mcp.TextContent{Text: text}}},
+	}, nil
+}
+
 func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "adjudicate_action",
@@ -418,15 +456,8 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		q := req.Params.Arguments["queryAtom"]
 		space := firstNonEmpty(req.Params.Arguments["space"], req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "default")
-		return &mcp.GetPromptResult{
-			Description: "Formally adjudicate a ground Mangle query atom",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call adjudicate with {space:%q, queryAtom:%q, maxZone:\"working_memory\"}.\n2. Report the exact deterministic verdict (PROVEN, DENIED, or UNPROVABLE).\n3. Cite receiptToken ONLY when returned verbatim by adjudicate; if UNPROVABLE, maintain epistemic silence.", space, q),
-				},
-			}},
-		}, nil
+		return userPromptResult("Formally adjudicate a ground Mangle query atom",
+			fmt.Sprintf("1. Call adjudicate with {space:%q, queryAtom:%q, maxZone:\"context\"}.\n2. Report the exact deterministic verdict (PROVEN, DENIED, or UNPROVABLE).\n3. Cite receiptToken ONLY when returned verbatim by adjudicate; if UNPROVABLE, maintain epistemic silence.", space, q))
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
@@ -439,39 +470,25 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		space := firstNonEmpty(req.Params.Arguments["space"], req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "project")
 		goal := req.Params.Arguments["goal"]
-		return &mcp.GetPromptResult{
-			Description: "Author typed facts, Public-zone bans, and Working Memory rules via `rules`",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("In Space %q for goal %q:\n1. Call rules {action:\"schema\", space:%q, maxZone:\"working_memory\"} to inspect existing predicates.\n2. Save typed ground Mangle atoms via rules {action:\"add_facts\", space:%q, zone:\"working_memory\", atoms:[...]}.\n3. Save base bans in Public (zone:\"public\") and allow rules in Working Memory (zone:\"working_memory\") via rules {action:\"add_rules\", space:%q, entries:[...]}, then test positive and negative cases with adjudicate.", space, goal, space, space, space),
-				},
-			}},
-		}, nil
+		return userPromptResult("Author typed facts, Public-zone bans, and Context rules via `rules`",
+			fmt.Sprintf("In Space %q for goal %q:\n1. Call rules {action:\"schema\", space:%q, maxZone:\"context\"} to inspect existing predicates.\n2. Save typed ground Mangle atoms via rules {action:\"add_facts\", space:%q, zone:\"context\", atoms:[...]}.\n3. Save base bans in Public (zone:\"public\") and allow rules in Context (zone:\"context\") via rules {action:\"add_rules\", space:%q, entries:[...]}, then test positive and negative cases with adjudicate.", space, goal, space, space, space))
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "verify_receipt",
-		Description: "Verify a nektarr1.* / nektarp1.* proof token, PR proof Markdown block, proof JSON bundle, or signed .zip snapshot offline.",
+		Description: "Verify a nektarr1.* / nektarp1.* proof token, PR proof Markdown block, proof JSON bundle, or signed nektar-lawbook/json snapshot offline.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "token", Description: "nektarr1.* / nektarp1.* proof token or PR proof Markdown", Required: true},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		tok := firstNonEmpty(req.Params.Arguments["token"], req.Params.Arguments["receipt"])
-		return &mcp.GetPromptResult{
-			Description: "Independently verify selective-disclosure provenance offline",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call verify {token:%q} to check signatures, Merkle paths, and derivation integrity.\n2. Report the verified outcome and TruthNote honestly in plain English (recorded + unaltered + derivable, never external real-world truth).", tok),
-				},
-			}},
-		}, nil
+		return userPromptResult("Independently verify selective-disclosure provenance offline",
+			fmt.Sprintf("1. Call verify {token:%q} to check signatures, Merkle paths, and derivation integrity.\n2. Report the verified outcome and TruthNote honestly in plain English (recorded + unaltered + derivable, never external real-world truth).", tok))
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "remember_fix",
-		Description: "Save a verified root-cause bugfix or architectural decision into Memory Working Memory so all connected local agents reuse it.",
+		Description: "Save a verified root-cause bugfix or architectural decision into Context so all connected local agents reuse it.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "summary", Description: "Root cause and fix summary to remember", Required: true},
 			{Name: "space", Description: "Optional memory space (default: active project)", Required: false},
@@ -479,15 +496,8 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
 		sum := req.Params.Arguments["summary"]
-		return &mcp.GetPromptResult{
-			Description: "Save a durable fix or decision to Memory Working Memory",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call recall {space:%q, query:%q} to check if an older note should be superseded.\n2. Call remember {space:%q, zone:\"working_memory\", text:%q} (pass `supersedes` if updating an older note; wrap any secrets in `> [!LOCK]` callouts or `[LOCK]...[/LOCK]`).", sp, sum, sp, sum),
-				},
-			}},
-		}, nil
+		return userPromptResult("Save a durable fix or decision to Context",
+			fmt.Sprintf("1. Call recall {space:%q, query:%q} to check if an older note should be superseded.\n2. Call remember {space:%q, zone:\"context\", text:%q} (pass `supersedes` if updating an older note; wrap any secrets in `> [!LOCK]` callouts or `[LOCK]...[/LOCK]`).", sp, sum, sp, sum))
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
@@ -498,15 +508,8 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
-		return &mcp.GetPromptResult{
-			Description: "Audit Memory workspace drift and memory hygiene",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call hygiene {action:\"verify_workspace\", space:%q} and hygiene {action:\"summary\", space:%q}.\n2. Summarize any drifted code-pinned notes or contradictions in plain English and offer to confirm, update, or refute them.", sp, sp),
-				},
-			}},
-		}, nil
+		return userPromptResult("Audit Memory workspace drift and memory hygiene",
+			fmt.Sprintf("1. Call hygiene {action:\"verify_workspace\", space:%q} and hygiene {action:\"summary\", space:%q}.\n2. Summarize any drifted code-pinned notes or contradictions in plain English and offer to confirm, update, or refute them.", sp, sp))
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
@@ -519,15 +522,8 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
 		lb := firstNonEmpty(req.Params.Arguments["ruleSpace"], req.Params.Arguments["ledger"], sp)
-		return &mcp.GetPromptResult{
-			Description: "Build and offline-verify a PR proof block",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call handoff {action:\"pr_proof\", space:%q} (and adjudicate against Space %q if safety rules apply).\n2. Call verify {markdown:\"<generated PR proof>\"} to confirm every embedded nektarr1.* proof verifies offline before sharing.", sp, lb),
-				},
-			}},
-		}, nil
+		return userPromptResult("Build and offline-verify a PR proof block",
+			fmt.Sprintf("1. Call handoff {action:\"pr_proof\", space:%q} (and adjudicate against Space %q if safety rules apply).\n2. Call verify {markdown:\"<generated PR proof>\"} to confirm every embedded nektarr1.* proof verifies offline before sharing.", sp, lb))
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
@@ -538,15 +534,35 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
-		return &mcp.GetPromptResult{
-			Description: "Create a clean session handoff packet without leaking Locked Vault secrets",
-			Messages: []*mcp.PromptMessage{{
-				Role: mcp.Role("user"),
-				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call handoff {action:\"handoff_review\", space:%q} and handoff {action:\"boot_packet\", space:%q}.\n2. Present a concise, secret-free handoff summary for the next session.", sp, sp),
-				},
-			}},
-		}, nil
+		return userPromptResult("Create a clean session handoff packet without leaking Vault secrets",
+			fmt.Sprintf("1. Call handoff {action:\"handoff_review\", space:%q} and handoff {action:\"boot_packet\", space:%q}.\n2. Present a concise, secret-free handoff summary for the next session.", sp, sp))
+	})
+}
+
+func registerBridgedMemoryUIResources(srv *mcp.Server, tb *Toolbox) {
+	const a2uiCatalog = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+	addA2UI := func(uri, name, title, desc, tpl string) {
+		srv.AddResource(&mcp.Resource{URI: uri, Name: name, Title: title, Description: desc, MIMEType: "application/a2ui+json"},
+			func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+				return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, MIMEType: "application/a2ui+json", Text: tpl}}}, nil
+			})
+	}
+	addA2UI("a2ui://nektar/memory", "nektar_memory_a2ui", "Nektar Memory A2UI v1.0 Surface",
+		"Declarative A2UI v1.0 layout template for Context and Public AI memories across all Spaces.",
+		`[{"version":"1.0","createSurface":{"surfaceId":"nektar-memory","catalogId":"`+a2uiCatalog+`"}},{"version":"1.0","updateComponents":{"surfaceId":"nektar-memory","components":[{"id":"root","component":"Column","children":["surface_title","cards_list"]},{"id":"surface_title","component":"Text","text":"Nektar Memory (Context · Public)","variant":"h3"},{"id":"cards_list","component":"List","items":{"@path":"/items"},"itemTemplate":"memory_card"},{"id":"memory_card","component":"Card","child":"card_body"},{"id":"card_body","component":"Text","text":{"@path":"text"}}]}}]`)
+	addA2UI("a2ui://nektar/vault", "nektar_vault_a2ui", "Nektar Vault A2UI v1.0 Surface",
+		"Declarative A2UI v1.0 layout template for isolated Vault secret handles.",
+		`[{"version":"1.0","createSurface":{"surfaceId":"nektar-vault","catalogId":"`+a2uiCatalog+`"}},{"version":"1.0","updateComponents":{"surfaceId":"nektar-vault","components":[{"id":"root","component":"Column","children":["vault_title","vault_list"]},{"id":"vault_title","component":"Text","text":"Nektar Vault","variant":"h3"},{"id":"vault_list","component":"List","items":{"@path":"/items"},"itemTemplate":"vault_row"},{"id":"vault_row","component":"Card","child":"vault_name"},{"id":"vault_name","component":"Text","text":{"@path":"name"}}]}}]`)
+	srv.AddResource(&mcp.Resource{
+		URI: "ui://nektar/memory", Name: "nektar_memory_app", Title: "Nektar Memory & Vault App",
+		Description: "Interactive Memory (Context · Public) and Vault surface across all Spaces.",
+		MIMEType:    "text/html;profile=mcp-app", Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": false}},
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		html, ok := tb.fetchCompanionResourceRawText(ctx, "/v1/ui/memory")
+		if !ok {
+			html = "<!doctype html><html><body style='font-family:system-ui;padding:16px'>Start <code>nektar up</code> to load Nektar Memory &amp; Vault.</body></html>"
+		}
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, MIMEType: "text/html;profile=mcp-app", Text: html}}}, nil
 	})
 }
 

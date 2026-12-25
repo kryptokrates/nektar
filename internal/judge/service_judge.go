@@ -13,6 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -62,6 +63,9 @@ type Service struct {
 	issuerHeadLoaded  bool
 	issuerHead        IssuerTransparencyHead
 	ruleDraftMu       sync.Mutex
+	gateHitsMu        sync.Mutex
+	gateHits          map[string]int
+	chainRuntime      *ilangpack.ChainRuntimeTracker
 	stateFragCacheMu  sync.Mutex
 	stateFragCaches   map[string]*shardStateFragCache
 
@@ -80,6 +84,40 @@ func (s *Service) Base() *memengine.Service {
 		return nil
 	}
 	return s.Service
+}
+
+// RecordGateTriggerHit increments the runtime rule-enforcement counter for canonicalTarget.
+func (s *Service) RecordGateTriggerHit(canonicalTarget string) {
+	if s == nil {
+		return
+	}
+	t := strings.ToLower(strings.TrimSpace(canonicalTarget))
+	if t == "" {
+		return
+	}
+	s.gateHitsMu.Lock()
+	defer s.gateHitsMu.Unlock()
+	if s.gateHits == nil {
+		s.gateHits = make(map[string]int)
+	}
+	s.gateHits["target:"+t]++
+}
+
+// SnapshotGateTriggerHits returns a defensive copy of runtime rule trigger counts.
+func (s *Service) SnapshotGateTriggerHits() map[string]int {
+	if s == nil {
+		return nil
+	}
+	s.gateHitsMu.Lock()
+	defer s.gateHitsMu.Unlock()
+	if len(s.gateHits) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(s.gateHits))
+	for k, v := range s.gateHits {
+		out[k] = v
+	}
+	return out
 }
 
 func validateInitialPolicyDAG(dag *policy.PolicyDAG, err error) (*policy.PolicyDAG, error) {
@@ -158,6 +196,7 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		rules:          rules,
 		offers:         offers.NewStore(base.DB()),
 		shardCache:     newCompiledShardCache(compiledShardCacheMaxEntries),
+		chainRuntime:   ilangpack.NewChainRuntimeTracker(),
 		unattendedMode: base.UnattendedMode(),
 		db:             base.DB(),
 		port:           base.Chain(),

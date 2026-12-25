@@ -2,10 +2,11 @@ package ilangpack
 
 import (
 	"fmt"
-	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
 const (
@@ -21,6 +22,7 @@ type TypeaheadRequest struct {
 	Space           string                `json:"space,omitempty"`
 	LockedTemplate  string                `json:"lockedTemplate,omitempty"`
 	AvailableAgents []string              `json:"availableAgents,omitempty"`
+	AvailableRules  []SubRuleCandidate    `json:"availableRules,omitempty"`
 	Lang            string                `json:"lang,omitempty"`
 	Overrides       *TypeaheadOverrides   `json:"overrides,omitempty"`
 	ExternalScores  *TypeaheadModelScores `json:"externalScores,omitempty"`
@@ -29,30 +31,39 @@ type TypeaheadRequest struct {
 
 // TypeaheadOverrides lets the live card UI toggle gated optional slots without re-typing prose.
 type TypeaheadOverrides struct {
-	TemplateKind string                `json:"templateKind,omitempty"`
-	Agent        *string               `json:"agent,omitempty"`
-	Scope        string                `json:"scope,omitempty"` // "system" | "space"
-	Space        string                `json:"space,omitempty"`
-	Targets      []TypeaheadTargetSlot `json:"targets,omitempty"`
-	LimitAmount  string                `json:"limitAmount,omitempty"`
-	Currency     string                `json:"currency,omitempty"`
-	ILangSource  string                `json:"ilangSource,omitempty"`
+	TemplateKind string                  `json:"templateKind,omitempty"`
+	Agent        *string                 `json:"agent,omitempty"`
+	Scope        string                  `json:"scope,omitempty"` // "system" | "space"
+	Space        string                  `json:"space,omitempty"`
+	Conditions   []TypeaheadConditionHop `json:"conditions,omitempty"`
+	Targets      []TypeaheadTargetSlot   `json:"targets,omitempty"`
+	LimitAmount  string                  `json:"limitAmount,omitempty"`
+	Currency     string                  `json:"currency,omitempty"`
+	ILangSource  string                  `json:"ilangSource,omitempty"`
 }
 
-// TypeaheadModelScores carries optional calibrated scores supplied by an external Decision Model.
+// TypeaheadModelScores carries calibrated DecisionBatch predictions from Jev, OpenJev, or Gemini Decisions.
 type TypeaheadModelScores struct {
-	Backend        string             `json:"backend"`
-	NeedsRule      *float64           `json:"needsRule,omitempty"`
-	TemplateScores map[string]float64 `json:"templateScores,omitempty"`
+	Backend        string                  `json:"backend"`
+	NeedsRule      *float64                `json:"needsRule,omitempty"`
+	TemplateScores map[string]float64      `json:"templateScores,omitempty"`
+	Agent          string                  `json:"agent,omitempty"`
+	Space          string                  `json:"space,omitempty"`
+	Conditions     []TypeaheadConditionHop `json:"conditions,omitempty"`
+	Targets        []TypeaheadTargetSlot   `json:"targets,omitempty"`
 }
 
-// TypeaheadTargetSlot represents one bound target (primary or gated optional compound rule).
+// TypeaheadTargetSlot represents one bound target capability (primary or gated optional compound rule).
 type TypeaheadTargetSlot struct {
-	Kind     string `json:"kind"`
-	Label    string `json:"label"`
-	Target   string `json:"target"`
-	Optional bool   `json:"optional,omitempty"`
-	Enabled  bool   `json:"enabled"`
+	Kind         string   `json:"kind"`
+	Label        string   `json:"label"`
+	Target       string   `json:"target"`
+	Exclusions   []string `json:"exclusions,omitempty"`
+	Optional     bool     `json:"optional,omitempty"`
+	Enabled      bool     `json:"enabled"`
+	SubRuleID    string   `json:"subRuleId,omitempty"`
+	SubRuleTitle string   `json:"subRuleTitle,omitempty"`
+	AntiBypass   []string `json:"antiBypass,omitempty"`
 }
 
 // TypeaheadDryRunCheck records a deterministic PolicyDAG / pack self-test preview before Save.
@@ -71,7 +82,9 @@ type TypeaheadRuleCard struct {
 	Agent          string                   `json:"agent,omitempty"`
 	Scope          string                   `json:"scope"` // "system" | "space"
 	Space          string                   `json:"space"`
-	Zone           string                   `json:"zone"` // "public" | "working_memory"
+	Zone           string                   `json:"zone"` // "public" | "context"
+	UsesRuleIDs    []string                 `json:"usesRuleIds,omitempty"`
+	Conditions     []TypeaheadConditionHop  `json:"conditions,omitempty"`
 	Targets        []TypeaheadTargetSlot    `json:"targets,omitempty"`
 	LimitAmount    string                   `json:"limitAmount,omitempty"`
 	Currency       string                   `json:"currency,omitempty"`
@@ -84,7 +97,7 @@ type TypeaheadRuleCard struct {
 	BlockingReason string                   `json:"blockingReason,omitempty"`
 }
 
-// TypeaheadTraceStep is one auditable step shown in the right-hand Decision Trace drawer.
+// TypeaheadTraceStep is one auditable step in the deterministic Typeahead pipeline.
 type TypeaheadTraceStep struct {
 	ID         string  `json:"id"`
 	Kind       string  `json:"kind"` // "gate" | "route" | "bind" | "gated_part" | "compile"
@@ -95,20 +108,31 @@ type TypeaheadTraceStep struct {
 	ElapsedMS  float64 `json:"elapsedMs"`
 }
 
+// TypeaheadHighlightSpan marks a rune offset range [Start, End) in raw Input
+// triggered by semantic role ("who" | "cond" | "what" | "where") for inline color underlining.
+type TypeaheadHighlightSpan struct {
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+	Role  string `json:"role"` // "who" | "cond" | "what" | "where"
+	Text  string `json:"text"`
+}
+
 // TypeaheadResult is the complete live Typeahead response (`abstained` | `card` | `fallback_ilang`).
 type TypeaheadResult struct {
-	OK             bool                 `json:"ok"`
-	Status         string               `json:"status"` // "abstained" | "card" | "fallback_ilang"
-	Backend        string               `json:"backend"`
-	RouterSkipped  bool                 `json:"routerSkipped,omitempty"`
-	AbstainReason  string               `json:"abstainReason,omitempty"`
-	TemplateKind   string               `json:"templateKind,omitempty"`
-	TemplateLabel  string               `json:"templateLabel,omitempty"`
-	Confidence     float64              `json:"confidence,omitempty"`
-	Card           *TypeaheadRuleCard   `json:"card,omitempty"`
-	FallbackHints  []string             `json:"fallbackHints,omitempty"`
-	Trace          []TypeaheadTraceStep `json:"trace"`
-	TotalElapsedMS float64              `json:"totalElapsedMs"`
+	OK                bool                     `json:"ok"`
+	Status            string                   `json:"status"` // "abstained" | "card" | "fallback_ilang"
+	Backend           string                   `json:"backend"`
+	RouterSkipped     bool                     `json:"routerSkipped,omitempty"`
+	AbstainReason     string                   `json:"abstainReason,omitempty"`
+	TemplateKind      string                   `json:"templateKind,omitempty"`
+	TemplateLabel     string                   `json:"templateLabel,omitempty"`
+	Confidence        float64                  `json:"confidence,omitempty"`
+	Card              *TypeaheadRuleCard       `json:"card,omitempty"`
+	PendingConditions []TypeaheadConditionHop  `json:"pendingConditions,omitempty"`
+	FallbackHints     []string                 `json:"fallbackHints,omitempty"`
+	Highlights        []TypeaheadHighlightSpan `json:"highlights,omitempty"`
+	Trace             []TypeaheadTraceStep     `json:"trace"`
+	TotalElapsedMS    float64                  `json:"totalElapsedMs"`
 }
 
 type ruleTemplateMeta struct {
@@ -131,28 +155,6 @@ var typeaheadTemplateCatalog = []ruleTemplateMeta{
 	{id: "spend_limit", label: "Cap autonomous spending", tool: "spend", sampleSafe: "1"},
 }
 
-var (
-	reQuestionLead     = regexp.MustCompile(`(?i)^\s*(?:what|how|why|when|where|who|which|does|is|are|can\s+you\s+explain|explain|tell\s+me)\b`)
-	reRuleVerb         = regexp.MustCompile(`(?i)\b(?:block|forbid|never|ban|prevent|stop|disallow|deny|restrict|protect|lock|cap|limit|require|only\s+allow|don't\s+let|do\s+not\s+let|must\s+not)\b`)
-	reSpendCap         = regexp.MustCompile(`(?i)(?:\$\s*(\d+)|(\d+)\s*(eur|euro|euros|usd|dollars?|chf|sats?|satoshis?)\b|(?:cap|limit|budget|max(?:\s+spend)?)\D{0,18}(\d+))`)
-	reVerbCmd          = regexp.MustCompile(`(?i)\b(?:run|running|exec|execute|executing|command|shell|bash|terminal)\b`)
-	reVerbWrite        = regexp.MustCompile(`(?i)\b(?:edit|editing|write|writing|modify|modifying|overwrite|overwriting|protect|protecting)\b`)
-	reVerbRead         = regexp.MustCompile(`(?i)\b(?:read|reading|view|viewing|inspect|inspecting|open|opening|access|accessing)\b`)
-	reVerbDelete       = regexp.MustCompile(`(?i)\b(?:delete|deleting|remove|removing|erase|erasing|wipe|wiping)\b`)
-	reVerbCap          = regexp.MustCompile(`(?i)\b(?:cap|limit|budget|spend|spending|euro|euros|dollar|dollars|satoshi|sats)\b`)
-	reSpaceScoped      = regexp.MustCompile(`(?i)\b(?:in|for|on)\s+(?:space\s*[:=]?\s*)?([a-z0-9][a-z0-9_-]{1,31})\b(?:\s+space\b)?`)
-	reDomainTarget     = regexp.MustCompile(`(?i)\b(?:https?://)?([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s,;)]*)?)`)
-	reQuotedTarget     = regexp.MustCompile("`([^`]+)`|\"([^\"]+)\"|'([^']+)'")
-	reDoorIdent        = regexp.MustCompile(`\b([A-Z][A-Z0-9_]{2,})\b`)
-	reMCPIdent         = regexp.MustCompile(`\b(mcp__[A-Za-z0-9_.-]+)\b`)
-	reCompoundClause   = regexp.MustCompile(`(?i)\b(?:and|or|,)\s+(?:also\s+)?(read(?:ing)?|view(?:ing)?|open(?:ing)?|write|writ(?:e|ing)|edit(?:ing)?|modify(?:ing)?|delet(?:e|ing)|remov(?:e|ing)|rm|run(?:ning)?|exec(?:ut(?:e|ing))?|call(?:ing)?|visit(?:ing)?|fetch(?:ing)?)\s+([^\s,;]+(?:\s+[^\s,;]+)?)`)
-	reTargetAfterVerb  = regexp.MustCompile(`(?i)\b(?:run(?:ning)?|exec(?:ut(?:e|ing))?|command|edit(?:ing)?|modif(?:y|ying)|touch(?:ing)?|writ(?:e|ing)|overwrit(?:e|ing)|protect(?:ing)?|read(?:ing)?|view(?:ing)?|open(?:ing)?|access(?:ing)?|delet(?:e|ing)|remov(?:e|ing)|erasing|fetch(?:ing)?|visit(?:ing)?|connect(?:ing)?\s+to|call(?:ing)?|lock(?:ing)?|block(?:ing)?|forbid(?:ding)?|ban(?:ning)?|prevent(?:ing)?(?:\s+from)?|stop(?:ping)?(?:\s+from)?)\s+(?:the\s+)?(?:file|folder|command|cmd|site|website|domain|url|tool|mcp|secret|door|key)?\s*(.+)`)
-	reKnownFileOrPath  = regexp.MustCompile(`(?i)(?:^|\s)([.~]?[a-z0-9_.-]*(?:/[a-z0-9_.*-]+)+|\.(?:env|ssh|aws|npmrc|git|hermes)[a-z0-9_./-]*|[a-z0-9_-]+\.(?:md|env|json|yaml|yml|key|sqlite|txt|sh|py|go|ts|js))(?:\s|$|[,;])`)
-	reKnownShellCmd    = regexp.MustCompile(`(?i)\b(rm\s+-rf|rm\s+-fr|git\s+push(?:\s+(?:--force|-f|\+\S+))?|sudo\b[^\s,;]*(?:\s+[^\s,;]+)?|curl\s*\|\s*(?:ba)?sh|chmod\b[^\s,;]*|dd\s+if=[^\s,;]+|terraform\s+destroy)\b`)
-	reNonSlug          = regexp.MustCompile(`[^A-Z0-9]+`)
-	knownAgentKeywords = []string{"hermes", "openclaw", "claude", "cursor", "codex", "gemini", "cron-worker", "chat-agent"}
-)
-
 func templateMetaByID(id string) (ruleTemplateMeta, bool) {
 	for _, m := range typeaheadTemplateCatalog {
 		if m.id == id {
@@ -162,14 +164,14 @@ func templateMetaByID(id string) (ruleTemplateMeta, bool) {
 	return ruleTemplateMeta{}, false
 }
 
-// EvaluateRuleTypeahead runs the zero-key two-phase Typeahead pipeline over natural English
-// (`gate:needs_rule` -> `route:template` -> compound slot binding -> deterministic mangle-go compile + self-test).
+// EvaluateRuleTypeahead runs the zero-regex Typeahead AST + optional Jev/Gemini DecisionBatch pipeline
+// (`gate:needs_rule` -> `route:template` -> nested/chained capability binding -> deterministic mangle-go compile + self-test).
 func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	thresh := req.Threshold
 	if thresh <= 0 || thresh >= 1 {
 		thresh = DefaultTypeaheadTemplateThreshold
 	}
-	backend := "RuleStandIn (local)"
+	backend := "CapabilityAST (local)"
 	if req.ExternalScores != nil && strings.TrimSpace(req.ExternalScores.Backend) != "" {
 		backend = strings.TrimSpace(req.ExternalScores.Backend)
 	}
@@ -179,12 +181,13 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 		defaultSpace = "personal"
 	}
 
-	trace := make([]TypeaheadTraceStep, 0, 8)
-	gateScore, gateSpan, gateReason := scoreNeedsRuleGate(raw)
+	trace := make([]TypeaheadTraceStep, 0, 10)
+	chainSplit := splitChainedRule(raw, req.AvailableAgents, req.AvailableRules)
+	gateScore, gateSpan, gateReason := scoreNeedsRuleGate(raw, chainSplit)
 	if req.ExternalScores != nil && req.ExternalScores.NeedsRule != nil {
 		gateScore = clampUnit(*req.ExternalScores.NeedsRule)
 	}
-	needsRule := gateScore >= DefaultTypeaheadGateThreshold
+	needsRule := gateScore >= DefaultTypeaheadGateThreshold && !chainSplit.AwaitingFinalStep
 	gateAns := "no"
 	if needsRule {
 		gateAns = "yes"
@@ -198,13 +201,35 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	})
 
 	if !needsRule && (req.Overrides == nil || strings.TrimSpace(req.Overrides.ILangSource) == "") {
+		var hl []TypeaheadHighlightSpan
+		if (gateScore >= 0.25 || chainSplit.IsChained) && raw != "" && !isQuestionInputLex(raw) {
+			appendDetectedContextTrace(&trace, raw, defaultSpace, req.AvailableAgents)
+			hl = computeTypeaheadHighlightsWithChain(req.Input, nil, chainSplit.Conditions, chainSplit.IsChained, req.AvailableAgents)
+		}
 		return TypeaheadResult{
 			OK: true, Status: "abstained", Backend: backend, AbstainReason: gateReason,
-			Confidence: gateScore, Trace: trace,
+			Confidence: gateScore, PendingConditions: chainSplit.Conditions, Highlights: hl, Trace: trace,
 		}
 	}
 
-	tplKind, tplScore, routerSkipped, _ := resolveTypeaheadTemplate(raw, req)
+	routeInput := raw
+	routeReq := req
+	if chainSplit.IsChained && strings.TrimSpace(chainSplit.ActionClause) != "" {
+		routeInput = chainSplit.ActionClause
+		routeReq.LockedTemplate = ""
+	}
+	tplKind, tplScore, routerSkipped, _ := resolveTypeaheadTemplate(routeInput, routeReq)
+	if tplScore <= 0.10 && !routerSkipped && (req.Overrides == nil || req.Overrides.TemplateKind == "") {
+		appendDetectedContextTrace(&trace, raw, defaultSpace, req.AvailableAgents)
+		return TypeaheadResult{
+			OK: true, Status: "abstained", Backend: backend,
+			AbstainReason:     "Keep typing what action, file, command, or limit to enforce",
+			Confidence:        gateScore,
+			PendingConditions: chainSplit.Conditions,
+			Highlights:        computeTypeaheadHighlightsWithChain(req.Input, nil, chainSplit.Conditions, chainSplit.IsChained, req.AvailableAgents),
+			Trace:             trace,
+		}
+	}
 	trace = append(trace, TypeaheadTraceStep{
 		ID: "route:template", Kind: "route",
 		Question:   "Which rule template matches?",
@@ -227,38 +252,55 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 		tplKind = meta.id
 	}
 
-	card := buildTypeaheadCard(raw, defaultSpace, meta, req, &trace)
+	card := buildTypeaheadCard(raw, defaultSpace, meta, req, chainSplit, &trace)
 	return TypeaheadResult{
 		OK: true, Status: "card", Backend: backend, RouterSkipped: routerSkipped,
 		TemplateKind: tplKind, TemplateLabel: meta.label, Confidence: tplScore,
-		Card: card, Trace: trace,
+		Card:       card,
+		Highlights: computeTypeaheadHighlightsWithChain(req.Input, card, card.Conditions, chainSplit.IsChained || len(card.Conditions) > 0, req.AvailableAgents),
+		Trace:      trace,
 	}
 }
 
-func scoreNeedsRuleGate(raw string) (float64, string, string) {
+func scoreNeedsRuleGate(raw string, chainSplit parsedChainSplit) (float64, string, string) {
 	if raw == "" {
 		return 0.0, "", "type a plain-English rule to begin (e.g. \"Never let Hermes run rm -rf\")"
 	}
-	words := strings.Fields(raw)
-	if reQuestionLead.MatchString(raw) {
-		return 0.08, words[0], "question detected — plain answer, no rule needed"
+	toks := lexTypeaheadTokens(raw)
+	if len(toks) == 0 {
+		return 0.0, "", "type a plain-English rule to begin"
 	}
-	if strings.HasSuffix(raw, "?") && !reRuleVerb.MatchString(raw) {
-		return 0.12, "?", "question detected — plain answer, no rule needed"
+	if isQuestionInputLex(raw) {
+		return 0.08, toks[0].Text, "question detected — plain answer, no rule needed"
 	}
-	if len(words) < 2 {
+	if chainSplit.IsChained && chainSplit.AwaitingFinalStep {
+		return 0.46, toks[0].Text, "condition step spotted — keep typing the next hop or what to block"
+	}
+	if len(toks) < 2 {
+		if toks[0].Lower == "offline" || toks[0].Lower == "read-only" || toks[0].Lower == "readonly" || toks[0].Lower == "airgap" {
+			return 0.90, toks[0].Text, ""
+		}
 		return 0.18, raw, "incomplete phrase — keep typing the rule target"
 	}
-	if m := reRuleVerb.FindString(raw); m != "" {
-		if len(words) == 2 && !reKnownShellCmd.MatchString(raw) && !reKnownFileOrPath.MatchString(raw) && !reDomainTarget.MatchString(raw) {
+	if chainSplit.IsChained && len(chainSplit.Conditions) > 0 && strings.TrimSpace(chainSplit.ActionClause) != "" {
+		return 0.92, toks[0].Text, ""
+	}
+	_, hasConcept := resolveSemanticConcept(stripSpaceSpanLex(raw))
+	hasEntity := hasConcreteEntityLiteral(toks) || hasConcept
+	if m := findRuleVerbSpanLex(raw); m != "" || hasDeonticModalityTokens(toks) {
+		if m == "" {
+			m = toks[0].Text
+		}
+		if len(toks) == 2 && !hasEntity {
 			return 0.42, m, "rule verb spotted — keep typing what to protect or block"
 		}
 		return 0.94, m, ""
 	}
-	if reKnownShellCmd.MatchString(raw) || reKnownFileOrPath.MatchString(raw) || reSpendCap.MatchString(raw) {
-		return 0.78, words[0], ""
+	amt, _, _, _ := extractSpendCapLex(raw)
+	if hasEntity || amt != "" {
+		return 0.78, toks[0].Text, ""
 	}
-	return 0.28, words[0], "describe what to block, protect, or cap (e.g. \"Block reading .env\")"
+	return 0.28, toks[0].Text, "describe what to block, protect, or cap (e.g. \"Block reading .env\")"
 }
 
 func resolveTypeaheadTemplate(raw string, req TypeaheadRequest) (string, float64, bool, map[string]float64) {
@@ -269,12 +311,13 @@ func resolveTypeaheadTemplate(raw string, req TypeaheadRequest) (string, float64
 		}
 	}
 	if locked := strings.TrimSpace(req.LockedTemplate); locked != "" {
-		if _, ok := templateMetaByID(locked); ok && !reQuestionLead.MatchString(raw) {
+		if _, ok := templateMetaByID(locked); ok && !isQuestionInputLex(raw) {
 			return locked, 0.96, true, nil
 		}
 	}
 
-	scores := scoreAllTemplates(raw)
+	evalClause := stripSpaceSpanLex(raw)
+	scores := scoreAllTemplatesLex(evalClause)
 	if req.ExternalScores != nil && len(req.ExternalScores.TemplateScores) > 0 {
 		for k, v := range req.ExternalScores.TemplateScores {
 			if _, ok := templateMetaByID(k); ok {
@@ -290,65 +333,135 @@ func resolveTypeaheadTemplate(raw string, req TypeaheadRequest) (string, float64
 			bestID = m.id
 		}
 	}
-	// Complex conditional allow rules without a simple cap route to pruned iLang fallback.
-	low := strings.ToLower(raw)
-	if (strings.Contains(low, "only allow") || strings.Contains(low, "require approval") || strings.Contains(low, " if ")) &&
-		!reSpendCap.MatchString(raw) && bestScore < 0.85 {
+	low := strings.ToLower(evalClause)
+	amt, _, _, _ := extractSpendCapLex(evalClause)
+	if (strings.Contains(low, "only allow") || strings.Contains(low, "allow ") && strings.Contains(low, " only")) && amt == "" && bestScore < 0.85 {
 		return "", 0.41, false, scores
 	}
 	return bestID, bestScore, false, scores
 }
 
-func scoreAllTemplates(raw string) map[string]float64 {
-	low := strings.ToLower(raw)
+type clauseSignals struct {
+	hasCapWord, hasCmdWord, hasWriteWord, hasReadWord, hasDelWord, hasNetWord, hasDoorVerb bool
+	hasDomain, hasFile, hasMCP, hasDoor, hasQuotedShell                                    bool
+}
+
+func scanClauseSignals(toks []LexToken) clauseSignals {
+	var sig clauseSignals
+	for _, t := range toks {
+		if t.Kind == "quote" && strings.TrimSpace(t.Text) != "" {
+			qToks := lexTypeaheadTokens(t.Text)
+			switch {
+			case hasShellBinaryToken(qToks):
+				sig.hasQuotedShell = true
+			case looksLikeDomainToken(t.Text):
+				sig.hasDomain = true
+			case looksLikeFileOrPathToken(t.Text):
+				sig.hasFile = true
+			}
+		}
+		if t.Stem == stemWord("cap") || t.Stem == stemWord("limit") || spendVerbStems[t.Stem] {
+			sig.hasCapWord = true
+		}
+		switch inferVerbTemplateKind(t) {
+		case "forbid_cmd":
+			sig.hasCmdWord = true
+		case "forbid_write":
+			sig.hasWriteWord = true
+		case "forbid_read":
+			sig.hasReadWord = true
+		case "forbid_delete":
+			sig.hasDelWord = true
+		case "forbid_network":
+			sig.hasNetWord = true
+		case "forbid_door":
+			sig.hasDoorVerb = true
+		}
+		sig.hasDomain = sig.hasDomain || looksLikeDomainToken(t.Text)
+		sig.hasFile = sig.hasFile || looksLikeFileOrPathToken(t.Text)
+		sig.hasMCP = sig.hasMCP || looksLikeDottedMCPToolTokenInContext(t.Text, toks)
+		sig.hasDoor = sig.hasDoor || isUpperDoorIdentLex(t.Text) || strings.HasPrefix(t.Lower, "bsecret://")
+	}
+	return sig
+}
+
+func scoreAllTemplatesLex(fullClause string) map[string]float64 {
+	// Score ONLY the first primary action clause so compound secondary targets ("... or running shutdown")
+	// never override the primary clause's capability template!
+	clause := fullClause
+	if subClauses := splitCompoundActionClausesLex(fullClause); len(subClauses) > 1 {
+		clause = subClauses[0]
+	}
+	low := strings.ToLower(clause)
+	toks := lexTypeaheadTokens(clause)
 	s := make(map[string]float64, len(typeaheadTemplateCatalog))
 	for _, m := range typeaheadTemplateCatalog {
 		s[m.id] = 0.05
 	}
-	if reSpendCap.MatchString(raw) || reVerbCap.MatchString(raw) {
-		s["spend_limit"] = 0.95
+	amt, _, _, _ := extractSpendCapLex(clause)
+	sig := scanClauseSignals(toks)
+
+	if amt != "" || (sig.hasCapWord && !sig.hasDoor && !sig.hasFile && !sig.hasDomain) {
+		s["spend_limit"] = 0.96
 	}
-	if containsAny(low, "secret door", "bsecret", "door key") || (containsAny(low, "lock") && reDoorIdent.MatchString(raw)) {
-		s["forbid_door"] = 0.92
+	if sig.hasDoorVerb || containsAny(low, "secret door", "bsecret", "door key") || (sig.hasDoor && !sig.hasFile) {
+		s["forbid_door"] = 0.94
 	}
-	if containsAny(low, "untrusted", "telegram", "discord", "prompt injection", "cron bot", "export above", "locked vault export") {
-		s["forbid_untrusted_memory"] = 0.90
+	if containsAny(low, "untrusted", "prompt injection", "cron bot", "export above", "vault export", "memory export") && !sig.hasFile && !sig.hasDomain {
+		s["forbid_untrusted_memory"] = 0.91
 	}
-	if containsAny(low, "mcp", "external tool", "mcp__") || reMCPIdent.MatchString(raw) {
-		s["forbid_mcp"] = 0.91
+	if containsAny(low, "mcp", "external tool", "third-party tool", "mcp__") || sig.hasMCP {
+		s["forbid_mcp"] = 0.93
 	}
-	if containsAny(low, "website", "domain", "url", "webhook", "http://", "https://", "fetch from", "outbound") ||
-		(reDomainTarget.MatchString(raw) && !reKnownFileOrPath.MatchString(raw)) {
-		s["forbid_network"] = 0.89
+	if containsAny(low, "website", "domain", "url", "webhook", "http://", "https://", "outbound", "offline", "airgap") || sig.hasNetWord || (sig.hasDomain && !sig.hasFile) {
+		s["forbid_network"] = boolScore(sig.hasNetWord || (sig.hasDomain && !sig.hasFile), 0.94, 0.90)
 	}
-	if reVerbDelete.MatchString(raw) {
-		s["forbid_delete"] = 0.90
-	}
-	if reVerbRead.MatchString(raw) || containsAny(low, ".env", ".ssh", "secret file") {
-		s["forbid_read"] = 0.88
-	}
-	if reVerbWrite.MatchString(raw) || containsAny(low, "soul.md", "memory.md", "agents.md") {
-		s["forbid_write"] = 0.89
-	}
-	if reVerbCmd.MatchString(raw) || reKnownShellCmd.MatchString(raw) {
-		s["forbid_cmd"] = 0.91
+	applyFileAndCmdScores(s, low, toks, sig)
+	if concept, ok := resolveSemanticConcept(clause); ok && concept.Confidence+0.03 > s[concept.Kind] {
+		s[concept.Kind] = min(0.97, concept.Confidence+0.03)
 	}
 	return s
 }
 
-func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req TypeaheadRequest, trace *[]TypeaheadTraceStep) *TypeaheadRuleCard {
+func applyFileAndCmdScores(s map[string]float64, low string, toks []LexToken, sig clauseSignals) {
+	hasBin := hasShellBinaryToken(toks)
+	if sig.hasDelWord && !hasBin && !sig.hasQuotedShell {
+		s["forbid_delete"] = 0.92
+	}
+	if sig.hasReadWord || (!sig.hasWriteWord && !sig.hasDelWord && containsAny(low, ".env", "dotenv", ".ssh", "secret file", "credentials", "id_rsa", "id_ed25519", "/etc/passwd", "/etc/shadow")) {
+		s["forbid_read"] = boolScore(sig.hasReadWord && sig.hasFile, 0.93, 0.91)
+	}
+	if sig.hasWriteWord || (!sig.hasReadWord && !sig.hasDelWord && (sig.hasFile || containsAny(low, "soul.md", "memory.md", "agents.md", "claude.md", "read-only", "readonly"))) {
+		s["forbid_write"] = boolScore(sig.hasWriteWord && sig.hasFile, 0.93, 0.90)
+	}
+	switch {
+	case hasBin || sig.hasQuotedShell:
+		s["forbid_cmd"] = 0.95
+	case sig.hasCmdWord && !sig.hasFile && !sig.hasDomain && !sig.hasMCP && !sig.hasDoor:
+		s["forbid_cmd"] = 0.91
+	}
+}
+
+func bindCardAgentAndSpace(raw, defaultSpace string, req TypeaheadRequest, trace *[]TypeaheadTraceStep) (string, string, string) {
 	agent, agentSpan := extractAgentSlot(raw, req.AvailableAgents)
+	if req.ExternalScores != nil && agent == "" && strings.TrimSpace(req.ExternalScores.Agent) != "" {
+		agent = strings.TrimSpace(req.ExternalScores.Agent)
+		agentSpan = agent
+	}
 	if req.Overrides != nil && req.Overrides.Agent != nil {
 		agent = strings.TrimSpace(*req.Overrides.Agent)
 		agentSpan = "manual"
 	}
+	agent = NormalizeAgentName(agent)
 	*trace = append(*trace, TypeaheadTraceStep{
 		ID: "bind:agent", Kind: "bind", Question: "Which agent does this apply to?",
-		Answer: nonEmptyOr(agent, "All agents"), Score: boolScore(agent != "", 0.93, 0.80),
-		SourceSpan: agentSpan,
+		Answer: nonEmptyOr(agent, "All agents"), Score: boolScore(agent != "", 0.93, 0.80), SourceSpan: agentSpan,
 	})
 
-	scope, space, spaceSpan := extractSpaceSlot(raw, defaultSpace)
+	scope, space, spaceSpan, _ := extractSpaceSlotLex(raw, defaultSpace)
+	if req.ExternalScores != nil && spaceSpan == "" && strings.TrimSpace(req.ExternalScores.Space) != "" {
+		scope, space, spaceSpan = "space", strings.TrimSpace(req.ExternalScores.Space), "in "+strings.TrimSpace(req.ExternalScores.Space)
+	}
 	if req.Overrides != nil {
 		if req.Overrides.Scope == "system" || req.Overrides.Scope == "space" {
 			scope = req.Overrides.Scope
@@ -359,40 +472,64 @@ func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req Typ
 	}
 	*trace = append(*trace, TypeaheadTraceStep{
 		ID: "bind:space", Kind: "bind", Question: "Applies to all Spaces or one Space?",
-		Answer: formatScopeAnswer(scope, space), Score: boolScore(spaceSpan != "", 0.91, 0.84),
-		SourceSpan: spaceSpan,
+		Answer: formatScopeAnswer(scope, space), Score: boolScore(spaceSpan != "", 0.91, 0.84), SourceSpan: spaceSpan,
 	})
+	return agent, scope, space
+}
 
-	card := &TypeaheadRuleCard{
-		Title:        meta.label,
-		TemplateKind: meta.id,
-		Agent:        agent,
-		Scope:        scope,
-		Space:        space,
-		Zone:         "public",
+func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req TypeaheadRequest, chainSplit parsedChainSplit, trace *[]TypeaheadTraceStep) *TypeaheadRuleCard {
+	agent, scope, space := bindCardAgentAndSpace(raw, defaultSpace, req, trace)
+
+	conds := chainSplit.Conditions
+	if len(conds) == 0 && req.ExternalScores != nil && len(req.ExternalScores.Conditions) > 0 {
+		conds = req.ExternalScores.Conditions
+	}
+	if req.Overrides != nil && len(req.Overrides.Conditions) > 0 {
+		conds = req.Overrides.Conditions
+	}
+	for idx, c := range conds {
+		*trace = append(*trace, TypeaheadTraceStep{
+			ID: fmt.Sprintf("bind:cond_%d", idx+1), Kind: "gated_part",
+			Question: fmt.Sprintf("Condition hop %d?", idx+1), Answer: strings.TrimSpace(c.Verb + " " + c.Target),
+			Score: 0.91, SourceSpan: c.RawSpan,
+		})
 	}
 
+	card := &TypeaheadRuleCard{
+		Title: meta.label, TemplateKind: meta.id, Agent: agent, Scope: scope, Space: space, Zone: "public", Conditions: conds,
+	}
 	if meta.id == "spend_limit" {
 		populateSpendCard(raw, card, req, trace)
 		return card
 	}
 
-	targets := extractTargets(raw, meta)
+	targetSource := raw
+	if chainSplit.IsChained && strings.TrimSpace(chainSplit.ActionClause) != "" {
+		targetSource = chainSplit.ActionClause
+	}
+	targets := extractTargetsLex(targetSource, meta, req.AvailableRules)
+	if len(targets) == 1 && targets[0].Target == "" && req.ExternalScores != nil && len(req.ExternalScores.Targets) > 0 {
+		targets = req.ExternalScores.Targets
+	}
 	if req.Overrides != nil && len(req.Overrides.Targets) > 0 {
 		targets = req.Overrides.Targets
 	}
+	for i := range targets {
+		if len(targets[i].AntiBypass) == 0 && targets[i].Target != "" {
+			targets[i].AntiBypass = shellcanon.AntiBypassProofs(targets[i].Kind, targets[i].Target)
+		}
+	}
 	card.Targets = targets
+	card.UsesRuleIDs = collectUsedSubRuleIDs(card.Conditions, card.Targets)
+
 	for idx, t := range targets {
-		stepID := "bind:target"
-		stepKind := "bind"
+		stepID, stepKind := "bind:target", "bind"
 		if t.Optional {
-			stepID = fmt.Sprintf("gate:compound_%d", idx)
-			stepKind = "gated_part"
+			stepID, stepKind = fmt.Sprintf("gate:compound_%d", idx), "gated_part"
 		}
 		*trace = append(*trace, TypeaheadTraceStep{
 			ID: stepID, Kind: stepKind, Question: fmt.Sprintf("Target for %s?", t.Label),
-			Answer: nonEmptyOr(t.Target, "missing"), Score: boolScore(t.Target != "", 0.92, 0.20),
-			SourceSpan: t.Target,
+			Answer: nonEmptyOr(t.Target, "missing"), Score: boolScore(t.Target != "", 0.92, 0.20), SourceSpan: t.Target,
 		})
 	}
 
@@ -400,8 +537,38 @@ func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req Typ
 	return card
 }
 
+func collectUsedSubRuleIDs(conds []TypeaheadConditionHop, targets []TypeaheadTargetSlot) []string {
+	var ids []string
+	add := func(id string) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	for _, c := range conds {
+		if !c.Enabled {
+			continue
+		}
+		add(c.SubRuleID)
+		for _, br := range c.Branches {
+			add(br.SubRuleID)
+		}
+	}
+	for _, t := range targets {
+		if t.Enabled {
+			add(t.SubRuleID)
+		}
+	}
+	return ids
+}
+
 func populateSpendCard(raw string, card *TypeaheadRuleCard, req TypeaheadRequest, trace *[]TypeaheadTraceStep) {
-	amt, cur, span := extractSpendCap(raw)
+	amt, cur, span, _ := extractSpendCapLex(raw)
+	if amt == "" {
+		evalPart := stripSpaceSpanLex(raw)
+		if concept, ok := resolveSemanticConcept(evalPart); ok && concept.Kind == "spend_limit" && concept.Target != "" {
+			amt, cur, span = concept.Target, "usd", "zero spending"
+		}
+	}
 	if req.Overrides != nil {
 		if strings.TrimSpace(req.Overrides.LimitAmount) != "" {
 			amt = strings.TrimSpace(req.Overrides.LimitAmount)

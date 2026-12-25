@@ -471,9 +471,9 @@ func plainAccessZoneLabel(raw string) string {
 	case "0":
 		return "Public"
 	case "25":
-		return "Working Memory"
+		return "Context"
 	case "80", "100":
-		return "Locked Vault"
+		return "Vault"
 	default:
 		return raw
 	}

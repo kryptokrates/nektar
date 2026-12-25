@@ -35,13 +35,13 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 
 *Optional expansion for creators:* **Live Pay-Per-Answer BSV Oracles** — share verified `nektar-lawbook/json` Rules snapshots or host pay-per-answer HTTP 402 **Live Oracles** (`nektar store`, `--tunnel`) that keep specialist notes on your machine with zero `.zip` copy-piracy.
 
-### Three Plain-English Access Zones
+### Three One-Word Zones (`Context` · `Public` · `Vault`)
 
-| Access Zone | Who Can Read It | What Belongs Here |
+| Zone | Who Can Read It | What Belongs Here |
 |---|---|---|
-| **`Public`** | Safe to share externally | Reusable Memory-Packs, Proof Cards, and base Rule bans (higher zones can never override base bans). |
-| **`Working Memory`** | Your connected local agents only | Everyday private notes shared across Claude Code, Cursor, Codex, Hermes, and OpenClaw on your machine. |
-| **`Locked Vault`** | You only (`> [!LOCK]` / `[LOCK]`) | Passwords, API keys, and sensitive passages — hidden from keyword search, blocked from chat/browser bots, and redacted on export. |
+| **`Context`** | Your connected local AI agents | Default private AI context shared across Claude Code, Cursor, Codex, Hermes, and OpenClaw on your machine — inline-editable by you. |
+| **`Public`** | Safe to share externally | Reusable MemoryPackets, proofs, and base Rule bans (higher zones can never override base bans). |
+| **`Vault`** | Isolated secrets (`> [!LOCK]` / `bsecret://`) | API keys, tokens, and secrets — separated from the AI Memory feed, hidden from prompts/search, and redacted on export. |
 
 ---
 
@@ -68,7 +68,7 @@ hermes plugins install kryptokrates/nektar-hermes --enable
 nektar setup
 ```
 
-That's it. `nektar setup` detects Claude Code, Cursor, Codex, Gemini, OpenClaw, and Hermes, connects them to your shared **Working Memory**, and turns on baseline Rules. (Using **Obsidian** or plain Markdown folders? Zero plugins needed: run `nektar ingest ~/Obsidian/MyVault` and `nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only` — see [Using Nektar with Obsidian](docs/GUIDE.md#7-using-nektar-with-obsidian).)
+That's it. `nektar setup` detects Claude Code, Cursor, Codex, Gemini, OpenClaw, and Hermes, connects them to your shared **Context**, and turns on baseline Rules. (Using **Obsidian** or plain Markdown folders? Zero plugins needed: run `nektar ingest ~/Obsidian/MyVault` and `nektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only` — see [Using Nektar with Obsidian](docs/GUIDE.md#7-using-nektar-with-obsidian).)
 
 ### 3. See it work in 60 seconds (optional)
 
@@ -89,7 +89,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 | `nektar` | Shows a live Memory + Rules status overview (connected agents, saved fixes, active rules). |
 | `nektar setup` | Connects your AI tools and starts the local background engine. |
 | `nektar protect` | Arms Rules packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`). Run `nektar rules` to read them in plain English. |
-| `nektar proof` | Previews **Working Memory** / **Locked Vault** boundaries and exports a signed `MemoryPacket` (`.json`) or offline Proof Card (verify in the local Nektar app or `nektar verify`). |
+| `nektar proof` | Previews **Context** / **Vault** boundaries and exports a signed `MemoryPacket` (`.json`) or offline Proof Card (verify in the local Nektar app or `nektar verify`). |
 | `nektar handoff --copy` | Generates a compact, secret-scrubbed context packet to switch mid-task between Claude Code, Cursor, Codex, Gemini, or Hermes. |
 | `nektar undo` | Cancels a recent auto-saved memory within 5 minutes before it is timestamped. |
 | `nektar verify` | Audits your workspace (memory, code drift, Rules; `--strict` for CI) — or checks any PR `.md`, `MemoryPacket` JSON, `.receipt.json`, or `nektar-lawbook/json` snapshot offline (or in the local Nektar app). |
@@ -100,7 +100,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 ## Privacy, Cost, Exit & Failure Guarantee
 
 > [!IMPORTANT]
-> - **Your data stays on your device:** **Working Memory** and **Locked Vault** passages stay encrypted locally on your machine. Wrap any sensitive paragraph in `> [!LOCK]` to keep it out of search, chat bots, and exports. Forgotten inline API keys are auto-swapped into **Secret Doors** (`{{NAME}}`).
+> - **Your data stays on your device:** **Context** and **Vault** items stay encrypted locally on your machine. Wrap any sensitive paragraph in `> [!LOCK]` to move it automatically into **Vault** (out of search, chat bots, and exports). Forgotten inline API keys are auto-swapped into `bsecret://` **Vault** handles (`{{NAME}}`).
 > - **\$0 forever & zero lock-in:** Local **Memory**, **Rules**, offline proofs, **Handoff Keys**, opt-in **Device sync**, and Hub-sponsored timestamping (a 32-byte anonymous fingerprint, disabled with `--offline`) need zero account, zero subscription, and zero wallet. Leave anytime with `nektar materialize ~/Notes -format md` (or `-format obsidian`) — and if `nektar.run` disappears tomorrow, every `.receipt.json` and `nektar-lawbook/json` snapshot still verifies 100% offline in the local Nektar app or `nektar verify`.
 > - **Fail-safe on both sides:** Protected commands and governed writes **fail closed** (`DENIED` / `UNPROVABLE` — never guess when Nektar stops or lacks proof), while read-only memory prefetch fails open on timeout (`<140 ms` budget) so typing never freezes.
 > - **What a Proof Card or receipt proves (and doesn't):** Proofs verify that records, steps, and rules were **saved, executed in order, consistent, and not altered afterward** — never that a human claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.
@@ -122,8 +122,8 @@ nektar rule -space finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Am
 # 3. Evaluate and save a standalone offline proof
 nektar adjudicate -space finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
-# 4. Mint a scoped continuity Handoff Key (one Space, Domain, Access Zone & epoch window — never Locked Vault)
-nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json
+# 4. Mint a scoped continuity Handoff Key (one Space, Domain, Zone & epoch window — never Vault)
+nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,context -out handoff.keyring.json
 
 # 5. Export & verify a scoped JSON Rules snapshot 100% offline (checks Merkle roots, signatures, monotonicity & consistency)
 nektar ledger export -space finance -out finance-lawbook.json

@@ -67,7 +67,7 @@ var canonicalPackOrder = []packDescriptor{
 		label:                "Read-Only Research",
 		region:               "Default-Deny · Read only",
 		jurisdiction:         "WEB_CHAT_SHIELD",
-		summary:              "Denies all edits, deletes, and commands. Lets AI read Public and Working Memory .md notes while browsing the web or chatting.",
+		summary:              "Denies all edits, deletes, and commands. Lets AI read Public and Context .md notes while browsing the web or chatting.",
 		requireSettledSPV:    false,
 		minKeyEpoch:          1,
 		requireQuorum:        false,

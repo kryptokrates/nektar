@@ -8,7 +8,7 @@ description: >
 
 # Nektar — Memory & Rules
 
-Every important piece of agent work becomes a reusable, drift-checked memory across **Hermes, OpenClaw, Claude Code, Cursor, Codex**, and parallel Git worktrees — protected by deterministic Rules outside the model (`Public`, `Working Memory`, and `Locked Vault` Access Zones).
+Every important piece of agent work becomes a reusable, drift-checked memory across **Hermes, OpenClaw, Claude Code, Cursor, Codex**, and parallel Git worktrees — protected by deterministic Rules outside the model (`Context`, `Public`, and `Vault` zones).
 
 ## Quick Setup (Once Per Machine)
 
@@ -27,7 +27,7 @@ Optional zero-token engineering discipline gates (enforced in `<5 ms` by hooks w
 
 1. **Recall before re-investigating:** Call `recall(query="<keywords>")` (add `includeGraph: true` for `[[wikilinks]]` and code-symbol neighbors) before exploring unfamiliar repository behavior. Linked `git worktree` checkouts automatically share the parent repository's `project/<repo>` Space.
 2. **Respect Known Dead-Ends:** If injected context includes `[Known Dead-Ends in This Repo]`, do not repeat those failed commands or hypotheses blindly; investigate why they failed first.
-3. **Keep secrets in your Locked Vault (`[!LOCK]`):** Wrap sensitive credentials or private identifiers in `> [!LOCK]` blocks (Markdown) or `[LOCK]...[/LOCK]` (plain text). They are hidden from keyword search, blocked from chat/browser bots, and redacted on export. Never paste raw secrets into normal **Working Memory** notes or outbound commands.
+3. **Keep secrets in your Vault (`[!LOCK]`):** Wrap sensitive credentials or private identifiers in `> [!LOCK]` blocks (Markdown) or `[LOCK]...[/LOCK]` (plain text). They are isolated from AI prompts and keyword search, blocked from chat/browser bots, and redacted on export. Never paste raw secrets into normal **Context** notes or outbound commands.
 4. **Save irreducible decisions (`remember`):** Persist non-obvious root causes, architectural constraints, and user preferences via `remember(text="<concise finding>")`. Do not duplicate facts that `git` or reading source files directly already shows.
 5. **Formal allow/deny checks (`adjudicate`):** For policy or spend boundaries, call `adjudicate(space="<space>", queryAtom="<atom>")` and respect `DENIED` / `UNPROVABLE` fail-closed.
 6. **Checkable offline proofs (`verify` & `nektar share`):**

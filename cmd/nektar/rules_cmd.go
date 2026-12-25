@@ -210,12 +210,6 @@ type plainConsolidatedRule struct {
 	sentence string
 }
 
-var (
-	reGateAttrTool   = `context attr\("gate_tool_class",\s*"([^"]+)"\)`
-	reContainsTarget = `Target contains "([^"]+)"`
-	reStartsTarget   = `:string:starts with\(Target,\s*"([^"]+)"\)`
-)
-
 func consolidatePlainRules(policyExpl, shardExpl []render.RuleExplanation) []plainConsolidatedRule {
 	seen := make(map[string]bool)
 	specificPatterns := make(map[string]bool)
@@ -300,21 +294,44 @@ func consolidatePlainRules(policyExpl, shardExpl []render.RuleExplanation) []pla
 
 func humanizeRuleSentence(ex render.RuleExplanation) (sentence, dedupKey string) {
 	ps := strings.TrimSpace(ex.PlainSentence)
-	toolKind := extractQuotedAfter(ps, `context attr("gate_tool_class", "`)
-	if toolKind == "" {
-		switch {
-		case strings.Contains(ps, `verb(Actor, "READ"`) || strings.Contains(ps, `tool(Actor, "file_read"`):
-			toolKind = "file_read"
-		case strings.Contains(ps, `verb(Actor, "WRIT"`) || strings.Contains(ps, `tool(Actor, "file_write"`):
-			toolKind = "file_write"
-		case strings.Contains(ps, `verb(Actor, "EXEC"`) || strings.Contains(ps, `verb(Actor, "DEL"`) || strings.Contains(ps, `tool(Actor, "shell"`):
-			toolKind = "shell"
+	sources := make([]string, 0, 2+len(ex.Conditions))
+	if raw := strings.TrimSpace(ex.RawClause); raw != "" {
+		sources = append(sources, raw)
+	}
+	for _, c := range ex.Conditions {
+		if cr := strings.TrimSpace(c.Raw); cr != "" {
+			sources = append(sources, cr)
 		}
 	}
-	containsLit := extractQuotedAfter(ps, `Target contains "`)
-	startsLit := extractQuotedAfter(ps, `:string:starts with(Target, "`)
-	_, _ = reGateAttrTool, reContainsTarget
-	_ = reStartsTarget
+	sources = append(sources, ps)
+
+	toolKind := extractFirstQuotedMatch(sources,
+		`context_attr("gate_tool_class", "`,
+		`context_attr("gate_tool_class","`,
+		`req_ctx("gate_tool_class", "`,
+		`req_ctx("gate_tool_class","`,
+		`context attr("gate_tool_class", "`,
+		`tool class is "`,
+		`tool class "`,
+	)
+	if toolKind == "" {
+		toolKind = inferRuleToolKind(sources)
+	}
+	containsLit := extractFirstQuotedMatch(sources,
+		`:string:contains(Target, "`,
+		`:string:contains(Target,"`,
+		`:match_cons(Target, "`,
+		`:match_cons(Target,"`,
+		`Target contains "`,
+	)
+	startsLit := extractFirstQuotedMatch(sources,
+		`:match_prefix(Target, "`,
+		`:match_prefix(Target,"`,
+		`:string:starts_with(Target, "`,
+		`:string:starts_with(Target,"`,
+		`Target starts with "`,
+		`:string:starts with(Target, "`,
+	)
 	actionLabel := "Actions"
 	switch toolKind {
 	case "file_read":
@@ -351,6 +368,32 @@ func extractQuotedAfter(s, marker string) string {
 		return ""
 	}
 	return rest[:end]
+}
+
+func extractFirstQuotedMatch(sources []string, markers ...string) string {
+	for _, src := range sources {
+		for _, m := range markers {
+			if val := extractQuotedAfter(src, m); val != "" {
+				return val
+			}
+		}
+	}
+	return ""
+}
+
+func inferRuleToolKind(sources []string) string {
+	for _, src := range sources {
+		switch {
+		case strings.Contains(src, `"READ"`) || strings.Contains(src, `"file_read"`) || strings.Contains(src, `READ action`):
+			return "file_read"
+		case strings.Contains(src, `"WRIT"`) || strings.Contains(src, `"file_write"`) || strings.Contains(src, `WRIT action`):
+			return "file_write"
+		case strings.Contains(src, `"EXEC"`) || strings.Contains(src, `"DEL"`) || strings.Contains(src, `"shell"`) ||
+			strings.Contains(src, `EXEC action`) || strings.Contains(src, `DEL action`):
+			return "shell"
+		}
+	}
+	return ""
 }
 
 func printBuiltinSafetyPacks(lang string, asJSON bool) error {

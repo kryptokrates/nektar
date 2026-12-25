@@ -26,10 +26,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	checkoutOK := verdictstore.CheckoutAuthorizedFromContext(r.Context())
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "authentication or verified BRC-105 payment required",
-				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
-			})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
 			return
 		}
 	}
@@ -45,10 +42,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		// + server-forced MaxTier + ZeroRetention detached mode + 2s CPU budget (never leaking private shards or hoarding PII).
 		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
 		if !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "authentication or verified BRC-105 payment required",
-				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
-			})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
 			return
 		}
 		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
@@ -93,16 +87,14 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	} else if hasAuth && !auth.IsOperator {
 		if in.Anchor {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "operator authentication required to trigger L1 anchoring",
-				"code":  "ERR_OPERATOR_REQUIRED",
-			})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required to trigger L1 anchoring", "code": "ERR_OPERATOR_REQUIRED"})
 			return
 		}
 		in.PolicyPrincipal = nil
 		in.SimulatePassID = ""
 		in.RequireExplicitKeyRing = true
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex
+		in.AuthenticatedDockClient = auth.DockClientID
 	}
 	res, err := a.mem.Adjudicate(adjCtx, in)
 	if err != nil {
@@ -136,10 +128,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 	checkoutOK := verdictstore.CheckoutAuthorizedFromContext(r.Context())
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "authentication or verified BRC-105 payment required",
-				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
-			})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
 			return
 		}
 	}
@@ -152,10 +141,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
 		if !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "authentication or verified BRC-105 payment required",
-				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
-			})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
 			return
 		}
 		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
@@ -185,16 +171,14 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	} else if hasAuth && !auth.IsOperator {
 		if in.Anchor {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "operator authentication required to trigger L1 anchoring",
-				"code":  "ERR_OPERATOR_REQUIRED",
-			})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required to trigger L1 anchoring", "code": "ERR_OPERATOR_REQUIRED"})
 			return
 		}
 		in.PolicyPrincipal = nil
 		in.SimulatePassID = ""
 		in.RequireExplicitKeyRing = true
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex
+		in.AuthenticatedDockClient = auth.DockClientID
 	}
 	res, err := a.mem.AdjudicateBatch(adjCtx, in)
 	if err != nil {

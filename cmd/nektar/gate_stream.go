@@ -33,10 +33,160 @@ type cachedGateDecision struct {
 	expiresAt time.Time
 }
 
+// detectGateGitBranch reads the active Git branch from .git/HEAD by walking ancestors from cwd,
+// using zero subprocess calls and os.OpenRoot to stay G703/sandbox safe.
+func detectGateGitBranch(cwd string) string {
+	dir := strings.TrimSpace(cwd)
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	dir = filepath.Clean(dir)
+	for i := 0; i < 16 && dir != "" && dir != "." && dir != string(filepath.Separator); i++ {
+		if branch, found := readGitBranchInDir(dir); found {
+			return branch
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
+
+func readGitBranchInDir(dir string) (string, bool) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = root.Close() }()
+
+	info, err := root.Stat(".git")
+	if err != nil {
+		return "", false
+	}
+	headDir := filepath.Join(dir, ".git")
+	if !info.IsDir() {
+		rawPtr, rErr := root.ReadFile(".git")
+		if rErr != nil {
+			return "", true
+		}
+		gd, ok := strings.CutPrefix(strings.TrimSpace(string(rawPtr)), "gitdir:")
+		if !ok {
+			return "", true
+		}
+		gd = strings.TrimSpace(gd)
+		if !filepath.IsAbs(gd) {
+			gd = filepath.Join(dir, gd)
+		}
+		headDir = gd
+	}
+	headRoot, err := os.OpenRoot(filepath.Clean(headDir))
+	if err != nil {
+		return "", true
+	}
+	defer func() { _ = headRoot.Close() }()
+
+	rawHead, hErr := headRoot.ReadFile("HEAD")
+	if hErr != nil {
+		return "", true
+	}
+	headText := strings.TrimSpace(string(rawHead))
+	if after, ok := strings.CutPrefix(headText, "ref: refs/heads/"); ok {
+		return strings.TrimSpace(after), true
+	}
+	return resolveDetachedGitBranch(headRoot, headText), true
+}
+
+func resolveDetachedGitBranch(headRoot *os.Root, headSHA string) string {
+	for _, rebaseFile := range []string{"rebase-merge/head-name", "rebase-apply/head-name"} {
+		if raw, err := headRoot.ReadFile(rebaseFile); err == nil {
+			if after, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "refs/heads/"); ok && strings.TrimSpace(after) != "" {
+				return strings.TrimSpace(after)
+			}
+		}
+	}
+	if !isHex40(headSHA) {
+		return ""
+	}
+	if b := matchBranchRefsDir(headRoot, "refs/heads", "", strings.ToLower(headSHA), 0); b != "" {
+		return b
+	}
+	return matchBranchInPackedRefs(headRoot, strings.ToLower(headSHA))
+}
+
+func isHex40(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for i := 0; i < 40; i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func matchBranchRefsDir(headRoot *os.Root, relDir, prefix, wantSHA string, depth int) string {
+	if depth > 3 {
+		return ""
+	}
+	f, err := headRoot.Open(relDir)
+	if err != nil {
+		return ""
+	}
+	entries, rErr := f.ReadDir(128)
+	_ = f.Close()
+	if rErr != nil && len(entries) == 0 {
+		return ""
+	}
+	for _, ent := range entries {
+		name := ent.Name()
+		subRel := relDir + "/" + name
+		subPref := name
+		if prefix != "" {
+			subPref = prefix + "/" + name
+		}
+		if ent.IsDir() {
+			if b := matchBranchRefsDir(headRoot, subRel, subPref, wantSHA, depth+1); b != "" {
+				return b
+			}
+			continue
+		}
+		if raw, fErr := headRoot.ReadFile(subRel); fErr == nil && strings.EqualFold(strings.TrimSpace(string(raw)), wantSHA) {
+			return subPref
+		}
+	}
+	return ""
+}
+
+func matchBranchInPackedRefs(headRoot *os.Root, wantSHA string) string {
+	raw, err := headRoot.ReadFile("packed-refs")
+	if err != nil {
+		return ""
+	}
+	for _, rawLine := range strings.Split(string(raw), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || line[0] == '#' || line[0] == '^' {
+			continue
+		}
+		sha, refName, ok := strings.Cut(line, " ")
+		if !ok || !strings.EqualFold(strings.TrimSpace(sha), wantSHA) {
+			continue
+		}
+		if branch, okB := strings.CutPrefix(strings.TrimSpace(refName), "refs/heads/"); okB && branch != "" {
+			return branch
+		}
+	}
+	return ""
+}
+
 func gateStreamCacheKey(credMod int64, server, shard, mode string, act normalizedGateAction) string {
+	branch := detectGateGitBranch(act.CWD)
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%d|%s|%s|%s|%s|%s|%s|%s|%s|%s",
-		credMod, server, shard, mode, act.ToolClass, act.RawTool, act.Target,
+	_, _ = fmt.Fprintf(h, "%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
+		credMod, server, shard, mode, act.Harness, branch, act.ToolClass, act.RawTool, act.Target,
 		strings.Join(act.ExtraTargets, "\x00"), act.ILangMode, act.ILangJudge)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -112,24 +262,33 @@ func (w *gateStreamWorker) ensureSession(ctx context.Context, forceReload bool) 
 	return nil
 }
 
-func (w *gateStreamWorker) mapVerdict(ctx context.Context, act normalizedGateAction, verdict, rcptTok, escID string, approvedOnce bool) gateStreamDecision {
-	switch verdict {
+func (w *gateStreamWorker) mapVerdict(ctx context.Context, res gateJudgeOutcome) gateStreamDecision {
+	act := res.effAct
+	switch res.verdict {
 	case "PROVEN":
-		return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, w.targetSh), Receipt: rcptTok}
+		return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("PROVEN (%s on %s)", act.ToolClass, w.targetSh), Receipt: res.receiptToken}
 	case "DENIED":
-		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("DENIED by Rules %q for %s(%q)", w.targetSh, act.ToolClass, act.Target), Receipt: rcptTok}
+		if res.approvalRequired {
+			msg := cli.ResolveGateApprovalRequired(ctx, cli.GateStrictBlockInfo{
+				Agent: act.Harness, PrincipalPub: w.bundle.PrincipalPubHex, Space: w.targetSh,
+				ToolClass: act.ToolClass, Target: act.Target, TargetServer: w.targetSrv,
+				ContextAttrs: buildGateContextAttrs(act, ""), AuthFetch: w.af,
+			})
+			return gateStreamDecision{Action: "block", Message: msg, Receipt: res.receiptToken}
+		}
+		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("DENIED by Rules %q for %s(%q)", w.targetSh, act.ToolClass, act.Target), Receipt: res.receiptToken}
 	case "UNPROVABLE":
-		if approvedOnce {
-			return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Rules", escID), Receipt: rcptTok}
+		if res.approvedOnce {
+			return gateStreamDecision{Action: "allow", Message: fmt.Sprintf("Allowed once by operator approval (%s) — UNPROVABLE under Rules", res.errMsg), Receipt: res.receiptToken}
 		}
 		allow, msg := cli.ResolveGateUnprovable(ctx, cli.GateStrictBlockInfo{Agent: act.Harness, PrincipalPub: w.bundle.PrincipalPubHex, Space: w.targetSh, ToolClass: act.ToolClass, Target: act.Target, TargetServer: w.targetSrv, CLIMode: w.mode, CLIExplicit: w.modeExplicit, AuthFetch: w.af})
 		action := "block"
 		if allow {
 			action = "allow"
 		}
-		return gateStreamDecision{Action: action, Message: msg, Receipt: rcptTok}
+		return gateStreamDecision{Action: action, Message: msg, Receipt: res.receiptToken}
 	default:
-		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", verdict), Receipt: rcptTok}
+		return gateStreamDecision{Action: "block", Message: fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", res.verdict), Receipt: res.receiptToken}
 	}
 }
 
@@ -199,8 +358,12 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 		return gateStreamDecision{Action: "block", Message: res.errMsg}
 	}
 
-	dec := w.mapVerdict(ctx, res.effAct, res.verdict, res.receiptToken, res.errMsg, res.approvedOnce)
-	if !res.approvedOnce && w.cacheTTL > 0 && w.cache != nil && cKey != "" {
+	dec := w.mapVerdict(ctx, res)
+	if w.cache != nil && dec.Action == "allow" {
+		// State-changing allowed actions advance multi-hop chains; invalidate prior cached allow decisions.
+		w.cache.Purge()
+	}
+	if !res.approvedOnce && !res.approvalRequired && w.cacheTTL > 0 && w.cache != nil && cKey != "" {
 		w.cache.Add(cKey, cachedGateDecision{dec: dec, expiresAt: time.Now().Add(w.cacheTTL)})
 	}
 	return dec

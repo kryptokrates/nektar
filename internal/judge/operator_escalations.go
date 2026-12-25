@@ -99,22 +99,19 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 			"status":       status,
 			"txid":         txid,
 		})
-		return &EscalationDecisionResult{
-			Status:     status,
-			Escalation: *rec,
-			Failure:    failure,
-		}
+		return &EscalationDecisionResult{Status: status, Escalation: *rec, Failure: failure}
 	}
 
+	declineDetails := map[string]string{
+		"door_unlock": "An operator explicitly declined this escalated door unlock request. The secret remained sealed in bsecret://.",
+		"ilang_judge": "An operator explicitly declined this escalated iLang judgment referral. No PROVEN receipt was issued.",
+		"gate_strict": "An operator explicitly declined this strict Glass Wall tool request. No PROVEN receipt was issued.",
+		"gate_quorum": "An operator explicitly declined this approval-gated rule request.",
+	}
 	if !approve {
-		detail := "An operator explicitly declined this escalated request."
-		switch rec.Kind {
-		case "door_unlock":
-			detail = "An operator explicitly declined this escalated door unlock request. The secret remained sealed in bsecret://."
-		case "ilang_judge":
-			detail = "An operator explicitly declined this escalated iLang judgment referral. No PROVEN receipt was issued."
-		case "gate_strict":
-			detail = "An operator explicitly declined this strict Glass Wall tool request. No PROVEN receipt was issued."
+		detail := declineDetails[rec.Kind]
+		if detail == "" {
+			detail = "An operator explicitly declined this escalated request."
 		}
 		fail := protocol.NewPermissionDeniedFailure("ERR_OPERATOR_DECLINED", "Declined by Operator", detail)
 		fail.EscalationID = rec.ID
@@ -136,8 +133,10 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 		return s.reenterILangJudgeEscalation(ctx, rec, finalize), nil
 	case "gate_strict":
 		return s.reenterGateStrictEscalation(ctx, rec, finalize), nil
+	case "gate_quorum":
+		return s.reenterGateQuorumEscalation(ctx, rec, finalize), nil
 	default:
-		fail := protocol.NewInvalidRequestFailure("ERR_UNSUPPORTED_ESCALATION_KIND", "Unsupported Escalation Kind", "Only door_unlock, ilang_judge, and gate_strict operator escalations are supported.")
+		fail := protocol.NewInvalidRequestFailure("ERR_UNSUPPORTED_ESCALATION_KIND", "Unsupported Escalation Kind", "Only door_unlock, ilang_judge, gate_strict, and gate_quorum operator escalations are supported.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "unsupported escalation kind: "+rec.Kind, &fail, nil, nil), nil
 	}

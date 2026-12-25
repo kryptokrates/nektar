@@ -3,6 +3,7 @@ package judge
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -389,6 +390,7 @@ func EvaluateCompiledSnapshotSinglePass(
 	queryAtom string,
 	explicitProhibition string,
 	polDenied bool,
+	extraProhibGoals ...string,
 ) (*SinglePassEvalOutput, error) {
 	if snap == nil {
 		return nil, fmt.Errorf("memory: nil compiled shard snapshot")
@@ -535,6 +537,14 @@ func EvaluateCompiledSnapshotSinglePass(
 		prohibGoals = []string{pqAtom.String()}
 	} else if len(l0ForbidHeads) > 0 {
 		prohibGoals = autoProhibitionCandidatesFromHeads(qAtom, normQuery, l0ForbidHeads)
+	}
+	for _, ep := range extraProhibGoals {
+		if epAtom, okEP := reasoning.ParseGroundFact(strings.TrimSpace(ep)); okEP {
+			ns := epAtom.String()
+			if !slices.Contains(prohibGoals, ns) {
+				prohibGoals = append(prohibGoals, ns)
+			}
+		}
 	}
 
 	allGoals := make([]string, 0, 1+len(prohibGoals))

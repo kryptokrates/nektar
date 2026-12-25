@@ -28,9 +28,11 @@ type GateStrictBlockInfo struct {
 	ToolClass    string
 	Target       string
 	TargetServer string
-	CLIMode      string
-	CLIExplicit  bool
-	AuthFetch    *authhttp.AuthFetch
+	CLIMode        string
+	CLIExplicit    bool
+	ContextAttrs   map[string]string
+	QuorumApproval bool
+	AuthFetch      *authhttp.AuthFetch
 }
 
 // FetchLiveGlassWallConfig loads the live Glass Wall posture fragment from GET /v1/glass-wall/config.
@@ -127,6 +129,17 @@ func ResolveGateUnprovable(ctx context.Context, info GateStrictBlockInfo) (bool,
 	return false, fmt.Sprintf("%s (%s)", prefix, info.Space)
 }
 
+// ResolveGateApprovalRequired files a single-use `gate_quorum` escalation for `"when approved"` / `"without approval"` rules
+// so the owner can approve once in Needs You or via `nektar rules glass-wall allow-once <esc-id>`.
+func ResolveGateApprovalRequired(ctx context.Context, info GateStrictBlockInfo) string {
+	info.QuorumApproval = true
+	escID := fileGateStrictEscalation(ctx, info)
+	if escID != "" {
+		return fmt.Sprintf("Approval required by rule (%s) — escalation %s; approve: nektar rules glass-wall allow-once %s", info.Space, escID, escID)
+	}
+	return fmt.Sprintf("Approval required by rule (%s) for %s(%q)", info.Space, info.ToolClass, info.Target)
+}
+
 func fileGateStrictEscalation(ctx context.Context, info GateStrictBlockInfo) string {
 	if info.AuthFetch == nil || strings.TrimSpace(info.TargetServer) == "" {
 		return ""
@@ -152,6 +165,12 @@ func fileGateStrictEscalation(ctx context.Context, info GateStrictBlockInfo) str
 		"prohibitionQueryAtom": fmt.Sprintf("forbid_tool(%s, %s, %s)", qP, qC, qT),
 		"queryFacts":           []string{fmt.Sprintf("req_tool(%s, %s, %s)", qP, qC, qT)},
 		"actorPubHex":          info.PrincipalPub,
+	}
+	if len(info.ContextAttrs) > 0 {
+		payload["contextAttrs"] = info.ContextAttrs
+	}
+	if info.QuorumApproval {
+		payload["quorumApproval"] = true
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

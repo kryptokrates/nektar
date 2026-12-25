@@ -124,7 +124,7 @@
           <a class="docs-pillar" href="#secrets">
             <div class="docs-pillar-kicker">03 · Access Zones</div>
             <div class="docs-pillar-title">Never leaks</div>
-            <div class="docs-pillar-desc"><code>Public</code>, <code>Working Memory</code>, and <code>Locked Vault</code> isolate <code>[!LOCK]</code> secrets and API keys.</div>
+            <div class="docs-pillar-desc"><code>Context</code>, <code>Public</code>, and a separate <code>Vault</code> isolate <code>[!LOCK]</code> secrets and API keys.</div>
           </a>
         </div>
 
@@ -286,16 +286,16 @@ nektar verify verdict.receipt.json</pre>
         <section class="docs-sec" id="secrets">
           <h2>Never leaks your secrets</h2>
           <p>
-            Every note and rule lives in one of three plain-English Access Zones. All MCP tools accept <code>zone: "public" | "working_memory" | "locked_vault"</code> directly.
+            Every AI note lives in <code>Context</code> or <code>Public</code>, while secrets stay separated in the <code>Vault</code>. All MCP tools accept <code>zone: "context" | "public" | "vault"</code> directly (legacy <code>working_memory</code> and <code>locked_vault</code> remain accepted).
           </p>
           <table class="docs-table">
             <thead>
               <tr><th>Access Zone</th><th><code>zone</code> value</th><th>Who can read it</th><th>What belongs here</th></tr>
             </thead>
             <tbody>
+              <tr><td><strong>Context</strong></td><td><code>context</code></td><td>Connected local agents + you</td><td>Everyday private AI context, bugfixes, and human-edited decisions (default zone).</td></tr>
               <tr><td><strong>Public</strong></td><td><code>public</code></td><td>Safe to share externally</td><td>Reusable Memory-Packs, Proof Cards, and base Rule bans.</td></tr>
-              <tr><td><strong>Working Memory</strong></td><td><code>working_memory</code></td><td>Connected local agents</td><td>Everyday project notes, bugfixes, and decisions (default zone).</td></tr>
-              <tr><td><strong>Locked Vault</strong></td><td><code>locked_vault</code></td><td>You only</td><td><code>&gt; [!LOCK]</code> secrets — hidden from search, chat bots, MCP agents, and exports.</td></tr>
+              <tr><td><strong>Vault</strong></td><td><code>vault</code></td><td>You only (separated tab)</td><td><code>&gt; [!LOCK]</code> secrets and <code>bsecret://</code> keys — hidden from the AI feed, search, chat bots, and exports.</td></tr>
             </tbody>
           </table>
 
@@ -308,7 +308,7 @@ nektar verify verdict.receipt.json</pre>
 
           <h3 id="secret-doors">Secret Doors &amp; push guard</h3>
           <p>
-            <code>Locked Vault</code> protects passages <em>you</em> mark; <strong>Secret Doors</strong> (<code>bsecret://</code>) catch pasted API keys you forgot to mark and replace them with safe <code>{{NAME}}</code> placeholders.
+            <code>Vault</code> protects passages <em>you</em> mark; <strong>Secret Doors</strong> (<code>bsecret://</code>) catch pasted API keys you forgot to mark and replace them with safe <code>{{NAME}}</code> placeholders inside the same unified Vault.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar-memory doors harvest -dir ~/Notes/MyProject
@@ -367,10 +367,10 @@ nektar pr verify</pre>
           <div class="callout" id="mcp-security">
             <div class="callout-title">Local agent permissions &amp; protected rules</div>
             <p>
-              Connected local editors and assistants authenticate with a per-client token and can read/write <code>Public</code> and <code>Working Memory</code>, manage project Rules, run checks, and verify proofs out of the box.
+              Connected local editors and assistants authenticate with a per-client token and can read/write <code>Context</code> and <code>Public</code>, manage project Rules, run checks, and verify proofs out of the box.
             </p>
             <p>
-              Even under prompt injection, agents cannot modify protected system Rules (<code>governance</code>, <code>safety</code>, <code>default-shield</code>, <code>__*</code>), global safety policies, <code>Locked Vault</code> secrets, arbitrary host files, or trigger on-chain spend.
+              Even under prompt injection, agents cannot modify protected system Rules (<code>governance</code>, <code>safety</code>, <code>default-shield</code>, <code>__*</code>), global safety policies, <code>Vault</code> secrets, arbitrary host files, or trigger on-chain spend.
             </p>
           </div>
 
@@ -382,8 +382,9 @@ nektar pr verify</pre>
             <tbody>
               <tr><td><code>nektar://welcome</code></td><td>Starter quickstart notes and active Access Zone names.</td></tr>
               <tr><td><code>nektar://spaces</code></td><td>Compact overview of Memory Spaces and branch heads.</td></tr>
-              <tr><td><code>nektar://hygiene</code></td><td>Workspace drift, stale notes, contradictions, and Locked Vault isolation summary.</td></tr>
+              <tr><td><code>nektar://hygiene</code></td><td>Workspace drift, stale notes, contradictions, and Vault isolation summary.</td></tr>
               <tr><td><code>nektar://rules</code></td><td>Local Rules, fact/rule counts, protected-rule status, and active policy root.</td></tr>
+              <tr><td><code>a2ui://nektar/memory</code> · <code>ui://nektar/memory</code></td><td>Universal cross-space Memory &amp; separated Vault UI (A2UI v1.0 + MCP Apps).</td></tr>
             </tbody>
           </table>
           <p>
@@ -406,13 +407,13 @@ nektar pr verify</pre>
         <section class="docs-sec" id="share">
           <h2>Handoff Keys &amp; encrypted sync</h2>
           <p>
-            Share one slice — one project, one topic, one Access Zone, and one epoch window — with an expiring Handoff Key. The Locked Vault is never included.
+            Share one slice — one project, one topic, one Access Zone, and one epoch window — with an expiring Handoff Key. The Vault is never included.
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json
+            <pre class="mono">nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,context -out handoff.keyring.json
 nektar ledger export -space finance -out finance-rules.json
 nektar verify finance-rules.json</pre>
-            <button type="button" class="copy-mini" data-copy="nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json">Copy</button>
+            <button type="button" class="copy-mini" data-copy="nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,context -out handoff.keyring.json">Copy</button>
           </div>
 
           <h3 id="device-sync">Sync your own machines</h3>
@@ -505,7 +506,7 @@ nektar doctor --mainnet --hub</pre>
             </thead>
             <tbody>
               <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Memory notes and its Rules.</td></tr>
-              <tr><td><strong>Access Zones</strong></td><td>Three privacy levels: <code>Public</code> (safe to share &amp; base safety bans), <code>Working Memory</code> (local agents), and <code>Locked Vault</code> (<code>[!LOCK]</code> secrets).</td></tr>
+              <tr><td><strong>Access Zones</strong></td><td>Three one-word zones: <code>Context</code> (private AI memory + human edits), <code>Public</code> (safe to share &amp; base safety bans), and <code>Vault</code> (separated <code>[!LOCK]</code> &amp; <code>bsecret://</code> secrets).</td></tr>
               <tr><td><strong>Rules</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
               <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
               <tr><td><strong>Proof Bundle</strong></td><td>Signed offline <code>MemoryPacket</code> (<code>.json</code>), JSON Rules snapshot, or <code>.receipt.json</code> file anyone can verify in the local Nektar app or <code>nektar verify</code>.</td></tr>
@@ -572,7 +573,7 @@ nektar doctor --mainnet --hub</pre>
             title: 'Save Memory Note',
             badge: ['write', 'Write'],
             desc: 'Save or supersede an encrypted Markdown note. Auto-locks <code>&gt; [!LOCK]</code> blocks.',
-            params: 'text*, space, zone (public|working_memory|locked_vault), path, branch, supersedes, cwd'
+            params: 'text*, space, zone (context|public|vault), path, branch, supersedes, cwd'
           },
           {
             name: 'recall',
@@ -696,8 +697,8 @@ nektar doctor --mainnet --hub</pre>
             name: 'clearance / ledger export',
             roleText: 'Scoped Handoff Keys',
             keywords: 'clearance keyring export snapshot scoped epoch domain zone space',
-            desc: 'Issue expiring keys scoped to one Space, Domain, Access Zone (Public / Working Memory), and epoch window — never the Locked Vault.',
-            example: 'nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json'
+            desc: 'Issue expiring keys scoped to one Space, Domain, Access Zone (Public / Context), and epoch window — never the Vault.',
+            example: 'nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,context -out handoff.keyring.json'
           },
           {
             id: 'sync',

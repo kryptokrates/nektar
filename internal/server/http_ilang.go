@@ -23,6 +23,8 @@ func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/rules/drafts/{id}/decide", a.withOperatorAuth(http.HandlerFunc(a.handleDecideRuleDraft)))
 	mux.Handle("POST /v1/ilang/compile", a.withAuth(http.HandlerFunc(a.handleILangCompile)))
 	mux.Handle("POST /v1/ilang/apply-source", a.withOperatorAuth(http.HandlerFunc(a.handleILangApplySource)))
+	mux.Handle("GET /v1/ilang/custom-rules", a.withAuth(http.HandlerFunc(a.handleListOwnerCustomRules)))
+	mux.Handle("POST /v1/ilang/custom-rules/revoke", a.withOperatorAuth(http.HandlerFunc(a.handleRevokeOwnerCustomRule)))
 	mux.Handle("GET /v1/ilang/packs", a.withAuth(http.HandlerFunc(a.handleILangPacksList)))
 	mux.Handle("POST /v1/ilang/packs/install-hub", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackInstallHub)))
 	mux.Handle("POST /v1/ilang/packs/{id}/apply", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackApply)))
@@ -463,4 +465,36 @@ func (a *App) handleILangApplySource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleListOwnerCustomRules(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.URL.Query().Get("shard"))
+	if shard == "" {
+		shard = strings.TrimSpace(r.URL.Query().Get("space"))
+	}
+	rules := a.mem.ListOwnerCustomRules(shard)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"count": len(rules),
+		"rules": rules,
+	})
+}
+
+func (a *App) handleRevokeOwnerCustomRule(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RuleID string `json:"ruleId"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rec, err := a.mem.RevokeOwnerCustomRule(r.Context(), req.RuleID)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":   true,
+		"rule": rec,
+	})
 }

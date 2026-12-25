@@ -391,6 +391,13 @@ func formatAtomPlain(a ast.Atom, lang string) string {
 			}
 			return fmt.Sprintf("limit for %s is %s", args[0], args[1])
 		}
+	case "requested_action":
+		if len(args) == 3 {
+			if lang == "de" {
+				return fmt.Sprintf("ein Agent (%s) führt eine Aktion auf %s aus", args[0], args[2])
+			}
+			return fmt.Sprintf("an agent (%s) attempts an action on %s", args[0], args[2])
+		}
 	case "forbid", "permit":
 		if len(args) == 3 {
 			if lang == "de" {
@@ -398,12 +405,57 @@ func formatAtomPlain(a ast.Atom, lang string) string {
 			}
 			return fmt.Sprintf("principal %s performing %s on %s", args[0], args[1], args[2])
 		}
-	case "req_ctx":
+	case "req_ctx", "context_attr":
 		if len(args) == 2 {
+			if plain, ok := formatContextAttrPlain(args[0], args[1], lang); ok {
+				return plain
+			}
 			if lang == "de" {
 				return fmt.Sprintf("Kontext %s = %s", args[0], args[1])
 			}
 			return fmt.Sprintf("request context %s = %s", args[0], args[1])
+		}
+	case "forbid_tool", "allow_tool", "req_tool", "tool_request":
+		if len(args) == 3 {
+			return formatToolAtomPlain(pred, args[0], args[1], args[2], lang)
+		}
+	case "forbid_verb", "allow_verb", "req_verb", "verb_request":
+		if len(args) == 3 {
+			return formatVerbAtomPlain(pred, args[0], args[1], args[2], lang)
+		}
+	case "forbid_door", "can_unlock_door", "door_request_verified", "req_door_unlock":
+		if len(args) == 3 {
+			return formatDoorAtomPlain(pred, args[0], args[1], args[2], lang)
+		}
+	case "forbid_memory_op", "req_memory_op":
+		if len(args) == 4 {
+			return formatMemoryOpPlain(pred, args[0], args[1], args[2], args[3], lang)
+		}
+	case "forbid_zone_export", "req_zone_export":
+		if len(args) == 3 {
+			return formatZoneExportPlain(pred, args[0], args[1], args[2], lang)
+		}
+	case "untrusted_channel":
+		if len(args) == 1 {
+			if lang == "de" {
+				return fmt.Sprintf("%s ist ein nicht vertrauenswürdiger Web-/Chat-/Cron-Kanal", args[0])
+			}
+			return fmt.Sprintf("%s is an untrusted web/chat/cron channel", args[0])
+		}
+	case "resource_level":
+		if len(args) == 2 {
+			z := plainAccessZoneLabel(args[1])
+			if lang == "de" {
+				return fmt.Sprintf("Zugriffszone von %s ist %s", args[0], z)
+			}
+			return fmt.Sprintf("Access Zone of %s is %s", args[0], z)
+		}
+	case "revoked_custom_rule":
+		if len(args) == 1 {
+			if lang == "de" {
+				return fmt.Sprintf("Regel %s wurde widerrufen", args[0])
+			}
+			return fmt.Sprintf("rule %s has been revoked", args[0])
 		}
 	}
 
@@ -412,6 +464,126 @@ func formatAtomPlain(a ast.Atom, lang string) string {
 		return label
 	}
 	return fmt.Sprintf("%s(%s)", label, strings.Join(args, ", "))
+}
+
+func plainAccessZoneLabel(raw string) string {
+	switch strings.Trim(raw, `"`) {
+	case "0":
+		return "Public"
+	case "25":
+		return "Working Memory"
+	case "80", "100":
+		return "Locked Vault"
+	default:
+		return raw
+	}
+}
+
+func formatContextAttrPlain(kRaw, vRaw, lang string) (string, bool) {
+	k := strings.Trim(kRaw, `"`)
+	switch k {
+	case "gate_tool_class":
+		if lang == "de" {
+			return fmt.Sprintf("Werkzeugklasse ist %s", vRaw), true
+		}
+		return fmt.Sprintf("tool class is %s", vRaw), true
+	case "gate_target":
+		if lang == "de" {
+			return fmt.Sprintf("Ziel ist %s", vRaw), true
+		}
+		return fmt.Sprintf("target is %s", vRaw), true
+	case "ilang_verb":
+		if lang == "de" {
+			return fmt.Sprintf("Aktionsverb ist %s", vRaw), true
+		}
+		return fmt.Sprintf("action verb is %s", vRaw), true
+	case "door_name":
+		if lang == "de" {
+			return fmt.Sprintf("Secret Door ist %s", vRaw), true
+		}
+		return fmt.Sprintf("Secret Door is %s", vRaw), true
+	case "memory_op":
+		if lang == "de" {
+			return fmt.Sprintf("Memory-Aktion ist %s", vRaw), true
+		}
+		return fmt.Sprintf("Memory operation is %s", vRaw), true
+	case "untrusted_channel":
+		if strings.Trim(vRaw, `"`) == "true" {
+			if lang == "de" {
+				return "Aufrufer kommt aus einem nicht vertrauenswürdigen Web-/Chat-/Cron-Kanal", true
+			}
+			return "caller comes from an untrusted web/chat/cron channel", true
+		}
+	}
+	return "", false
+}
+
+func formatToolAtomPlain(pred, actor, toolClass, target, lang string) string {
+	isReq := strings.HasPrefix(pred, "req_") || strings.HasSuffix(pred, "_request")
+	if lang == "de" {
+		if isReq {
+			return fmt.Sprintf("%s ruft Werkzeugklasse %s auf Ziel %s auf", actor, toolClass, target)
+		}
+		return fmt.Sprintf("Werkzeugklasse %s für %s auf Ziel %s", toolClass, actor, target)
+	}
+	if isReq {
+		return fmt.Sprintf("%s invokes tool class %s on target %s", actor, toolClass, target)
+	}
+	return fmt.Sprintf("tool class %s for %s on target %s", toolClass, actor, target)
+}
+
+func formatVerbAtomPlain(pred, actor, verb, target, lang string) string {
+	isReq := strings.HasPrefix(pred, "req_") || strings.HasSuffix(pred, "_request")
+	if lang == "de" {
+		if isReq {
+			return fmt.Sprintf("%s führt Aktion %s auf Ziel %s aus", actor, verb, target)
+		}
+		return fmt.Sprintf("Aktion %s für %s auf Ziel %s", verb, actor, target)
+	}
+	if isReq {
+		return fmt.Sprintf("%s executes %s action on target %s", actor, verb, target)
+	}
+	return fmt.Sprintf("%s action for %s on target %s", verb, actor, target)
+}
+
+func formatDoorAtomPlain(pred, actor, vault, door, lang string) string {
+	if pred == "door_request_verified" || pred == "req_door_unlock" {
+		if lang == "de" {
+			return fmt.Sprintf("%s beantragt Entsperrung von Secret Door %s (Space %s)", actor, door, vault)
+		}
+		return fmt.Sprintf("%s requests unlocking Secret Door %s (Space %s)", actor, door, vault)
+	}
+	if lang == "de" {
+		return fmt.Sprintf("Entsperrung von Secret Door %s (Space %s) für %s", door, vault, actor)
+	}
+	return fmt.Sprintf("unlocking Secret Door %s (Space %s) for %s", door, vault, actor)
+}
+
+func formatMemoryOpPlain(pred, op, actor, space, target, lang string) string {
+	if pred == "req_memory_op" {
+		if lang == "de" {
+			return fmt.Sprintf("%s beantragt Memory-Aktion %s in Space %s auf %s", actor, op, space, target)
+		}
+		return fmt.Sprintf("%s requests Memory %s in Space %s on %s", actor, op, space, target)
+	}
+	if lang == "de" {
+		return fmt.Sprintf("Memory-Aktion %s durch %s in Space %s auf %s", op, actor, space, target)
+	}
+	return fmt.Sprintf("Memory %s by %s in Space %s on %s", op, actor, space, target)
+}
+
+func formatZoneExportPlain(pred, actor, space, tier, lang string) string {
+	z := plainAccessZoneLabel(tier)
+	if pred == "req_zone_export" {
+		if lang == "de" {
+			return fmt.Sprintf("%s beantragt Export aus Space %s mit Zugriffszone %s", actor, space, z)
+		}
+		return fmt.Sprintf("%s requests export from Space %s at Access Zone %s", actor, space, z)
+	}
+	if lang == "de" {
+		return fmt.Sprintf("Export aus Space %s durch %s mit Zugriffszone %s", space, actor, z)
+	}
+	return fmt.Sprintf("export from Space %s by %s at Access Zone %s", space, actor, z)
 }
 
 func humanizePredicateSymbol(pred string) string {

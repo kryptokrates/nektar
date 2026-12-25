@@ -167,7 +167,7 @@ func NewRootCmd(version string, h Handlers) *cobra.Command {
 
 func bindRootFlags(root *cobra.Command, opts *RootOptions, mainnet, testnet, helpAll, showVersion *bool) {
 	f := root.Flags()
-	f.BoolVarP(&opts.PrintMode, "print", "p", false, "One-shot Memory search, receipt verify, or stdin pipe")
+	f.BoolVarP(&opts.PrintMode, "print", "p", false, "One-shot Memory search, proof verify, or stdin pipe")
 	f.BoolVar(&opts.StreamJSON, "stream-json", false, "Stream live Memory activity as newline-delimited JSON")
 	f.BoolVar(&opts.AsJSON, "json", false, "Machine-readable JSON output (with -p)")
 	f.IntVar(&opts.Limit, "limit", 10, "Maximum Memory matches to return (with -p)")
@@ -255,7 +255,7 @@ func PrintUsage(w io.Writer, version string) {
 	_, _ = fmt.Fprintln(w, `
 Usage:
   nektar                      Open interactive cockpit (auto-starts Memory & Rules quietly)
-  nektar -p "<query>"         One-shot Memory search, receipt verify, or stdin pipe (--json)
+  nektar -p "<query>"         One-shot Memory search, proof verify, or stdin pipe (--json)
   nektar --stream-json        Stream live Memory activity as newline-delimited JSON
   nektar <command> [flags]
 
@@ -266,7 +266,7 @@ Core Commands:
   status      Show engine health (--line for Claude Code /statusline, -i for cockpit, --json)
   ask         Search verified agent fixes & notes (~10 ms)
   remember    Save a private note into encrypted local Memory
-  verify      Verify any .receipt.json, signed JSON Rules snapshot, or nektarr1.* token offline
+  verify      Verify any proof file (.receipt.json, signed JSON Rules snapshot) or nektarr1.* token offline
 
 Workspace Groups:
   memory      Memory notes, Spaces, undo, handoff, ingest & plain-Markdown exit
@@ -284,11 +284,11 @@ func PrintUsageAll(w io.Writer, version string) {
 All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar sync', 'nektar proofs', 'nektar history' still work):
   memory    ask · remember · undo · ingest · materialize · handoff · demo
   rules     list · test · protect · packs · triggers · assert · add · policy · adjudicate · gate · eval · clearance
-  receipts  verify · share · adopt · retract · traces · ledger
+  proofs    verify · share · adopt · retract · traces · ledger
   agents    list · setup · doctor
   system    serve · sync · doctor · backup · service · hub · wallet · store · handle · upgrade · version · compact-traces · completion
 
-Rules, Receipts & Agent Workflows:
+Rules, Proofs & Agent Workflows:
   protect     Arm deterministic Rules (soul protection, rm -rf/force-push/secret blocks & caps)
   rules       Inspect active Rules in plain English (--packs to browse, --raw for Mangle)
   demo        Run the 60-second live Memory + Rules demo

@@ -48,10 +48,10 @@ func looksLikeLocalArtifactPath(p string) bool {
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar verify [note.md | receipt.json | lawbook.json | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, live code drift, and safety rules.\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar verify [note.md | proof.json | lawbook.json | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, live code drift, and safety rules.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
-	token := fs.String("token", "", "Receipt or proof header token (nektarr1.* | nektarp1.*)")
+	token := fs.String("token", "", "Proof token (nektarr1.* | nektarp1.*)")
 	bundlePath := fs.String("bundle", "", "Verify a standalone offline §16 AuditBundle JSON file (zero SQLite required)")
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
@@ -445,7 +445,7 @@ func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, 
 	}
 	var bundle judge.AuditBundle
 	if err := json.Unmarshal(raw, &bundle); err != nil {
-		return fmt.Errorf("parse receipt JSON (%s): %w", filePath, err)
+		return fmt.Errorf("parse proof JSON (%s): %w", filePath, err)
 	}
 	explicitNet := strings.TrimSpace(netFlag)
 	netName := explicitNet
@@ -566,7 +566,7 @@ func printAuditBundleHumanVerdict(filePath string, bundle *judge.AuditBundle, ve
 
 func exportAuditBundleFileCLI(tok, outPath, dataDir, netName string) error {
 	if tok == "" {
-		return errors.New("verify -export-bundle requires a receipt token (-token nektarr1....)")
+		return errors.New("verify -export-bundle requires a proof token (-token nektarr1....)")
 	}
 	ctx := context.Background()
 	if info, ok := detectDaemon(dataDir, netName); ok && info != nil {

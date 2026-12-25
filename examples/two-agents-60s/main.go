@@ -103,7 +103,7 @@ func main() {
 	elapsedMs := max(time.Since(t0).Milliseconds(), int64(1))
 	fmt.Printf("2. Agent B (Cursor / Codex) queried the same issue:\n")
 	fmt.Printf("   • Verdict : %s in %d ms (zero redundant search/test loops!)\n", adj.Verdict, elapsedMs)
-	fmt.Printf("   • Receipt : %s\n", adj.ReceiptToken)
+	fmt.Printf("   • Proof   : %s\n", adj.ReceiptToken)
 	fmt.Println()
 
 	// 3. Offline verification + 1-click Proof Card URL (selective disclosure: L80 secret excluded).
@@ -121,7 +121,7 @@ func main() {
 
 	fmt.Println("3. Safe Share Summary:")
 	fmt.Println("   [SHARED]  Verified fix, passing test check, derivation proof, and signer signature")
-	fmt.Println("   [PRIVATE] L80 customer merchant record stays encrypted and excluded from receipt JSON")
+	fmt.Println("   [PRIVATE] L80 customer merchant record stays encrypted and excluded from proof JSON")
 	fmt.Println()
-	fmt.Printf("4. Offline Receipt JSON (%d bytes, verified offline=%v, %d citations checked, no account needed)\n", len(rawBundle), ver.OK, ver.CitationsVerified)
+	fmt.Printf("4. Offline Proof JSON (%d bytes, verified offline=%v, %d citations checked, no account needed)\n", len(rawBundle), ver.OK, ver.CitationsVerified)
 }

@@ -263,10 +263,10 @@ func executeDemoScenarios(ctx context.Context, runner *gateDemoCtx) (tok1, tok3 
 }
 
 func verifyDemoReceipts(ctx context.Context, svc *judge.Service, tok1, tok3 string) error {
-	fmt.Printf("\n=== Independent Receipt Verification ===\n")
+	fmt.Printf("\n=== Independent Proof Verification ===\n")
 	for _, item := range []struct{ label, tok string }{
-		{"PROVEN receipt (git status)", tok1},
-		{"DENIED receipt (rm -rf /)", tok3},
+		{"PROVEN proof (git status)", tok1},
+		{"DENIED proof (rm -rf /)", tok3},
 	} {
 		vr, vErr := svc.VerifyReceipt(ctx, item.tok)
 		if vErr != nil {

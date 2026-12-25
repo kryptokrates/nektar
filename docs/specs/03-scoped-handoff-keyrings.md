@@ -2,7 +2,7 @@
 subsystem: nektar-core/lattice + nektar/internal/judge/{keyring_issue,keyring_eval}
 status: calibrated
 owner: founder
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Pillar 3: Scoped Handoff Keys (`KeyRing`) — Intent & 3am Spec Card
@@ -26,7 +26,7 @@ Let an agent owner or team hand off or audit **one exact slice of Agent Memory**
 - **I2 — Bounded Time Intervals (`O(log ΔE)` Binary Subtrees):** Rotating to `MaxEpoch + 1` instantly cuts off future access without re-encrypting historical notes.
   - Mechanism: `CoverGGMEpochInterval` (`keyring.go:288`) emits only the minimal depth-64 binary HKDF subtree seeds covering `[MinEpoch, MaxEpoch]`.
 - **I3 — Dual Key Lock (Access Zone AND Domain):** Every record seals under both an Access-Zone epoch key and a Domain epoch key; a `KeyRing` must hold matching seeds for **both** dimensions.
-  - Mechanism: `SealFragmentGGM` (`keyring.go:161`) seals under `Public=0` / `Working Memory=25` / `Locked Vault=80` + Domain keys using `SchemeGGM` (`HKDF-SHA256("nektar:ggm:shard-master")`).
+  - Mechanism: `SealFragmentGGM` (`keyring.go:161`) seals under `Public=0` / `Working Memory=25` / `Locked Vault=80` + Domain keys using `SchemeGGM` (`HKDF-SHA256("nektar:ggm:shard-master")`). First-class `fragments.domain` is persisted (`nektar-core/store/db_epistemic.go:86`) and preferred by `resealSyncedFragment` (`nektar-core/memengine/memory_repo_owner_sync.go:132`) before `domainsByHDP` and `lattice.DefaultDomain` (`:141-146`), while `ExtractFragmentDomain` (`nektar-memory/internal/fraglaw/keyring_zip.go:70`) reads `rec.KeyedMeta` (`SealedEnvelope.Domain`) before falling back to `lattice.DefaultDomain`.
 - **I4 — Ephemeral Key Zeroization:** Every intermediate key buffer is wiped after use.
   - Mechanism: `defer core.Zero32Array(...)` on `shardMaster`, `tierMaster`, `domMaster`, `lvlKey`, `domKey` (`keyring.go:178-202, 225-249`).
 

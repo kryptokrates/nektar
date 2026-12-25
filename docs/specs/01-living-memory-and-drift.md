@@ -2,7 +2,7 @@
 subsystem: nektar-memory/internal/{service,memindex} + nektar-core/memrepo
 status: calibrated
 owner: founder
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Pillar 1: Memory & Drift Check — Intent & 3am Spec Card
@@ -34,6 +34,10 @@ Capture institutional and operational memory as encrypted, reversible Git-DAG fr
 - **I6 — Anti-Garbage-Permanence Epistemic Decay & Append-Only Supersession (`arXiv:2507.08844v1` §3.2):** Uncorroborated `agent_unverified` notes decay out of recall after `14 days`; supersessions evict old notes without mutating audit history.
   - Mechanism: `ClassifyAndRecordNoteBasis` (`nektar-memory/internal/memindex/epistemic.go:63`) tags each note `grounded` (live file hash/receipt), `owner_asserted` (CLI/`soul/*`/`ConfirmNote`), or `agent_unverified`; `DefaultUnverifiedAgentNoteTTL` ages the last to `FreshnessUnverifiedAged` (`freshness.go:30`), suppressed under `ExcludeStale` and hook prefetch (`hooks/runner.go:151`); `App.Supersede` (`nektar-memory/internal/service/epistemic.go:24`) commits AORG `RefinementSupersedes` (append-only replacement edge), evicting `oldSeq` from active recall.
   - Evidence: `TestUnverifiedAgentNoteDecaysWhileGroundedAndOwnerNotesPersist`.
+- **I7 — Atomic Fragment Default & Cryptographic Supersession/Corroboration Edges:** Ingest defaults to one document = one immutable atomic fragment, revision edges pin both `TargetHDP` and `TargetLeaf`, and locked stubs carry up to 16-hex `eh:` digests.
+  - Mechanism: `ingest.Request.SplitHeadings` defaults to `false` (`nektar-memory/internal/ingest/service.go:60`), routing single-slot documents through `ShatterDocumentAtomic` (`nektar-memory/internal/materialize/shatter.go:169`; call at `shatter_commit.go:123`, single-fragment commit guard at `shatter_commit.go:304`, `commit.go:112,178`); `Supersede` (`internal/service/epistemic.go:47`), `ConfirmNote` (`epistemic.go:82`), `AttachAutoSupersessionEdges` (`internal/spacesync/hygiene.go:88`, edge fields `:153-154`), and `buildSupersedesEdges` (`internal/ingest/commit.go:511`) populate both `TargetHDP` and `TargetLeaf`; `FormatLockedStub` (`internal/mdsync/siphon_render.go:221`) emits up to 16-hex `eh:`, matching `formatLockedStub` (`nektar-obsidian/src/parsers.ts:33`).
+- **I8 — Fragment-Canonical Recall, Rebind & Read-Only Explorer:** Recall never collapses distinct immutable fragments sharing identical content hashes, imports remap `DerivedFromIDs` cleanly, and inline-lock navigation preserves Bell–LaPadula elevation.
+  - Mechanism: `memory_recall.go:513` preserves every distinct non-forgotten, non-trace fragment on active branch ancestry (`ancestrySeqs`) without collapsing shared `BlobHash` or `ContentSHA256`; `RebindDerivedFromIDs` (`nektar-core/memrepo/capsule_rebind.go:10`) remaps origin-scoped IDs across repos; `populateFragmentExplorer` (`nektar-memory/internal/fraglaw/explorer.go:257`) walks multi-parent lineage/backlinks (`resolveFragTarget`, `internal/memindex/graph_targets.go:8`) and derives `inline_lock` links from `{{NEKTAR_LOCK:...}}` tokens (`reExploreLockToken`, `explorer.go:16`) without weakening Bell–LaPadula monotonicity, served via `GET /v1/spaces/{space}/fragments/{seq}/lineage` and `/explore` (`internal/server/ux_http.go:26-27`) and CLI `cmd/nektar-memory/explore_cmd.go:46`.
 
 ## Silent Trade-Offs & Open Product Forks
 

@@ -7,7 +7,7 @@ updated: 2026-12-22
 
 # Cross-Repo Seam: Loopback Companion Bridge (`:18420` ↔ `:18422`) — Intent & 3am Spec Card
 
-*Product terms (Memory, Rules, `nektarr1.*` receipts): `00` §8 glossary. The two daemons: `nektar` = Rules (`:18420`), `nektar-memory` = Memory (`:18422`).*
+*Product terms (Memory, Rules, `nektarr1.*` proofs): `00` §8 glossary. The two daemons: `nektar` = Rules (`:18420`), `nektar-memory` = Memory (`:18422`).*
 
 ## User Story (Why You'd Care)
 
@@ -25,7 +25,7 @@ Keep **Memory** (`nektar-memory`) and **Rules** (`nektar`) cleanly decoupled acr
   - Mechanism: `startMemoryCompanionAuto` (`nektar/cmd/nektar/companion_autostart.go:20`) rejects non-loopback `NEKTAR_MEMORY_URL` hosts (`:38`), strips parent `NEKTAR_HTTP_TOKEN` / `NEKTAR_OPERATOR_TOKEN` from child env (`:78`), and passes `-require-judge-gate` by default (`:57`) unless `NEKTAR_NO_JUDGE_GATE=1` is explicitly set.
 - **I2 — Fail-Closed `CheckPolicyGate` & Zero-Trust `::JUDGE` Bridge:** The pre-write verdict call fails closed on any non-`PROVEN` verdict or unreachable Rules daemon; `::JUDGE` governance attributes forward raw for server-side re-verification — never trusted booleans.
   - Mechanism: `Client.CheckPolicyGate` (`nektar-memory/internal/judgebridge/client.go:446`) fails closed on missing URL, timeout, or non-`"PROVEN"` (`:510`); `ExtractFrontmatterFacts` forwards raw `::JUDGE{v5.0}` blocks (synthesizing restrictive `M8` on forged `M:` headers); `AdjudicateDoorUnlock` (`:615`) fails closed whenever `:18420` is unreachable.
-- **I3 — Cross-Daemon Verification Loop Breaker:** The two daemons can never enter an infinite recursion loop verifying an unknown receipt token.
+- **I3 — Cross-Daemon Verification Loop Breaker:** The two daemons can never enter an infinite recursion loop verifying an unknown proof token.
   - Mechanism: `VerifyRemote` (`nektar-memory/internal/judgebridge/client.go:485`) sets `HeaderNoCompanionForward` (`X-Nektar-No-Companion-Forward: 1`, `:330, 520`) so `:18420` and `:18422` never forward the same `nektarr1.*` token back and forth.
 - **I4 — Atomic PID-Checked Daemon Discovery & Cross-Network Guard:** Discovery files (`daemon.json`/`active-daemon.json` telling clients which daemon is live) are atomic and PID-checked; temp/test dirs and wrong networks are refused.
   - Mechanism: `WriteDaemonInfo` (`nektar/internal/server/mcp_bridge.go:100`) writes `daemon.json` atomically (`0600`), `WriteActiveDaemonPointer` (`:131`) skips temp/isolated dirs (`NEKTAR_ISOLATED_DAEMON=1`), `detectLiveDaemonAtFile` (`:163`) rejects non-loopback URLs and stale PID mismatches (`:202`), and `verifyDaemonNetworkMatch` (`:430`) aborts on `ErrCrossNetworkArtifact` (`main` vs `testnet`).

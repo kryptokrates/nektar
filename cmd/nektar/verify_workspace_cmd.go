@@ -58,7 +58,7 @@ func verifySingleEmbeddedTokenCLI(tok string, opts mdVerifyCLIOpts) error {
 		return nil
 	}
 	if err := verifySingleReceiptQuietOrCompanion(tok, opts.dataDir, opts.netName); err != nil {
-		return fmt.Errorf("embedded receipt %s failed verification: %w", tok, err)
+		return fmt.Errorf("embedded proof %s failed verification: %w", tok, err)
 	}
 	return nil
 }
@@ -80,7 +80,7 @@ func verifyMarkdownArtifactCLI(opts mdVerifyCLIOpts) error {
 				"truthNote": receipt.TruthNote,
 			})
 		}
-		fmt.Printf("• %s: no embedded Nektar receipt tokens found.\n", opts.filePath)
+		fmt.Printf("• %s: no embedded Nektar proof tokens found.\n", opts.filePath)
 		return nil
 	}
 
@@ -106,7 +106,7 @@ func verifyMarkdownArtifactCLI(opts mdVerifyCLIOpts) error {
 			"truthNote":        receipt.TruthNote,
 		})
 	}
-	fmt.Printf("✓ VERIFIED MARKDOWN — %s (%d embedded receipt(s) verified)\n  %s\n", opts.filePath, verifiedCount, receipt.TruthNote)
+	fmt.Printf("✓ VERIFIED MARKDOWN — %s (%d embedded proof(s) verified)\n  %s\n", opts.filePath, verifiedCount, receipt.TruthNote)
 	return nil
 }
 

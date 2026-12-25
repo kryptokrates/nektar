@@ -191,7 +191,7 @@ nektar demo -open</pre>
             <button type="button" class="copy-mini" data-copy="hermes plugins install kryptokrates/nektar-hermes --enable">Copy</button>
           </div>
           <p>
-            Wires the exact same 3 Rules tools (<code>nektar_rules</code>, <code>nektar_adjudicate</code>, <code>nektar_verify</code>) plus outbound fake-receipt blocking, human approval on any spend/chain action, and read-only subagents. Inside Hermes, run <code>/nektar connect</code>.
+            Wires the exact same 3 Rules tools (<code>nektar_rules</code>, <code>nektar_adjudicate</code>, <code>nektar_verify</code>) plus outbound fake-proof blocking, human approval on any spend/chain action, and read-only subagents. Inside Hermes, run <code>/nektar connect</code>.
           </p>
         </section>
 
@@ -269,7 +269,7 @@ nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allo
 
           <h3 id="write-rules">Custom deterministic rules (3 verdicts only)</h3>
           <ul>
-            <li><strong><code>PROVEN</code></strong> — Derived from your saved facts and rules, with a standalone receipt.</li>
+            <li><strong><code>PROVEN</code></strong> — Derived from your saved facts and rules, with a standalone proof.</li>
             <li><strong><code>DENIED</code></strong> — Triggered by a base <code>Public</code> prohibition rule (higher zones can never override base bans).</li>
             <li><strong><code>UNPROVABLE</code></strong> — Hard silence. Missing facts never turn into a guess.</li>
           </ul>
@@ -334,9 +334,9 @@ nektar pr verify</pre>
             <button type="button" class="copy-mini" data-copy="nektar verify verdict.receipt.json">Copy</button>
           </div>
           <div class="callout">
-            <div class="callout-title">What a receipt proves</div>
+            <div class="callout-title">What a proof proves</div>
             <p>
-              A receipt uses cryptographic selective disclosure — revealing only the cited records and their proof paths — to verify that data was <strong>saved, unaltered afterward, and derived from your written rules</strong>. It never certifies that an external claim is true in the real world. Short <code>UNPROVABLE</code> receipts are signed attestations from the node operator; independent third-party replay uses a full exported Rules snapshot.
+              A proof uses cryptographic selective disclosure — revealing only the cited records and their proof paths — to verify that data was <strong>saved, unaltered afterward, and derived from your written rules</strong>. It never certifies that an external claim is true in the real world. Short <code>UNPROVABLE</code> proofs are signed attestations from the node operator; independent third-party replay uses a full exported Rules snapshot.
             </p>
           </div>
         </section>
@@ -367,7 +367,7 @@ nektar pr verify</pre>
           <div class="callout" id="mcp-security">
             <div class="callout-title">Local agent permissions &amp; protected rules</div>
             <p>
-              Connected local editors and assistants authenticate with a per-client token and can read/write <code>Public</code> and <code>Working Memory</code>, manage project Rules, run checks, and verify receipts out of the box.
+              Connected local editors and assistants authenticate with a per-client token and can read/write <code>Public</code> and <code>Working Memory</code>, manage project Rules, run checks, and verify proofs out of the box.
             </p>
             <p>
               Even under prompt injection, agents cannot modify protected system Rules (<code>governance</code>, <code>safety</code>, <code>default-shield</code>, <code>__*</code>), global safety policies, <code>Locked Vault</code> secrets, arbitrary host files, or trigger on-chain spend.
@@ -509,7 +509,7 @@ nektar doctor --mainnet --hub</pre>
               <tr><td><strong>Rules</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
               <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
               <tr><td><strong>Proof Bundle</strong></td><td>Signed offline <code>.zip</code> or <code>.receipt.json</code> file anyone can verify in the local Nektar app or <code>nektar verify</code>.</td></tr>
-              <tr><td><strong>Receipt</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) linking a verdict or grounded note to exact cited records.</td></tr>
+              <tr><td><strong>Proof Token</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) linking a verdict or grounded note to exact cited records.</td></tr>
               <tr><td><strong>Handoff Key</strong></td><td>Expiring key scoped to one Space, Domain, Access Zone, and epoch window without exposing your master key.</td></tr>
               <tr><td><strong>Secret Door</strong></td><td>Encrypted credential store (<code>bsecret://</code>) replacing pasted API keys with safe <code>{{NAME}}</code> placeholders.</td></tr>
               <tr><td><strong>Free timestamping</strong></td><td>Default 32-byte fingerprint sent to public Hubs every 20 seconds so history cannot be quietly rewritten (<code>--offline</code> disables it).</td></tr>
@@ -585,7 +585,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'groundedAnswer',
             title: 'Verify Grounded Answer',
             badge: ['ro', 'Read-only'],
-            desc: 'Verify exact verbatim claims against cited notes and issue a signed <code>nektarr1.*</code> receipt.',
+            desc: 'Verify exact verbatim claims against cited notes and issue a signed <code>nektarr1.*</code> proof.',
             params: 'claims* ([{ text, citations: [{ space, seq, quote? }] }]), allowUnanchoredDraft'
           },
           {
@@ -623,14 +623,14 @@ nektar doctor --mainnet --hub</pre>
             name: 'adjudicate',
             title: 'Check Rule Verdict',
             badge: ['ro', 'Read-only'],
-            desc: 'Evaluate 1..32 checks in a <code>space</code> returning strictly <code>PROVEN</code>, <code>DENIED</code>, or <code>UNPROVABLE</code> with receiptToken, verifyUrl, and plain-English <code>zone</code>.',
+            desc: 'Evaluate 1..32 checks in a <code>space</code> returning strictly <code>PROVEN</code>, <code>DENIED</code>, or <code>UNPROVABLE</code> with a proof token, verifyUrl, and plain-English <code>zone</code>.',
             params: 'space, queryAtom, prohibitionQueryAtom, queryFacts, queries[], maxZone, atAnchor, keyRing'
           },
           {
             name: 'verify',
-            title: 'Verify Receipt or Proof',
+            title: 'Verify Proof',
             badge: ['ro', 'Read-only'],
-            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> tokens (both Memory &amp; Rules), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
+            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> proof tokens (both Memory &amp; Rules), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
             params: 'action (token|pr_proof|bundle|lawbook|instance_dag), token, tokens[], markdown, bundle, zipBase64, queryAtom'
           }
         ];
@@ -687,7 +687,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'assert / rule / adjudicate / verify',
             roleText: 'Custom rules & offline proofs',
             keywords: 'assert rule adjudicate verify proven denied unprovable receipt mangle audit',
-            desc: 'Save typed facts, add deterministic allow/deny rules, check actions outside the LLM, and verify workspace health, Proof Cards, or receipts offline.',
+            desc: 'Save typed facts, add deterministic allow/deny rules, check actions outside the LLM, and verify workspace health, Proof Cards, or proofs offline.',
             example: 'nektar assert -space finance -atom \'tx_limit("eur", 5000)\' -atom \'spend_request("a1", "eur", 4500)\'\nnektar verify verdict.receipt.json'
           },
           {

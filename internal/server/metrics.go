@@ -386,7 +386,7 @@ func (a *App) handleVerifyBadge(w http.ResponseWriter, r *http.Request) {
 	defer releaseVerify()
 	tok := strings.TrimSpace(r.PathValue("token"))
 	ver, err := a.mem.VerifyReceiptAuthorized(r.Context(), tok, 0, policy.Principal{Type: "Agent", ID: "badge", Level: 0})
-	label := "nektar receipt"
+	label := "nektar proof"
 	status := "unverified"
 	color := "#dc2626"
 	if err != nil {

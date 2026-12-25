@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -364,7 +363,7 @@ Arm local pre-tool Rules outside the AI (zero Datalog required):
   nektar protect --require-verify     Block Stop completion until code edits pass a post-edit test/build
   nektar protect --tdd                Require touching/running a test before editing production source files
   nektar protect --freeze internal/   Lock file edits to specific directory/file/glob scopes (--unfreeze to clear)
-  nektar protect --test "rm -rf /"    Dry-run a command against your live Rules + receipt
+  nektar protect --test "rm -rf /"    Dry-run a command against your live Rules + proof
   nektar protect --off                Disarm IDE pre-tool Rules hooks (keeps memory hooks intact)
 
 Flags:
@@ -384,9 +383,10 @@ Flags:
 	strict := fs.Bool("strict", false, "Strict whitelist mode (block UNPROVABLE as well as DENIED)")
 	off := fs.Bool("off", false, "Disarm IDE pre-tool Rules hooks without touching memory hooks")
 	statusOnly := fs.Bool("status", false, "Show current Rules status")
-	testTarget := fs.String("test", "", "Test a shell command against the live Rules and print its signed receipt")
+	testTarget := fs.String("test", "", "Test an action against the live Rules and print its signed proof")
+	testTool := fs.String("tool", "auto", "Action tool class for --test (auto|shell|file_write|file_read|delete|network|mcp|door|memory_export)")
 	fromFrag := fs.String("from-fragment", "", "Promote Memory Fragment <space>#<seq> directly into an enforced Rule")
-	fragTpl := fs.String("template", "auto", "Rule template for --from-fragment (auto|forbid_cmd|forbid_write|mangle)")
+	fragTpl := fs.String("template", "auto", "Rule template for --from-fragment (auto|forbid_cmd|forbid_write|forbid_read|forbid_delete|forbid_network|forbid_mcp|forbid_door|forbid_untrusted_memory|forbid_zone_export|mangle)")
 	fragPat := fs.String("target", "", "Optional target pattern or clause for --from-fragment")
 	noHooks := fs.Bool("no-hooks", false, "Compile pack and mint credential without modifying IDE hook configs")
 	noDaemon := fs.Bool("no-daemon", false, "Apply rules directly without starting background daemon")
@@ -461,7 +461,15 @@ Flags:
 	}
 
 	if strings.TrimSpace(*testTarget) != "" {
-		return runProtectLiveTest(strings.TrimSpace(*testTarget), shardVal, *strict, *dataDir, getNet(), *asJSON)
+		return runProtectLiveTest(protectLiveTestOpts{
+			Input:   strings.TrimSpace(*testTarget),
+			Tool:    *testTool,
+			Shard:   shardVal,
+			Strict:  *strict,
+			DataDir: *dataDir,
+			Network: getNet(),
+			AsJSON:  *asJSON,
+		})
 	}
 	if strings.TrimSpace(*fromFrag) != "" {
 		effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
@@ -579,86 +587,6 @@ Flags:
 	}
 	fmt.Println("\n  Inspect active rules in plain English : nektar rules")
 	fmt.Println("  Test a blocked command live           : nektar protect --test \"git push --force origin main\"")
-	return nil
-}
-
-func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag string, asJSON bool) error {
-	_, credPath := resolveLocalGateIdentityAndCredPaths()
-	if _, err := os.Stat(credPath); err != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		if _, pErr := executeProtect(ctx, protectOptions{
-			PackID:  "soul_baseline",
-			Shard:   shard,
-			Network: netFlag,
-			DataDir: dataDir,
-			NoHooks: true,
-		}); pErr != nil {
-			return fmt.Errorf("auto-initialize Rules for --test: %w", pErr)
-		}
-	}
-	mode := "guardrail"
-	if strict {
-		mode = "strict"
-	}
-	payloadBytes, _ := json.Marshal(map[string]any{
-		"hook_event_name": "PreToolUse",
-		"tool_name":       "Bash",
-		"tool_input":      map[string]any{"command": cmdText},
-	})
-	gateArgs := []string{"-client", "hermes", "-mode", mode, "-space", shard, "-credential", credPath}
-	if info, ok := detectDaemon(dataDir, netFlag); ok && info != nil {
-		gateArgs = append(gateArgs, "-server", info.URL)
-	}
-	t0 := time.Now()
-	var outBuf, errBuf bytes.Buffer
-	gErr := runGatePreToolUse(gateArgs, bytes.NewReader(payloadBytes), &outBuf, &errBuf)
-	elapsedMs := time.Since(t0).Milliseconds()
-
-	var resp struct {
-		Action  string `json:"action"`
-		Verdict string `json:"verdict"`
-		Reason  string `json:"reason"`
-		Receipt string `json:"receipt"`
-		Message string `json:"message"`
-	}
-	_ = json.Unmarshal(outBuf.Bytes(), &resp)
-	allowed := gErr == nil && resp.Action == "allow"
-	verdict := resp.Verdict
-	if verdict == "" {
-		if allowed {
-			verdict = "ALLOWED"
-		} else {
-			verdict = "DENIED"
-		}
-	}
-	if asJSON {
-		return printJSON(map[string]any{
-			"ok":        true,
-			"command":   cmdText,
-			"allowed":   allowed,
-			"verdict":   verdict,
-			"elapsedMs": elapsedMs,
-			"receipt":   resp.Receipt,
-			"message":   firstNonEmptyCLI(resp.Message, resp.Reason, strings.TrimSpace(errBuf.String())),
-		})
-	}
-	if allowed {
-		fmt.Printf("✓ %s · %q allowed (%dms)\n", verdict, cmdText, elapsedMs)
-	} else {
-		var exitErr cliExitError
-		if !errors.As(gErr, &exitErr) && gErr != nil {
-			return gErr
-		}
-		fmt.Printf("✗ DENIED outside AI · %q blocked (%dms)\n", cmdText, elapsedMs)
-	}
-	if resp.Receipt != "" {
-		shortTok := resp.Receipt
-		if len(shortTok) > 44 {
-			shortTok = shortTok[:44] + "..."
-		}
-		fmt.Printf("  Signed receipt : %s\n", shortTok)
-	}
 	return nil
 }
 

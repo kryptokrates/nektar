@@ -305,13 +305,15 @@ func analyzeGitOrRmCall(bin string, rest []string, rawJoined string, addSub func
 		canon, tags := canonicalizeRmCommand(rest)
 		addSub(SubAction{ToolClass: "shell", Canonical: canon, Raw: rawJoined, Verb: "DEL", RiskTags: tags})
 		return true
-	case "del", "erase":
+	case "del", "erase", "unlink", "remove-item", "ri":
 		for _, r := range rest {
 			if strings.EqualFold(r, "/s") || strings.EqualFold(r, "-r") || strings.HasPrefix(strings.ToLower(r), "-rec") {
 				addSub(SubAction{ToolClass: "shell", Canonical: "rm -rf " + strings.Join(rest, " "), Raw: rawJoined, Verb: "DEL", RiskTags: []string{"recursive_delete"}})
 				return true
 			}
 		}
+		addSub(SubAction{ToolClass: "shell", Canonical: bin + formatTrailingArgs(rest), Raw: rawJoined, Verb: "DEL"})
+		return true
 	case "find":
 		if slices.Contains(rest, "-delete") {
 			addSub(SubAction{ToolClass: "shell", Canonical: "rm -rf " + strings.Join(rest, " "), Raw: rawJoined, Verb: "DEL", RiskTags: []string{"recursive_delete"}})
@@ -360,8 +362,30 @@ func analyzeSideEffectFileArgs(bin string, rest []string, addSub func(SubAction)
 	if bin == "curl" {
 		analyzeCurlUploadArgs(rest, addSub)
 	}
+	analyzeNetworkCallArgs(bin, rest, addSub)
 	if fileReaderBinaries[bin] {
 		analyzeFileReaderArgs(bin, rest, addSub)
+	}
+}
+
+var networkEgressBinaries = map[string]bool{
+	"curl": true, "wget": true, "http": true, "https": true, "xh": true,
+	"invoke-webrequest": true, "invoke-restmethod": true, "iwr": true, "irm": true,
+	"ssh": true, "scp": true, "sftp": true, "nc": true, "ncat": true, "netcat": true, "socat": true,
+}
+
+func analyzeNetworkCallArgs(bin string, rest []string, addSub func(SubAction)) {
+	if !networkEgressBinaries[bin] {
+		return
+	}
+	for _, a := range rest {
+		trimmed := strings.TrimSpace(a)
+		if trimmed == "" || strings.HasPrefix(trimmed, "-") || strings.HasPrefix(trimmed, "@") {
+			continue
+		}
+		if strings.Contains(trimmed, "://") || strings.Contains(trimmed, ".") || strings.Contains(trimmed, "@") || strings.Contains(trimmed, ":") {
+			addSub(SubAction{ToolClass: "network", Canonical: trimmed, Raw: trimmed, Verb: "SEND"})
+		}
 	}
 }
 

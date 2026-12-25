@@ -164,8 +164,8 @@ type MCPLedgerInput struct {
 
 type MCPVerifyJudgeInput struct {
 	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook|instance_dag|pr_proof|freshness_check|freshness_watch|freshness_list|freshness_unwatch (default: auto-detect)"`
-	Token                string          `json:"token,omitempty" jsonschema:"nektarr1.* receipt token"`
-	Tokens               []string        `json:"tokens,omitempty" jsonschema:"Optional batch of nektarr1.* receipt tokens verified in a single call"`
+	Token                string          `json:"token,omitempty" jsonschema:"nektarr1.* proof token"`
+	Tokens               []string        `json:"tokens,omitempty" jsonschema:"Optional batch of nektarr1.* proof tokens verified in a single call"`
 	Markdown             string          `json:"markdown,omitempty" jsonschema:"Optional PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"`
 	Bundle               json.RawMessage `json:"bundle,omitempty" jsonschema:"Standalone .receipt.json AuditBundle JSON object"`
 	InstanceDAG          json.RawMessage `json:"instanceDag,omitempty" jsonschema:"Signed §17 InstanceDAGBundle JSON object"`

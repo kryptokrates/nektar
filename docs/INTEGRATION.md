@@ -1,8 +1,8 @@
-# Integrating Agents with Nektar — Headless MCP, Gate & Receipt Verification
+# Integrating Agents with Nektar — Headless MCP, Gate & Proof Verification
 
 Connect any MCP-capable AI agent to the **Nektar Memory & Rules** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
 
-> **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Rules by consensus block time — never that an external premise is objectively true.
+> **Honesty Rule:** A verified proof (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Rules by consensus block time — never that an external premise is objectively true.
 
 ---
 
@@ -84,9 +84,9 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 ### Runtime-Specific Integration Notes
 
-- **Claude Code (`nektar dock claude`):** Wires `~/.claude.json` (`mcpServers.nektar`), native Go lifecycle hooks in `~/.claude/settings.json` (`SessionStart`, `UserPromptSubmit` with 250ms fail-open budget, `PostToolUse` `Bash`, and `Stop` receipt verification via `nektar hook ... --client claude`), and `~/.claude/skills/nektar-memory/SKILL.md`. If Nektar's native Claude Code plugin is already installed (`~/.claude/plugins/installed_plugins.json`), duplicate `settings.json` hooks are skipped/cleaned up automatically. Pass `--no-hooks` for MCP-only mode.
-- **OpenAI Codex CLI (`nektar dock codex`):** Non-destructively merges `[mcp_servers.nektar]` and top-level `notify` receipt verification into `~/.codex/config.toml` (validated with `go-toml/v2`), wires native `~/.codex/hooks.json` (`SessionStart` + `UserPromptSubmit` via `nektar hook ... --client codex`), and installs `~/.codex/skills/nektar-memory/SKILL.md`.
-- **Cursor (`nektar dock cursor`):** Wires `~/.cursor/mcp.json`, Cursor v1 hooks in `~/.cursor/hooks.json` (`beforeSubmitPrompt` returning `{"continue":true}`, `afterAgentResponse` receipt check, and `stop` outcome), an `alwaysApply` rule in `~/.cursor/rules/nektar-memory.mdc`, and automatically un-disables `nektar` in Cursor's per-project `mcp-disabled.json`.
+- **Claude Code (`nektar dock claude`):** Wires `~/.claude.json` (`mcpServers.nektar`), native Go lifecycle hooks in `~/.claude/settings.json` (`SessionStart`, `UserPromptSubmit` with 250ms fail-open budget, `PostToolUse` `Bash`, and `Stop` proof verification via `nektar hook ... --client claude`), and `~/.claude/skills/nektar-memory/SKILL.md`. If Nektar's native Claude Code plugin is already installed (`~/.claude/plugins/installed_plugins.json`), duplicate `settings.json` hooks are skipped/cleaned up automatically. Pass `--no-hooks` for MCP-only mode.
+- **OpenAI Codex CLI (`nektar dock codex`):** Non-destructively merges `[mcp_servers.nektar]` and top-level `notify` proof verification into `~/.codex/config.toml` (validated with `go-toml/v2`), wires native `~/.codex/hooks.json` (`SessionStart` + `UserPromptSubmit` via `nektar hook ... --client codex`), and installs `~/.codex/skills/nektar-memory/SKILL.md`.
+- **Cursor (`nektar dock cursor`):** Wires `~/.cursor/mcp.json`, Cursor v1 hooks in `~/.cursor/hooks.json` (`beforeSubmitPrompt` returning `{"continue":true}`, `afterAgentResponse` proof check, and `stop` outcome), an `alwaysApply` rule in `~/.cursor/rules/nektar-memory.mdc`, and automatically un-disables `nektar` in Cursor's per-project `mcp-disabled.json`.
 - **Gemini CLI (`nektar dock gemini`):** Wires `mcpServers.nektar` and `SessionStart`/`AfterAgent` hooks into `~/.gemini/settings.json` (or install natively via `gemini extensions install`).
 - **Hermes Agent (`nektar dock hermes`):** Merges `mcp_servers.nektar` into `~/.hermes/config.yaml` via comment-preserving YAML AST (automatically cleaning up legacy Python `memory.provider: nektar` blocks) and installs `~/.hermes/skills/nektar-memory/SKILL.md`.
 - **OpenClaw (`nektar dock openclaw`):** Defaults to conflict-free `mcp.servers.nektar` + `~/.openclaw/skills/nektar-memory/SKILL.md` so any existing `plugins.slots.memory` plugin is preserved. Pass `--native-slot` to install the embedded L3 memory-slot plugin (`~/.openclaw/plugins/nektar/` + `plugins.slots.memory: "nektar-memory"`).
@@ -100,7 +100,7 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 |---|---|---|
 | `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Memory (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
 | `rules` | Rules (`judge`, default) | List/inspect Rules by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
-| `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
+| `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof. |
 | `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Rules), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Rules archives offline. |
 | `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Live BRC-105 Oracles / Community Pools. |
 
@@ -123,5 +123,5 @@ nektar verify verdict.receipt.json
 
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
 - `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
-- `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
+- `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` proof token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
 - `POST /v1/adjudicate`, `POST /v1/lawbook/{space}/facts`, `POST /v1/lawbook/{space}/rules` — Direct JSON REST equivalents of the Rules loop.

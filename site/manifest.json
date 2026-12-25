@@ -27,7 +27,7 @@
   "metanet": {
     "schemaVersion": 1,
     "groupPermissions": {
-      "description": "Permissions Nektar needs to sign rules, receipts, and optional on-chain checkpoints",
+      "description": "Permissions Nektar needs to sign rules, proofs, and optional on-chain checkpoints",
       "spendingAuthorization": {
         "amount": 5000,
         "description": "Optional on-chain Rules checkpoints and creator Live Oracle / Community Pool activity"
@@ -39,7 +39,7 @@
         },
         {
           "protocolID": [1, "nektar provenance"],
-          "description": "Sign rule facts, decision transitions, and offline receipts"
+          "description": "Sign rule facts, decision transitions, and offline proofs"
         },
         {
           "protocolID": [1, "nektar lattice"],
@@ -55,7 +55,7 @@
         },
         {
           "protocolID": [1, "authz decision"],
-          "description": "Sign LightBSV authorization decision receipts"
+          "description": "Sign LightBSV authorization decision proofs"
         },
         {
           "protocolID": [2, "3241645161d8"],
@@ -86,7 +86,7 @@
       },
       {
         "protocolID": [1, "nektar provenance"],
-        "description": "Sign rule facts, decision transitions, and offline receipts"
+        "description": "Sign rule facts, decision transitions, and offline proofs"
       },
       {
         "protocolID": [1, "nektar lattice"],
@@ -102,7 +102,7 @@
       },
       {
         "protocolID": [1, "authz decision"],
-        "description": "Sign LightBSV authorization decision receipts"
+        "description": "Sign LightBSV authorization decision proofs"
       },
       {
         "protocolID": [2, "3241645161d8"],

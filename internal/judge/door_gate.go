@@ -243,8 +243,9 @@ func (s *Service) checkDoorProhibitionEntailed(ctx context.Context, shard, calle
 		fmt.Sprintf(`revoked_device(%q)`, callerPub),
 	} {
 		res, err := s.Adjudicate(ctx, AdjudicateInput{
-			Shard:     shard,
-			QueryAtom: q,
+			Shard:      shard,
+			QueryAtom:  q,
+			QueryFacts: []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
 		})
 		if err == nil && res != nil && res.Verdict == protocol.VerdictProven {
 			return true, q
@@ -591,6 +592,7 @@ func (s *Service) proveAndEmitDoorVerdict(
 		Shard:                shard,
 		QueryAtom:            qAtom,
 		ProhibitionQueryAtom: pAtom,
+		QueryFacts:           []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
 		ContextAttrs: map[string]string{
 			"door_space": space,
 			"door_vault": vault,

@@ -8,7 +8,7 @@ updated: 2026-12-25
 
 # Pillar 4 (Expansion, For Creators): BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
 
-*Optional expansion — not the headline wedge (`00` §3); Memory and Rules work fully without a wallet. Product terms (Live Oracle, `MemoryPacket`, `nektarr1.*` receipts): `00` §8.*
+*Optional expansion — not the headline wedge (`00` §3); Memory and Rules work fully without a wallet. Product terms (Live Oracle, `MemoryPacket`, `nektarr1.*` proofs): `00` §8.*
 
 ## User Story (Why You'd Care)
 

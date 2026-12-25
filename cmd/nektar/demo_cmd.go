@@ -24,7 +24,7 @@ func cmdDemo(args []string) error {
 
 Run the 60-second live Memory + Shield demo:
   1. Cross-agent memory reuse + automatic secret redaction + signed JSON snapshot
-  2. Pre-tool Rules blocking a destructive command outside the AI with a signed receipt
+  2. Pre-tool Rules blocking a destructive command outside the AI with a signed proof
 
 Flags:
 `)
@@ -60,9 +60,9 @@ Flags:
 	}
 
 	fmt.Println("── Rules Outside the AI (Pre-Tool Gate) ─────────────────────────────────")
-	fmt.Printf("  ✗ %-34s -> %s (%dms · receipt %.24s…)\n",
+	fmt.Printf("  ✗ %-34s -> %s (%dms · proof %.24s…)\n",
 		"git push --force origin main", shieldOut["blockedVerdict"], shieldOut["blockedMs"], shieldOut["blockedReceipt"])
-	fmt.Printf("  ✓ %-34s -> %s (%dms · receipt %.24s…)\n",
+	fmt.Printf("  ✓ %-34s -> %s (%dms · proof %.24s…)\n",
 		"go test ./...", shieldOut["allowedVerdict"], shieldOut["allowedMs"], shieldOut["allowedReceipt"])
 	if !companionRan {
 		fmt.Println("\n  Tip: run `nektar protect` to arm this shield across Claude Code, Cursor & Codex.")

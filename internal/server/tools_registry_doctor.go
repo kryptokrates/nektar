@@ -71,9 +71,9 @@ func doctorWalletCheck(ws doctorWalletSummary, balErr error) (DoctorCheck, strin
 			Detail: fmt.Sprintf("0 spendable now (%d sats across %d UTXO(s) awaiting block confirmation at unproven depth %d at %s)", ws.depthCappedSats, ws.depthCappedCount, ws.maxUnprovenDepth, ws.addr),
 		}, "Wait for the next BSV block confirmation to reset unproven chain depth (future spends auto-split change into 4-8 parallel UTXOs)"
 	default:
-		next := "Send BSV to " + ws.addr + " — local Memories & Receipts work free at 0 sats"
+		next := "Send BSV to " + ws.addr + " — local Memories & Proofs work free at 0 sats"
 		if ws.network == "testnet" {
-			next = "Optional: send Testnet BSV to " + ws.addr + " — local Memories & Receipts work free at 0 sats"
+			next = "Optional: send Testnet BSV to " + ws.addr + " — local Memories & Proofs work free at 0 sats"
 		}
 		return DoctorCheck{Name: "wallet", Status: "amber", Detail: fmt.Sprintf("0 sats at %s", ws.addr)}, next
 	}

@@ -1,5 +1,5 @@
 ---
-description: Verifiable cross-agent memory, dead-end anti-loop recall, and receipt discipline via Nektar
+description: Verifiable cross-agent memory, dead-end anti-loop recall, and proof discipline via Nektar
 alwaysApply: true
 ---
 
@@ -7,5 +7,5 @@ alwaysApply: true
 
 - Call `recall` before re-investigating repository architecture, past bug fixes, or user preferences.
 - If context surfaces `[Known Dead-Ends in This Repo]`, do not repeat failed commands or hypotheses without addressing the prior failure cause.
-- Keep secrets wrapped in `> [!LOCK]` blocks and never fabricate a `nektarr1.*` receipt token.
+- Keep secrets wrapped in `> [!LOCK]` blocks and never fabricate a `nektarr1.*` proof token.
 - Route formal allow/deny policy checks through `adjudicate` and respect `DENIED` / `UNPROVABLE` fail-closed.

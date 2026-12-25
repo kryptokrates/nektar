@@ -391,13 +391,13 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://receipt/{token}",
-		Name:        "Verified Receipt Provenance",
-		Description: "Verify a nektarr1.* receipt token and return its cited source fragments and verification status.",
+		Name:        "Verified Proof Provenance",
+		Description: "Verify a nektarr1.* proof token and return its cited source fragments and verification status.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		tok := strings.TrimSpace(strings.TrimPrefix(req.Params.URI, "nektar://receipt/"))
 		if tok == "" {
-			return nil, fmt.Errorf("invalid receipt URI %q", req.Params.URI)
+			return nil, fmt.Errorf("invalid proof URI %q", req.Params.URI)
 		}
 		ver, err := tb.verifyReceiptTokenWithCompanion(ctx, tok)
 		if err != nil {
@@ -452,9 +452,9 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "verify_receipt",
-		Description: "Verify a nektarr1.* / nektarp1.* token, PR proof Markdown block, .receipt.json bundle, or signed .zip snapshot offline.",
+		Description: "Verify a nektarr1.* / nektarp1.* proof token, PR proof Markdown block, proof JSON bundle, or signed .zip snapshot offline.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "token", Description: "nektarr1.* / nektarp1.* receipt token or PR proof Markdown", Required: true},
+			{Name: "token", Description: "nektarr1.* / nektarp1.* proof token or PR proof Markdown", Required: true},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		tok := firstNonEmpty(req.Params.Arguments["token"], req.Params.Arguments["receipt"])
@@ -524,7 +524,7 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call handoff {action:\"pr_proof\", space:%q} (and adjudicate against Space %q if safety rules apply).\n2. Call verify {markdown:\"<generated PR proof>\"} to confirm every embedded nektarr1.* receipt verifies offline before sharing.", sp, lb),
+					Text: fmt.Sprintf("1. Call handoff {action:\"pr_proof\", space:%q} (and adjudicate against Space %q if safety rules apply).\n2. Call verify {markdown:\"<generated PR proof>\"} to confirm every embedded nektarr1.* proof verifies offline before sharing.", sp, lb),
 				},
 			}},
 		}, nil

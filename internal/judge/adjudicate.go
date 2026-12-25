@@ -345,9 +345,9 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 			polDenied = true
 			polProof = nil
 			denialSource = DenialSourceILangEscalated
-			reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN receipt.", effectiveILangMode)
+			reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN proof.", effectiveILangMode)
 			if ilangVerdict != nil && ilangVerdict.Reason != "" {
-				reason = fmt.Sprintf("iLang %s (%s): human confirmation required before issuing a PROVEN receipt.", effectiveILangMode, ilangVerdict.Reason)
+				reason = fmt.Sprintf("iLang %s (%s): human confirmation required before issuing a PROVEN proof.", effectiveILangMode, ilangVerdict.Reason)
 			}
 			if s.unattendedMode {
 				fail := protocol.NewPolicyBlockedFailure("ERR_ILANG_UNATTENDED_DENIED", "ilang-fv5-escalate", "Blocked — Unattended Mode Rejects "+effectiveILangMode, reason)

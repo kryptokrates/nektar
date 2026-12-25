@@ -1,6 +1,6 @@
 # Nektar Documentation
 
-> **Honesty Rule:** Cryptographic receipts verify that a memory was **recorded, unaltered, and derivable by consensus block time** — never that its content is objectively true, and model identity is *declared*, not zkML-proven.
+> **Honesty Rule:** Cryptographic proofs verify that a memory was **recorded, unaltered, and derivable by consensus block time** — never that its content is objectively true, and model identity is *declared*, not zkML-proven.
 
 ## Product Thesis & Calibrated Spec Cards
 

@@ -61,6 +61,7 @@ func cmdGate(args []string) error {
 type gateHookPayload struct {
 	HookEventName string         `json:"hook_event_name"`
 	ToolName      string         `json:"tool_name"`
+	MCPServer     string         `json:"mcp_server,omitempty"`
 	ToolInput     map[string]any `json:"tool_input"`
 	Args          map[string]any `json:"args,omitempty"`        // Hermes pre_tool_call form
 	ILangMode     string         `json:"ilang_mode,omitempty"`  // Optional tighten-only iLang v5.0 mode (M1..M8)
@@ -366,16 +367,31 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		target = ".hermes/browser_vault/passwords.json"
 		rawTarget = target
 	default:
-		if toolClass == "" {
-			toolClass = "unknown"
-		}
-		target = extractStringKey(toolIn, "target", "command", "file_path", "path", "url")
-		if target == "" && len(toolIn) > 0 {
-			if raw, err := json.Marshal(toolIn); err == nil {
-				target = string(raw)
+		switch {
+		case isExplicitDeleteFileTool(lowerTool):
+			toolClass = "file_write"
+			rawP := firstNonEmptyStr(
+				extractStringKey(toolIn, "file_path", "path", "TargetFile", "target_file", "Path", "filename"),
+				p.FilePath, p.Path,
+			)
+			rawTarget = cleanGatePathNoSymlinks(rawP)
+			target = canonicalizeGatePath(rawP)
+		case isMCPToolPayload(lowerTool, p):
+			toolClass = "mcp"
+			target = formatMCPGateTarget(rawTool, p, toolIn)
+			rawTarget = target
+		default:
+			if toolClass == "" {
+				toolClass = "unknown"
 			}
+			target = extractStringKey(toolIn, "target", "command", "file_path", "path", "url")
+			if target == "" && len(toolIn) > 0 {
+				if raw, err := json.Marshal(toolIn); err == nil {
+					target = string(raw)
+				}
+			}
+			rawTarget = target
 		}
-		rawTarget = target
 	}
 	out := normalizedGateAction{
 		Harness:      harness,
@@ -406,7 +422,7 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 	recordGateTrigger(harness, allow, reason, receiptTok)
 	fullReason := strings.TrimSpace(reason)
 	if receiptTok != "" {
-		fullReason = fmt.Sprintf("%s [receipt: %s]", fullReason, receiptTok)
+		fullReason = fmt.Sprintf("%s [proof: %s]", fullReason, receiptTok)
 	}
 	switch harness {
 	case "cursor":
@@ -502,12 +518,14 @@ func queryGateJudge(
 		queryAtom = fmt.Sprintf(`allow_tool(%s, %s, %s)`, qP, qC, qT)
 	}
 	prohibAtom := fmt.Sprintf(`forbid_tool(%s, %s, %s)`, qP, qC, qT)
+	effVerb := firstNonEmptyStr(act.ILangVerb, ilangcore.MapToolActionToVerb(act.ToolClass, act.Target))
+	qV := reasoning.QuoteMangleString(effVerb)
 	ctxAttrs := map[string]string{
 		"gate_harness":    act.Harness,
 		"gate_tool_name":  act.RawTool,
 		"gate_tool_class": act.ToolClass,
 		"gate_target":     act.Target,
-		"ilang_verb":      firstNonEmptyStr(act.ILangVerb, ilangcore.MapToolActionToVerb(act.ToolClass, act.Target)),
+		"ilang_verb":      effVerb,
 	}
 	judgeBlock := strings.TrimSpace(act.ILangJudge)
 	// Trap 1: Never send bare ContextAttrs["ilang_mode"] (stripped server-side!).
@@ -520,10 +538,13 @@ func queryGateJudge(
 		"shard":                targetShard,
 		"queryAtom":            queryAtom,
 		"prohibitionQueryAtom": prohibAtom,
-		"queryFacts":           []string{fmt.Sprintf(`req_tool(%s, %s, %s)`, qP, qC, qT)},
-		"keyRing":              bundle.KeyRing,
-		"contextAttrs":         ctxAttrs,
-		"exportBundle":         false,
+		"queryFacts": []string{
+			fmt.Sprintf(`req_tool(%s, %s, %s)`, qP, qC, qT),
+			fmt.Sprintf(`req_verb(%s, %s, %s)`, qP, qV, qT),
+		},
+		"keyRing":      bundle.KeyRing,
+		"contextAttrs": ctxAttrs,
+		"exportBundle": false,
 	}
 	if judgeBlock != "" {
 		payloadMap["ilangJudgeBlock"] = judgeBlock

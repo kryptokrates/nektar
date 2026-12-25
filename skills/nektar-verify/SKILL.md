@@ -1,7 +1,7 @@
 ---
 name: nektar-verify
 description: >
-  Export secret-scrubbed offline signed .zip proof bundles and .receipt.json receipts for pull requests
+  Export secret-scrubbed offline signed .zip proof bundles and .receipt.json proofs for pull requests
   and handoffs, verify them 100% offline in the local Nektar app or CLI, and adopt verified fixes safely.
 ---
 

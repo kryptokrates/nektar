@@ -2,17 +2,13 @@ package judge
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/render"
 )
@@ -22,28 +18,8 @@ const (
 	maxRuleDrafts = 50
 )
 
-var (
-	reDraftByTag    = regexp.MustCompile(`(?i)\bby\s*:\s*[a-z0-9_-]+`)
-	reDraftConfTag  = regexp.MustCompile(`(?i)\bconf\s*:\s*[a-z0-9_-]+`)
-	reDraftOwnerSig = regexp.MustCompile(`(?i)\|?\s*owner_sig\s*:\s*[^|}\s]+`)
-)
-
-// RuleDraft is a quarantined iLang rule drafted by an AI agent (or pasted by a human)
-// awaiting explicit human confirmation after deterministic plain-English back-translation.
-type RuleDraft struct {
-	ID                  string                   `json:"id"`
-	Shard               string                   `json:"shard"`
-	Scope               string                   `json:"scope"` // "system" | "space"
-	Prose               string                   `json:"prose,omitempty"`
-	ILangSource         string                   `json:"ilangSource"`
-	DraftedBy           string                   `json:"draftedBy"`
-	Status              string                   `json:"status"` // "pending" | "approved" | "dismissed"
-	CompiledPolicyRules []string                 `json:"compiledPolicyRules,omitempty"`
-	CompiledLawRules    []string                 `json:"compiledLawRules,omitempty"`
-	ExplainedRules      []render.RuleExplanation `json:"explainedRules,omitempty"`
-	CreatedAt           int64                    `json:"createdAt"`
-	DecidedAt           int64                    `json:"decidedAt,omitempty"`
-}
+// RuleDraft aliases ilangpack.RuleDraft for judge and server callers.
+type RuleDraft = ilangpack.RuleDraft
 
 // CreateRuleDraftInput configures queueing a deterministic iLang rule draft for human review.
 type CreateRuleDraftInput struct {
@@ -58,60 +34,25 @@ type CreateRuleDraftInput struct {
 
 // CommitILangRuleInput compiles and arms an owner-approved iLang rule directly into :18420.
 type CommitILangRuleInput struct {
-	Shard       string `json:"shard,omitempty"`
-	Space       string `json:"space,omitempty"`
-	Scope       string `json:"scope,omitempty"` // "system" | "space"
-	ILangSource string `json:"ilangSource"`
-	Lang        string `json:"lang,omitempty"`
+	Shard         string `json:"shard,omitempty"`
+	Space         string `json:"space,omitempty"`
+	Scope         string `json:"scope,omitempty"` // "system" | "space"
+	TemplateKind  string `json:"templateKind,omitempty"`
+	TargetPattern string `json:"targetPattern,omitempty"`
+	ILangSource   string `json:"ilangSource"`
+	Lang          string `json:"lang,omitempty"`
 }
 
 // RuleDraftDecisionResult summarizes approving, dismissing, or directly arming an iLang rule.
 type RuleDraftDecisionResult struct {
 	OK             bool                     `json:"ok"`
 	Draft          *RuleDraft               `json:"draft,omitempty"`
+	CustomRule     *OwnerCustomRule         `json:"customRule,omitempty"`
 	Shard          string                   `json:"shard"`
 	PolicyRoot     string                   `json:"policyRoot,omitempty"`
 	RulesRoot      string                   `json:"rulesRoot,omitempty"`
 	RuleCount      int                      `json:"ruleCount"`
 	ExplainedRules []render.RuleExplanation `json:"explainedRules,omitempty"`
-}
-
-func sanitizeDraftSourceForAgent(raw string) string {
-	s := strings.TrimSpace(raw)
-	s = reDraftOwnerSig.ReplaceAllString(s, "")
-	s = reDraftByTag.ReplaceAllString(s, "by:agent_inferred")
-	s = reDraftConfTag.ReplaceAllString(s, "conf:tentative")
-	return s
-}
-
-func promoteDraftSourceToOwner(raw string) string {
-	s := strings.TrimSpace(raw)
-	s = reDraftOwnerSig.ReplaceAllString(s, "")
-	s = reDraftByTag.ReplaceAllString(s, "by:owner_confirmed")
-	s = reDraftConfTag.ReplaceAllString(s, "conf:confirmed")
-	return s
-}
-
-func (s *Service) compilePreviewForDraft(shard, src, lang string) (*ilangcore.CompiledUnit, []render.RuleExplanation, error) {
-	ownerPreviewSrc := promoteDraftSourceToOwner(src)
-	unit, err := ilangpack.CompileAndValidate(ownerPreviewSrc, ilangcore.CompileOptions{
-		Shard:                 shard,
-		DefaultTier:           0,
-		EmitLegacyToolAliases: true,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	allRules := make([]string, 0, len(unit.PolicyDAGRules)+len(unit.AllLawBookRules()))
-	allRules = append(allRules, unit.PolicyDAGRules...)
-	allRules = append(allRules, unit.AllLawBookRules()...)
-	if len(allRules) == 0 {
-		return nil, nil, errors.New("ilang: source compiled to 0 enforceable rules (expected ::BOUNDARY{...} or ::RULE{...})")
-	}
-	if strings.TrimSpace(lang) == "" {
-		lang = "en"
-	}
-	return unit, render.ExplainMangleClauses(allRules, lang), nil
 }
 
 func (s *Service) loadRuleDrafts() []RuleDraft {
@@ -160,15 +101,7 @@ func (s *Service) saveRuleDraftEvent(ctx context.Context, draft RuleDraft) error
 	return err
 }
 
-func newRuleDraftID() string {
-	var b [6]byte
-	_, _ = rand.Read(b[:])
-	return "draft-" + hex.EncodeToString(b[:])
-}
-
-// CreateRuleDraft validates an agent- or human-drafted iLang rule deterministically,
-// strips any forged owner tags, generates a plain-English back-translation, and queues it
-// as "pending" without ever arming it automatically.
+// CreateRuleDraft validates an agent- or human-drafted iLang rule deterministically and queues it as pending.
 func (s *Service) CreateRuleDraft(ctx context.Context, in CreateRuleDraftInput) (*RuleDraft, error) {
 	src := strings.TrimSpace(in.ILangSource)
 	if src == "" {
@@ -189,7 +122,7 @@ func (s *Service) CreateRuleDraft(ctx context.Context, in CreateRuleDraftInput) 
 	if sh == "" {
 		sh = "safety"
 	}
-	unit, explained, err := s.compilePreviewForDraft(sh, src, in.Lang)
+	unit, explained, err := ilangpack.CompileDraftPreview(sh, src, in.Lang)
 	if err != nil {
 		return nil, err
 	}
@@ -198,11 +131,11 @@ func (s *Service) CreateRuleDraft(ctx context.Context, in CreateRuleDraftInput) 
 		actor = "agent"
 	}
 	draft := RuleDraft{
-		ID:                  newRuleDraftID(),
+		ID:                  ilangpack.NewRandomID("draft-"),
 		Shard:               sh,
 		Scope:               scope,
 		Prose:               strings.TrimSpace(in.Prose),
-		ILangSource:         sanitizeDraftSourceForAgent(src),
+		ILangSource:         ilangpack.SanitizeDraftSourceForAgent(src),
 		DraftedBy:           actor,
 		Status:              "pending",
 		CompiledPolicyRules: unit.PolicyDAGRules,
@@ -216,22 +149,20 @@ func (s *Service) CreateRuleDraft(ctx context.Context, in CreateRuleDraftInput) 
 	return &draft, nil
 }
 
-// ListRuleDrafts returns queued iLang rule drafts filtered by status ("pending", "approved", "dismissed", or "" for all).
+// ListRuleDrafts returns queued iLang rule drafts filtered by status.
 func (s *Service) ListRuleDrafts(statusFilter string) []RuleDraft {
 	want := strings.ToLower(strings.TrimSpace(statusFilter))
 	all := s.loadRuleDrafts()
 	out := make([]RuleDraft, 0, len(all))
 	for _, d := range all {
-		if want != "" && !strings.EqualFold(d.Status, want) {
-			continue
+		if want == "" || strings.EqualFold(d.Status, want) {
+			out = append(out, d)
 		}
-		out = append(out, d)
 	}
 	return out
 }
 
-// CommitOwnerILangRule deterministically compiles owner-confirmed iLang source and commits
-// its PolicyDAG and/or Rules clauses without overwriting existing armed PolicyDAG rules.
+// CommitOwnerILangRule deterministically compiles owner-confirmed iLang source and commits its clauses.
 func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleInput) (*RuleDraftDecisionResult, error) {
 	if s == nil {
 		return nil, errors.New("judge: service unavailable")
@@ -240,10 +171,10 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 	if sh == "" {
 		sh = strings.TrimSpace(in.Space)
 	}
-	scope := strings.ToLower(strings.TrimSpace(in.Scope))
 	if sh == "" {
 		sh = "safety"
 	}
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
 	if scope == "" {
 		if sh == "safety" {
 			scope = "system"
@@ -251,52 +182,59 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 			scope = "space"
 		}
 	}
-	unit, explained, err := s.compilePreviewForDraft(sh, in.ILangSource, in.Lang)
+	unit, explained, err := ilangpack.CompileDraftPreviewForScope(sh, scope, in.ILangSource, in.Lang)
 	if err != nil {
 		return nil, err
 	}
-	res := &RuleDraftDecisionResult{
-		OK:             true,
-		Shard:          sh,
-		ExplainedRules: explained,
+	ruleID := ilangpack.NewRandomID("crule_")
+	targetShard := sh
+	if scope == "system" {
+		targetShard = "safety"
 	}
+	res := &RuleDraftDecisionResult{OK: true, Shard: targetShard, ExplainedRules: explained}
+	var committedPolicy []string
+	var guardedLaw []string
 	if scope == "system" && len(unit.PolicyDAGRules) > 0 {
-		merged := make([]string, 0)
-		if dag := s.PolicyDAG(); dag != nil {
-			merged = append(merged, dag.Rules()...)
-		}
-		for _, r := range unit.PolicyDAGRules {
-			if !slices.Contains(merged, r) {
-				merged = append(merged, r)
-			}
-		}
-		dag, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Rules: merged})
+		dag, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Merge: true, Rules: unit.PolicyDAGRules})
 		if pErr != nil {
 			return nil, fmt.Errorf("commit policy rule: %w", pErr)
 		}
+		committedPolicy = append([]string(nil), unit.PolicyDAGRules...)
 		res.PolicyRoot = dag.RootHex()
-		res.RuleCount += len(unit.PolicyDAGRules)
+		res.RuleCount = len(committedPolicy)
+	} else {
+		guardedLaw = ilangpack.AttachCustomRuleRevocationGuard(unit.AllLawBookRules(), ruleID)
+		if len(guardedLaw) > 0 {
+			if slices.ContainsFunc(guardedLaw, func(cl string) bool { return strings.Contains(cl, "untrusted_channel(") }) {
+				_, _ = s.AssertFact(ctx, AssertFactInput{Shard: targetShard, Tier: 0, Domain: "general", Atoms: baselineGovernancePublicFacts[:10]})
+			}
+			cr, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: targetShard, Tier: 0, Domain: "general", Rules: guardedLaw})
+			if rErr != nil {
+				return nil, fmt.Errorf("commit lawbook rules: %w", rErr)
+			}
+			if cr != nil {
+				res.RulesRoot = cr.RulesRoot
+			}
+			res.RuleCount = len(guardedLaw)
+		}
 	}
-	lawRules := unit.AllLawBookRules()
-	if len(lawRules) > 0 {
-		targetShard := sh
-		if scope == "system" {
-			targetShard = "safety"
-		}
-		cr, rErr := s.CommitRules(ctx, CommitRulesInput{
-			Shard:  targetShard,
-			Tier:   0,
-			Domain: "general",
-			Rules:  lawRules,
-		})
-		if rErr != nil {
-			return nil, fmt.Errorf("commit lawbook rules: %w", rErr)
-		}
-		if cr != nil {
-			res.RulesRoot = cr.RulesRoot
-		}
-		res.RuleCount += len(lawRules)
+	if res.RuleCount == 0 {
+		return nil, errors.New("ilang: rule compiled 0 enforceable clauses for selected scope")
 	}
+	summary := ""
+	if len(explained) > 0 {
+		summary = explained[0].PlainSentence
+	}
+	rec := OwnerCustomRule{
+		RuleID: ruleID, Shard: sh, TargetShard: targetShard, Scope: scope,
+		TemplateKind: strings.TrimSpace(in.TemplateKind), TargetPattern: strings.TrimSpace(in.TargetPattern),
+		ILangSource: strings.TrimSpace(in.ILangSource), PlainSummary: summary,
+		PolicyRules: committedPolicy, LawRules: guardedLaw, CreatedAt: time.Now().Unix(),
+	}
+	if err := s.saveOwnerCustomRuleEvent(ctx, rec); err != nil {
+		return nil, err
+	}
+	res.CustomRule = &rec
 	return res, nil
 }
 
@@ -309,13 +247,7 @@ func (s *Service) DecideRuleDraft(ctx context.Context, id string, approve bool) 
 		return nil, errors.New("draft id is required")
 	}
 	drafts := s.loadRuleDrafts()
-	idx := -1
-	for i := range drafts {
-		if drafts[i].ID == want {
-			idx = i
-			break
-		}
-	}
+	idx := slices.IndexFunc(drafts, func(d RuleDraft) bool { return d.ID == want })
 	if idx < 0 {
 		return nil, fmt.Errorf("rule draft %q not found", want)
 	}
@@ -324,8 +256,7 @@ func (s *Service) DecideRuleDraft(ctx context.Context, id string, approve bool) 
 	}
 	now := time.Now().Unix()
 	if !approve {
-		drafts[idx].Status = "dismissed"
-		drafts[idx].DecidedAt = now
+		drafts[idx].Status, drafts[idx].DecidedAt = "dismissed", now
 		if err := s.saveRuleDraftEvent(ctx, drafts[idx]); err != nil {
 			return nil, err
 		}
@@ -333,15 +264,12 @@ func (s *Service) DecideRuleDraft(ctx context.Context, id string, approve bool) 
 		return &RuleDraftDecisionResult{OK: true, Draft: &cp, Shard: cp.Shard}, nil
 	}
 	committed, err := s.CommitOwnerILangRule(ctx, CommitILangRuleInput{
-		Shard:       drafts[idx].Shard,
-		Scope:       drafts[idx].Scope,
-		ILangSource: drafts[idx].ILangSource,
+		Shard: drafts[idx].Shard, Scope: drafts[idx].Scope, ILangSource: drafts[idx].ILangSource,
 	})
 	if err != nil {
 		return nil, err
 	}
-	drafts[idx].Status = "approved"
-	drafts[idx].DecidedAt = now
+	drafts[idx].Status, drafts[idx].DecidedAt = "approved", now
 	if err := s.saveRuleDraftEvent(ctx, drafts[idx]); err != nil {
 		return nil, err
 	}

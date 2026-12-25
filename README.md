@@ -108,7 +108,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 ---
 
 <details>
-<summary><strong>Advanced: Custom Rules, Scoped Handoff Keys &amp; Offline Receipts</strong></summary>
+<summary><strong>Advanced: Custom Rules, Scoped Handoff Keys &amp; Offline Proofs</strong></summary>
 
 Write deterministic allow/deny rules outside any LLM prompt (evaluated by a single pure-Go Google Mangle engine), export scoped `.zip` Memory-Packs, and verify them offline:
 
@@ -119,7 +119,7 @@ nektar assert -space finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("ag
 # 2. Add a deterministic allow rule (base Public-zone bans can never be bypassed)
 nektar rule -space finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
-# 3. Evaluate and save a standalone offline receipt
+# 3. Evaluate and save a standalone offline proof
 nektar adjudicate -space finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
 # 4. Mint a scoped continuity Handoff Key (one Space, Domain, Access Zone & epoch window — never Locked Vault)

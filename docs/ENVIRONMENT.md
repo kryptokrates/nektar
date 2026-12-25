@@ -25,7 +25,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 |---|---|---|
 | `NEKTAR_HTTP_LISTEN` / `NEKTAR_HTTP_PORT` | `127.0.0.1:18420` (`:18430` on `testnet`) | Unified headless HTTP / MCP listen address or port |
 | `NEKTAR_PUBLIC_URL` / `NEKTAR_PUBLIC_ENDPOINT` | *(empty)* | Public HTTPS base URL for verification links & Hub endpoints |
-| `NEKTAR_VERIFY_BASE` | `<NEKTAR_PUBLIC_URL>/v1/verify` | Base URL embedded in `nektarr1.*` receipt verify footers |
+| `NEKTAR_VERIFY_BASE` | `<NEKTAR_PUBLIC_URL>/v1/verify` | Base URL embedded in `nektarr1.*` proof verify footers |
 | `NEKTAR_PUBLIC_VERIFY_RELAY` | *(empty)* | Optional public verify relay URL for loopback nodes (`off` to disable) |
 | `NEKTAR_TRUST_PROXY` | `0` | Set `1` behind Caddy/Traefik/Ingress to trust `X-Forwarded-Proto`/`Host` |
 | `NEKTAR_API_TOKEN` / `NEKTAR_HTTP_TOKEN` | *(auto-generated)* | Bearer token for `/mcp`, `/v1/tools/*`, and headless REST endpoints |
@@ -43,7 +43,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_MCP_NO_AUTOSTART` | `0` | Set `1` to prevent `nektar mcp` from auto-spawning a shared background daemon |
 | `NEKTAR_MEMORY_URL` / `NEKTAR_MEMORY_TOKEN` / `NEKTAR_NO_MEMORY` / `NEKTAR_NO_COMPANION` | `http://127.0.0.1:18422` / *(auto)* / `0` | Companion `nektar-memory` daemon URL, bearer token, or `1` to skip companion auto-start |
 | `NEKTAR_SERVER_URL` | *(auto-detected)* | Explicit Nektar HTTP daemon URL override for CLI commands |
-| `NEKTAR_MODEL_PROVIDER` / `NEKTAR_MODEL_RELEASE` / `NEKTAR_MODEL_ID` | `nektar` / `0.1.0` | Declared model identity attached to receipts (declared, not zkML-proven) |
+| `NEKTAR_MODEL_PROVIDER` / `NEKTAR_MODEL_RELEASE` / `NEKTAR_MODEL_ID` | `nektar` / `0.1.0` | Declared model identity attached to proofs (declared, not zkML-proven) |
 
 ## Chain, PoW Headers, SpendGuard & Sponsored Notarization
 

@@ -2,7 +2,7 @@
 subsystem: nektar/internal/{reasoning,policy,verifycore,ilangpack} + internal/judge/{lawbook,lawbook_export}
 status: calibrated
 owner: founder
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Pillar 2: Rules & Offline Audit Proofs — Intent & 3am Spec Card
@@ -33,8 +33,8 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
   - Replay: `VerifyLawBookJSON` (`internal/verifycore/lawbook_json.go:329`) runs across CLI, server, and standalone `internal/verifycore` (zero SQLite, zero `net/http`, size-capped), re-running `validateLawBookSemantics` (`reasoning.ValidateLatticeMonotonicity` + `reasoning.CheckOntologyConsistency`) after root/signature/revocation checks so non-monotonic or contradictory snapshots are rejected offline.
   - Privacy: scoped `KeyRing` exports (`kr != nil`, `internal/judge/lawbook_export.go:178`) and public Hub starter packs (`PublishDefaultPackToHub`, `internal/judge/hub_packs.go`) omit node-global `PolicyDAG` rules entirely (`PolicyRules` omitted, `PolicyRoot = ""`, `PolicyRuleCount = 0`); owner exports (`kr == nil`) filter rules constrained strictly to other shards via `filterPolicyRulesForShard`.
   - Evidence: `TestProbity7AttackAdversarialMatrix`, `TestVerifycoreImportFence`, `TestArchVerifyCoreImportGraphFrozen`.
-- **I5 — Complete Session Trajectories & Append-Only Decision Events:** Proof Cards and PR Work Proofs seal their full step sequence; truncation fails closed.
-  - Mechanism: `traces/*.jsonl` ends with a signed `session_end` terminal trace (`totalSteps`, `lastStepSeq`, `terminalState`, `interruptionCount`) verified by `VerifyProofArchiveFaithfulness` — prefix truncation or missing middle steps fail closed (`REFUSED-TRUNCATED-TRAJECTORY`); explicit human approvals append dedicated `human_approval` trace events without rewriting prior records.
+- **I5 — Complete Session Trajectories & Append-Only Decision Events:** Truncated or unsealed session trajectories classify fail-closed, and explicit human approvals are append-only trace events.
+  - Mechanism: `RefusalTruncatedTrajectory = "REFUSED-TRUNCATED-TRAJECTORY"` (`internal/verifycore/refusal_codes.go:17`) classifies trajectory errors containing `truncat`, `session_end`, `unsealed`, or `broken trace chain` (`:51`); explicit human approvals use `TraceEventHumanApproval = "human_approval"` (`nektar-core/protocol/transition_trace.go:26`) as an append-only trace event kind without rewriting prior records.
 - **I6 — Node-Global Monotonic Issuance Transparency (`arXiv:2507.08844v1` §3.1):** Every signed verdict carries a strictly monotonic `IssuerSeq` + rolling `IssuerLogRoot` (node-global sequence over all verdicts) so Stock-Scam cherry-picking and split-view equivocation are detectable.
   - Mechanism: `stampIssuerTransparency` (`internal/judge/issuer_transparency.go:75`) stamps every signed `AdjudicationTransition` across all shards (including `ZeroRetention` blind commitments — zero-PII records — via `PrepareAdjudicationForIssuerLog`, `nektar-core/protocol/issuer_transparency.go:70`) inside the ECDSA-signed CBOR preimage; `verifyAdjudicationIssuerTransparency` (`internal/verifycore/issuer_transparency_verify.go:20`) exposes `partial_disclosure_gap` (`UndisclosedVerdicts`) whenever `KnownIssuerHeadSeq > IssuerSeq` and rejects conflicting `KnownIssuerLogRoots` fail-closed across CLI, server, and `internal/verifycore`.
   - Evidence: `TestStockScamCrossShardTransparencyGapAndEquivocation`.

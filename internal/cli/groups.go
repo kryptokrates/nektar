@@ -47,7 +47,7 @@ func addCoreCommands(root *cobra.Command, h Handlers) {
 		{"status", "Show engine health (--line, -i, --json, --verbose)", h.Status},
 		{"ask", "Search verified agent fixes & notes (~10 ms)", h.Ask},
 		{"remember", "Save a private note into encrypted local Memory", h.Remember},
-		{"verify", "Verify .receipt.json, signed JSON Rules snapshot, or nektarr1.* token offline", h.Verify},
+		{"verify", "Verify proof file (.receipt.json, signed JSON Rules snapshot) or nektarr1.* token offline", h.Verify},
 	}
 	for _, it := range items {
 		cmd := legacyLeaf(it.use, it.short, it.fn)
@@ -127,7 +127,7 @@ func buildRulesGroup(h Handlers) *cobra.Command {
 		legacyLeaf("assert", "Save typed ground facts into encrypted Rules", h.Assert),
 		legacyLeaf("add", "Add deterministic allow/deny Mangle rules into Rules", h.Rule),
 		legacyLeaf("policy", "Commit a base Public-zone safety blocklist", h.Policy),
-		legacyLeaf("adjudicate", "Evaluate an action (PROVEN, DENIED, UNPROVABLE) and export receipt", h.Adjudicate),
+		legacyLeaf("adjudicate", "Evaluate an action (PROVEN, DENIED, UNPROVABLE) and export proof", h.Adjudicate),
 		legacyLeaf("gate", "PreToolUse harness hook or proof-gated HTTP proxy", h.Gate),
 		legacyLeaf("eval", "Run offline memory-poisoning & exfiltration eval suite", h.Eval),
 		legacyLeaf("clearance", "Mint a scoped, expiring Handoff Key", h.Clearance),
@@ -175,15 +175,15 @@ func (o rulesFlagOpts) toArgs() []string {
 
 func buildReceiptsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
-		Use:     "receipts",
-		Aliases: []string{"receipt"},
-		Short:   "Offline verification, JSON receipts, traces & Rules ledger",
+		Use:     "proofs",
+		Aliases: []string{"proof", "proof-cards"},
+		Short:   "Offline verification, JSON proofs, traces & Rules ledger",
 		Hidden:  true,
 	}
 	grp.AddCommand(
-		legacyLeaf("verify", "Verify .receipt.json, signed JSON Rules snapshot, or nektarr1.* offline", h.Verify),
+		legacyLeaf("verify", "Verify proof file (.receipt.json, signed JSON Rules snapshot) or nektarr1.* offline", h.Verify),
 		legacyLeaf("share", "Preview Shared vs. Private secrets & export a signed JSON snapshot", h.Share),
-		legacyLeaf("adopt", "Verify a .receipt.json or signed JSON snapshot offline & adopt the fix", h.Adopt),
+		legacyLeaf("adopt", "Verify a signed proof or JSON snapshot offline & adopt the fix", h.Adopt),
 		legacyLeaf("retract", "Inspect or retract an anchored artifact via its witness UTXO", h.Retract),
 		legacyLeaf("traces", "Inspect hash-chained transition records and lineage", h.Trace),
 		legacyLeaf("ledger", "Inspect Rules history, decision logs, or export signed JSON snapshot", h.Ledger),
@@ -193,9 +193,9 @@ func buildReceiptsGroup(h Handlers) *cobra.Command {
 
 func buildHiddenProofsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
-		Use:     "proofs",
-		Aliases: []string{"proof-cards"},
-		Short:   "Legacy alias for `nektar receipts`",
+		Use:     "receipts",
+		Aliases: []string{"receipt"},
+		Short:   "Legacy alias for `nektar proofs`",
 		Hidden:  true,
 	}
 	grp.AddCommand(

@@ -41,7 +41,7 @@ A skeptical reader scanning `nektar.run`, an active user on Day 14, and an optio
    - *Exfiltration:* Do my notes, secrets, or prompts ever touch your servers or a blockchain? *(No — encrypted fragments stay on your machine, LLM API traffic is never proxied, default timestamping sends only a 32-byte anonymous fingerprint, and `--offline` disables even that.)*
    - *Wallet/stigma friction:* Do I have to buy tokens, manage a wallet, sign up, or explain "blockchain" to my team? *(No account, no wallet, no tokens.)*
 3. **A2 — Cost, zero-lock-in exit & 60-second trial:** *Is local use \$0 forever? When does anything ever cost money? If `nektar.run` vanishes tomorrow, can I export back to plain `.md` files and still verify old proofs offline? How do I test it in 60 seconds?* (`nektar setup` + `nektar demo -open`.)
-4. **A3 — Independent verification without vendor trust:** *Can an outsider verify a `MemoryPacket` (`.json`), `.receipt.json` audit snapshot, or receipt 100% offline without trusting Nektar's servers?* (Local Nektar app, `nektar verify`, `nektar eval poison`.)
+4. **A3 — Independent verification without vendor trust:** *Can an outsider verify a `MemoryPacket` (`.json`), `.receipt.json` audit snapshot, or proof 100% offline without trusting Nektar's servers?* (Local Nektar app, `nektar verify`, `nektar eval poison`.)
 5. **A4 — Two-sided failure posture:**
    - *No reckless fail-open:* If Nektar crashes or lacks proof on a risky command or governed write, it stops (`DENIED` / `UNPROVABLE`) — never guesses.
    - *No editor-freezing annoyance:* Read-only `<140 ms` memory prefetch fails open on timeout so typing never stalls, and any block names the exact rule that fired.
@@ -68,7 +68,7 @@ Active users hit **Memory** (`remember` / `recall`) ~50× a day and hit a `DENIE
 
 Drop *"How much money did I make selling my fragments?"* everywhere: 98% of users never arrive to monetize notes, front-door monetization triggers fear **A1**, and Nektar intentionally removed static `.zip` sales and Community Pools (which suffer instant copy-piracy). For the ~2% running **Live Oracles**, questions fire in this order:
 
-1. **C1 — Private Memory & IP non-exposure:** *"Can outside agents pay per check (`BRC-105` HTTP 402) without my raw notes, full Rules, or **Locked Vault** ever leaving my machine?"* (Selective-disclosure `nektarr1.*` receipts default to `Public` ceiling; **Locked Vault** is always rejected.)
+1. **C1 — Private Memory & IP non-exposure:** *"Can outside agents pay per check (`BRC-105` HTTP 402) without my raw notes, full Rules, or **Locked Vault** ever leaving my machine?"* (Selective-disclosure `nektarr1.*` proofs default to `Public` ceiling; **Locked Vault** is always rejected.)
 2. **C2 — Unmet buyer demand (`UNPROVABLE` gap signal):** *"Which paid queries returned `UNPROVABLE` this week so I know what high-value facts or rules to add next?"*
 3. **C3 — Settled queries, satoshi earnings & node health:** *"How many paid checks settled, what did my Live Oracle earn net of fees under `SpendGuard`, and are my `--tunnel` and wallet healthy?"*
 
@@ -87,7 +87,7 @@ Running `nektar` on desktop (or double-clicking `nektar.exe`) opens a single cal
 - **Instant warm start, background tray & `cwd` Space pinning:** Auto-starts local daemons quietly, hides to the system tray on `[×]` so connected AI agents stay protected in the background, and auto-pins to the current directory's `Space` (**Q3**). Header badges show `[OFFLINE]` or `[TESTNET]` only when non-default — never a permanent `MAIN` chain badge. On headless hosts without a desktop display, `nektar` prints the plain-text `nektar status` summary.
 - **One calm main screen + focused slide-over sheets:**
   1. **Control Panel (default):** `Protection` (`Guardrail | Strict`), `Memory` (active note count, drifted count, sealed **Locked Vault** count **Q4**), `Agents` (live hook freshness **Q1** + per-agent Space scope), `Needs You` (pending approvals, 5-minute `undo` countdowns, `[DRIFTED]` alerts **Q2**, smart `Wallet low` only when paid `Trusted Mounts` or spending exist), shared Space checklists (`todos.Store` in `nektar-memory/internal/todos/todos.go:33`), and `Live Pulse` (last 5 events).
-  2. **Focused slide-over sheets on demand:** `Memory` (smart-grouped Spaces, Markdown reader, `[PAUSED]` toggle, RAM-only **Locked Vault** reveal, Scoped Handoff Key export), `Rules` (1-click Rule Packs syncing IDE hooks, 3-step zero-Datalog rule builder, live tester), `Sell Space & Market` (secret-scanned `[Public]` promotion checklist, `Trusted Mount` buyer allowlist, sats-only ledger), `Agents & Health` (`/v1/dock/grants` Space permissions, Doctor, Sync), and `Receipts & Verify` (in-app verification of `nektarr1.*`, `.receipt.json`, and signed `MemoryPacket` JSON files **Q7**).
+  2. **Focused slide-over sheets on demand:** `Memory` (smart-grouped Spaces, Markdown reader, `[PAUSED]` toggle, RAM-only **Locked Vault** reveal, Scoped Handoff Key export), `Rules` (1-click Rule Packs syncing IDE hooks, 3-step zero-Datalog rule builder, live tester), `Sell Space & Market` (secret-scanned `[Public]` promotion checklist, `Trusted Mount` buyer allowlist, sats-only ledger), `Agents & Health` (`/v1/dock/grants` Space permissions, Doctor, Sync), and `Proofs & Verify` (in-app verification of `nektarr1.*`, `.receipt.json`, and signed `MemoryPacket` JSON files **Q7**).
 - **100% free-default honesty + CLI parity:** Free local users see zero crypto/wallet banners on the main Control Panel (`$0` default). Non-interactive `nektar status`, `--line`, `-p`, and `--help` remain 100% headless and scriptable, while `nektar store status` owns **C1–C3** on the CLI for optional **Live Oracle** creators.
 
 ## 3. What Nektar Does — The Wedge
@@ -147,7 +147,7 @@ Only measurable, reproducible claims belong here.
 |---|---|
 | Stale notes are flagged before recall in `<2 ms` | Spec Card `01` (I4), drift check bounded to `2 MiB` per file |
 | Remembering a note costs `~0.47 ms` locally | [`BENCHMARKS.md`](../../BENCHMARKS.md) |
-| Guardrails block red-team command rewrites with a receipt | Red-team cases in `cmd/nektar/gate_cmd_test.go` |
+| Guardrails block red-team command rewrites with a proof | Red-team cases in `cmd/nektar/gate_cmd_test.go` |
 | Reproducible zero-LLM memory-poisoning, Stock-Scam cherry-picking & secret-exfiltration corpus blocks 15/15 attacks (`0` false positives) | `nektar eval poison` (`cmd/nektar/eval_cmd.go:55`, `TestEvalPoisonReproducibleSuite`) |
 | Every proof replays offline with one engine (CLI, server, `internal/verifycore`) | `TestVerifycoreImportFence` + `TestArchVerifyCoreImportGraphFrozen` (Spec Card `02`, I4) |
 
@@ -161,7 +161,7 @@ Only measurable, reproducible claims belong here.
 ## 7. Honesty Invariants
 
 - **Recorded, not omniscient:** Proofs establish *recorded + unaltered + consistent with the locked Rules*, never external real-world truth.
-- **Event accountability, not mind-reading:** Receipts and Proof Cards prove what inputs, tool outputs, deterministic verdicts, and human approvals were recorded (and when) — never that an LLM's prose explanation reflects its internal computation.
+- **Event accountability, not mind-reading:** Proofs and Proof Cards show what inputs, tool outputs, deterministic verdicts, and human approvals were recorded (and when) — never that an LLM's prose explanation reflects its internal computation.
 - **Selective disclosure, not ZK-SNARKs:** Proofs reveal cited committed facts and their Merkle paths.
 - **Three outcomes only:** every rule check ends in `PROVEN`, `DENIED`, or `UNPROVABLE` — never a guess.
 

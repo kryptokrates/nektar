@@ -85,10 +85,10 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 			"type": "object",
 			"properties": map[string]any{
 				"action":     map[string]any{"type": "string", "enum": []string{"token", "pr_proof", "bundle", "lawbook", "instance_dag", "freshness_check", "freshness_watch", "freshness_list", "freshness_unwatch"}, "description": "Verification or freshness action (default: auto-detect)"},
-				"token":      map[string]any{"type": "string", "description": "Single nektarr1.* or nektarp1.* receipt token"},
-				"tokens":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 receipt tokens in 1 call"},
+				"token":      map[string]any{"type": "string", "description": "Single nektarr1.* or nektarp1.* proof token"},
+				"tokens":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 proof tokens in 1 call"},
 				"markdown":   map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},
-				"bundle":     map[string]any{"type": "object", "description": "Standalone .receipt.json AuditBundle JSON"},
+				"bundle":     map[string]any{"type": "object", "description": "Standalone AuditBundle proof JSON"},
 				"zipBase64":  map[string]any{"type": "string", "description": "Base64-encoded signed .zip Rules snapshot"},
 				"queryAtom":  map[string]any{"type": "string", "description": "Optional query atom for independent offline .zip replay"},
 				"shard":      map[string]any{"type": "string", "description": "Optional local Space name for freshness_check"},

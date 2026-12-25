@@ -79,12 +79,12 @@ func (a *App) handlePublicCard(w http.ResponseWriter, r *http.Request) {
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nektar">
 <meta property="og:title" content="Nektar — Memory &amp; Rules">
-<meta property="og:description" content="%v checkable receipts · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
+<meta property="og:description" content="%v checkable proofs · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
 <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@nektardotrun">
 <meta name="twitter:title" content="Nektar — Memory &amp; Rules">
-<meta name="twitter:description" content="%v checkable receipts · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
+<meta name="twitter:description" content="%v checkable proofs · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
 <meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3">
 <script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>
 <style>:root{color-scheme:dark;--bg:#141110;--card:#1d1a18;--line:#3a2f28;--ink:#f4efe6;--mut:#9e958a;--amber:#f59e0b}
@@ -98,10 +98,10 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 <p class="sub">One shared, drift-checked memory and deterministic Rules for your AI agents (optional creator Live Oracles on BSV).</p>
 <p><strong>Identity:</strong> <code>%s</code></p>
 <p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p>
-<p><strong>Checkable Receipts:</strong> %v · <strong>Earned:</strong> %v sats</p>
+<p><strong>Checkable Proofs:</strong> %v · <strong>Earned:</strong> %v sats</p>
 <p><small>%s</small></p></div>
 <div class="card"><h3>Dock your AI agents in 25 seconds</h3>
-<p>Give Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw shared, poison-proof memory &amp; receipts in 1 command:</p>
+<p>Give Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw shared, poison-proof memory &amp; proofs in 1 command:</p>
 <pre>curl -fsSL https://nektar.run/install.sh | sh</pre>
 <p><small><a href="https://nektar.run">nektar.run ↗</a> · <a href="https://github.com/kryptokrates/nektar">GitHub &amp; Windows installer ↗</a></small></p></div></body></html>`,
 		card["receiptCount"], card["earnedSats"], html.EscapeString(netName),
@@ -258,7 +258,7 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	if ver != nil && ver.Receipt != nil && ver.Receipt.PrivateCitations && !isAuthed {
 		redacted := *ver.Receipt
-		redacted.Answer = "[redacted private receipt — authenticate to view plaintext]"
+		redacted.Answer = "[redacted private proof — authenticate to view plaintext]"
 		redacted.FragmentRefs = nil
 		redacted.Derivations = nil
 		redacted.GroundedClaims = nil
@@ -306,7 +306,7 @@ func writeLocalReceiptHTMLCard(w http.ResponseWriter, tok string, ver *judge.Rec
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Nektar Receipt · %s</title><style>body{margin:0;padding:32px 16px;background:#161312;color:#f6f1e7;font:15px/1.6 system-ui,sans-serif;display:flex;justify-content:center}.c{max-width:620px;width:100%%;background:#221e1d;border:1px solid rgba(246,241,231,.12);border-radius:14px;padding:24px}.s{color:%s;font-weight:700;font-size:14px}code{display:block;margin:12px 0;padding:10px 12px;background:#110e0d;border-radius:8px;word-break:break-all;font:13px/1.5 ui-monospace,monospace;color:#d8cfc2}.m{color:#a3998d;font-size:13px;margin-top:12px}</style></head><body><main class="c"><div class="s">● %s</div><code>%s</code><p class="m">%s</p><p class="m">%s</p></main></body></html>`,
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Nektar Proof · %s</title><style>body{margin:0;padding:32px 16px;background:#161312;color:#f6f1e7;font:15px/1.6 system-ui,sans-serif;display:flex;justify-content:center}.c{max-width:620px;width:100%%;background:#221e1d;border:1px solid rgba(246,241,231,.12);border-radius:14px;padding:24px}.s{color:%s;font-weight:700;font-size:14px}code{display:block;margin:12px 0;padding:10px 12px;background:#110e0d;border-radius:8px;word-break:break-all;font:13px/1.5 ui-monospace,monospace;color:#d8cfc2}.m{color:#a3998d;font-size:13px;margin-top:12px}</style></head><body><main class="c"><div class="s">● %s</div><code>%s</code><p class="m">%s</p><p class="m">%s</p></main></body></html>`,
 		html.EscapeString(statusLabel),
 		statusColor,
 		html.EscapeString(statusLabel),

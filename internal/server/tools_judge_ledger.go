@@ -605,11 +605,11 @@ func (tb *Toolbox) execDeployRulebookAnchor(ctx context.Context, shard string, a
 		tb.launchDetachedAnchor(ctx, shard)
 		out["anchorStatus"] = "anchor_pending_background"
 		out["anchorQueued"] = true
-		out["honestyNote"] = "Facts and rules were committed locally; BSV anchoring exceeded the sync window and continues in the background (receipts remain local_signed/amber until anchored)."
+		out["honestyNote"] = "Facts and rules were committed locally; BSV anchoring exceeded the sync window and continues in the background (proofs remain local_signed/amber until anchored)."
 	case err != nil:
 		out["anchorStatus"] = "anchor_failed"
 		out["anchorError"] = err.Error()
-		out["honestyNote"] = "Facts and rules were committed locally, but BSV anchoring failed; receipts remain local_signed/amber until anchored."
+		out["honestyNote"] = "Facts and rules were committed locally, but BSV anchoring failed; proofs remain local_signed/amber until anchored."
 	}
 }
 

@@ -102,7 +102,7 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 			return map[string]any{
 				"ok":     false,
 				"count":  0,
-				"reason": "no nektarr1.* or nektarp1.* receipt tokens found in markdown",
+				"reason": "no nektarr1.* or nektarp1.* proof tokens found in markdown",
 				"hint":   "Generate a PR proof block via handoff(action=\"pr_proof\") or adjudicate first, then pass its markdown or tokens to verify.",
 			}, nil
 		}
@@ -278,7 +278,7 @@ func redactPrivateReceiptForCaller(ver *judge.ReceiptVerification, cc CallerCont
 		return
 	}
 	redacted := *ver.Receipt
-	redacted.Answer = "[redacted private receipt — operator authentication required to view plaintext]"
+	redacted.Answer = "[redacted private proof — operator authentication required to view plaintext]"
 	redacted.GroundedClaims = nil
 	redacted.Derivations = nil
 	redacted.FragmentRefs = nil

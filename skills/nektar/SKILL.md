@@ -31,6 +31,6 @@ Optional zero-token engineering discipline gates (enforced in `<5 ms` by hooks w
 4. **Save irreducible decisions (`remember`):** Persist non-obvious root causes, architectural constraints, and user preferences via `remember(text="<concise finding>")`. Do not duplicate facts that `git` or reading source files directly already shows.
 5. **Formal allow/deny checks (`adjudicate`):** For policy or spend boundaries, call `adjudicate(space="<space>", queryAtom="<atom>")` and respect `DENIED` / `UNPROVABLE` fail-closed.
 6. **Checkable offline proofs (`verify` & `nektar share`):**
-   - Only cite a `nektarr1.*` receipt literally returned by `adjudicate`, `verify`, or `nektar share` — never invent a receipt token.
+   - Only cite a `nektarr1.*` proof literally returned by `adjudicate`, `verify`, or `nektar share` — never invent a proof token.
    - Export a secret-scrubbed offline proof bundle with `nektar share -out fix.zip` and verify any `.receipt.json`, signed JSON snapshot, or `.zip` archive offline in the local Nektar app or via `nektar verify <file>`.
    - Epistemic honesty: proofs establish that cited records and verification steps were recorded and unaltered — never that an external axiom is objectively true in the real world.

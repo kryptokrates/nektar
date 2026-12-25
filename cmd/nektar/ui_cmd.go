@@ -145,19 +145,23 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		}
 		return "Connected & protected detected AI agents", nil
 	}
-	cfg.TestRule = func(ctx context.Context, space, input string) (localapp.RuleTestResult, error) {
-		out, err := runSelfCLICaptured(ctx, cli.BuildTestRuleArgs(input, space, effNet, opts.DataDir)...)
+	runRuleCheck := func(ctx context.Context, space, tool, input string) (localapp.RuleTestResult, error) {
+		out, err := runSelfCLICaptured(ctx, cli.BuildTestRuleArgsWithTool(input, tool, space, effNet, opts.DataDir)...)
 		if parsed, ok := cli.ParseRuleTestJSON(out); ok {
 			return localapp.RuleTestResult{
-				Input: input, Space: space, Verdict: parsed.Verdict,
+				Input: input, Tool: tool, Space: space, Verdict: parsed.Verdict,
 				Reason: parsed.Reason, Receipt: parsed.Receipt, ElapsedMs: parsed.ElapsedMs,
 			}, nil
 		}
 		if err != nil {
 			return localapp.RuleTestResult{}, err
 		}
-		return localapp.RuleTestResult{Input: input, Space: space, Verdict: "ALLOWED", Reason: cli.SanitizeText(string(out))}, nil
+		return localapp.RuleTestResult{Input: input, Tool: tool, Space: space, Verdict: "ALLOWED", Reason: cli.SanitizeText(string(out))}, nil
 	}
+	cfg.TestRule = func(ctx context.Context, space, input string) (localapp.RuleTestResult, error) {
+		return runRuleCheck(ctx, space, "", input)
+	}
+	cfg.TestRuleWithTool = runRuleCheck
 	cfg.VerifyToken = func(ctx context.Context, input string) (string, error) {
 		out, err := runSelfCLICaptured(ctx, "verify", strings.TrimSpace(input))
 		if err != nil {
@@ -321,7 +325,7 @@ func runInteractiveHomeOpts(opts cli.RootOptions) error {
 func runInteractiveHome(args []string) error {
 	fs := flag.NewFlagSet("nektar", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
-	tabFlag := fs.String("tab", "", "Initial sheet (brain|rules|sell|market|receipts|agents)")
+	tabFlag := fs.String("tab", "", "Initial sheet (live|memory|rules|proofs|agents)")
 	trayOnly := fs.Bool("tray", false, "Start minimized in the Windows System Tray")
 	openUI := fs.Bool("open", false, "Open the native Nektar Control Panel window")
 	refresh := fs.Duration("refresh", 5*time.Second, "Auto-refresh interval")

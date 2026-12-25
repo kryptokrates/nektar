@@ -56,6 +56,23 @@ func enrichShellGateActionWithAST(act *normalizedGateAction) {
 				ILangMode:  act.ILangMode,
 				ILangJudge: act.ILangJudge,
 			})
+		case "network":
+			verb := sa.Verb
+			if verb == "" {
+				verb = "SEND"
+			}
+			act.ExtraTargets = append(act.ExtraTargets, sa.Canonical)
+			subs = append(subs, normalizedGateAction{
+				Harness:    act.Harness,
+				EventName:  act.EventName,
+				ToolClass:  "network",
+				RawTool:    act.RawTool,
+				Target:     sa.Canonical,
+				RawTarget:  sa.Raw,
+				ILangVerb:  verb,
+				ILangMode:  act.ILangMode,
+				ILangJudge: act.ILangJudge,
+			})
 		case "shell":
 			verb := sa.Verb
 			if verb == "" {

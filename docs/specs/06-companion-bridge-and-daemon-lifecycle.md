@@ -45,12 +45,12 @@ Keep **Memory** (`nektar-memory`) and **Rules** (`nektar`) cleanly decoupled acr
 
 1. **Boot & Pair:** `nektar up` / `serve` writes `<dataDir>/daemon.json` (`mcp_bridge.go:100`) and calls `startMemoryCompanionAuto` (`companion_autostart.go:20`) spawning `nektar-memory serve -addr 127.0.0.1:18422 -judge-url http://127.0.0.1:18420 -require-judge-gate`.
 2. **MCP Stdio Fan-In:** Connected IDEs run `nektar mcp`, which discovers the live daemon via `DetectAnyLiveDaemon` (`mcp_bridge.go:219`), checks `verifyDaemonNetworkMatch` (`:430`), and multiplexes JSON-RPC over loopback HTTP (`postBridgeLine`, `:379`).
-3. **Governed Write & Mirror:** `nektar-memory` checks `Judge.CheckPolicyGate` (`judgebridge/client.go:478`) before mutating governed paths and mirrors `Public` / `Working Memory` declarations via `SyncFacts` / `SyncVerifiedILang` (`:408, 443`).
+3. **Governed Write & Mirror:** `nektar-memory` checks `Judge.CheckPolicyGate` (`judgebridge/client.go:447`) before mutating governed paths and mirrors `Public` / `Working Memory` declarations via `SyncFacts` / `SyncVerifiedILang` (`:408, 443`).
 4. **Clean Shutdown:** Canceling `nektar` signals `os.Interrupt` to `nektar-memory` with a `1.5s` kill deadline (`companion_autostart.go:109`) and removes `daemon.json` only if owned by the exiting PID (`mcp_bridge.go:153`).
 
 ## 3am Incident Runbook
 
 |Symptom|First Place to Look|Safe Mitigation|
 |---|---|---|
-|Writes in `nektar-memory` fail with `policy gate ... failed closed`|`judgebridge/client.go:478` & `nektar status` (`:18420` health)|Restart `nektar up` so `:18420` is reachable, or inspect base `Public`-zone bans in `governance` shard|
+|Writes in `nektar-memory` fail with `policy gate ... failed closed`|`judgebridge/client.go:447` & `nektar status` (`:18420` health)|Restart `nektar up` so `:18420` is reachable, or inspect base `Public`-zone bans in `governance` shard|
 |CLI / MCP hits wrong network (`ErrCrossNetworkArtifact`)|`~/.nektar/active-profile.json`, `active-daemon.json` & `mcp_bridge.go:430`|Pass explicit `--mainnet` / `--testnet` or restart `nektar down && nektar up` on the intended network|

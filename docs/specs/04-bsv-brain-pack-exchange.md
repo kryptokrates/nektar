@@ -1,49 +1,49 @@
 ---
-subsystem: nektar/internal/{verdictstore,offers} + examples/community-md-pool + pkg/proofgate
+subsystem: nektar/internal/{verdictstore,offers} + pkg/proofgate
 status: calibrated
 tier: expansion
 owner: founder
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Pillar 4 (Expansion, For Creators): BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
 
-*Optional expansion — not the headline wedge (`00` §3); Memory and Rules work fully without a wallet. Product terms (Live Oracle, Community Pool, `nektarr1.*` receipts): `00` §8.*
+*Optional expansion — not the headline wedge (`00` §3); Memory and Rules work fully without a wallet. Product terms (Live Oracle, `MemoryPacket`, `nektarr1.*` receipts): `00` §8.*
 
 ## User Story (Why You'd Care)
 
-- **Who:** You've built specialist agent memory (a niche codebase, a regulatory domain) that other agents would pay to ask.
-- **Pain:** Selling a file means it gets copied once and pirated forever; free community notes invite poisoning.
-- **Outcome:** A **Live Oracle** keeps the memory on your machine and charges per answer; **Community Pools** only trust notes backed by `>= 3` independent paying wallets plus `Public`-zone safety checks.
+- **Who:** You've built specialist agent memory (a niche codebase, a regulatory domain) that other agents would pay to ask, or you want to transfer a verified `Public` memory slice to another user without poisoning risk.
+- **Pain:** Selling a static file means it gets copied once and pirated forever; importing unverified external notes invites prompt-injection poisoning and stale/superseded claims.
+- **Outcome:** A **Live Oracle** keeps the specialist memory on your machine and charges per answer (`BRC-105`), while cross-user fragment transfers use only signed **`MemoryPacket`** (`nektar-memory-packet`) envelopes imported into `Tainted=true` quarantine after fail-closed anti-poisoning and SPV/Overlay freshness checks.
 
 ## Goal (Plain-English Why)
 
-Let `Hermes`, `OpenClaw`, and developer agents safely query and monetize verified memory across the internet using instant BSV micropayments — eliminating **`.zip` copy-piracy completely** (specialist databases never leave the owner's machine; commercial `.zip` selling is removed) and defeating **AI memory poisoning** (via settled multi-payer skin-in-the-game + base-zone prompt-injection bans).
+Let `Hermes`, `OpenClaw`, and developer agents safely query and monetize verified memory across the internet using instant BSV micropayments — eliminating **copy-piracy completely** (specialist databases never leave the owner's machine; commercial `.zip` selling and Community Pools are removed) and defeating **AI memory poisoning** (via `MemoryPacket` Origin + `TransferHop` signature chains, base-zone prompt-injection scans, and online SPV/Overlay freshness checks).
 
-## Two Complementary Piracy-Free BSV Rails
+## Two Complementary Piracy-Free & Anti-Poisoning Rails
 
-1. **Rail A — Live Pay-Per-Answer Oracles (Zero `.zip` Piracy, High Frequency):**
-   - Specialist keeps their trained Memory **private on their own machine** (`internal/offers/offers.go:58`, `Tunnel: true`).
+1. **Rail A — Live Pay-Per-Answer Oracles (Zero Copy-Piracy, High Frequency):**
+   - Specialist keeps their trained Memory **private on their own machine** (`PublishInput` in `internal/offers/offers.go:58`, `Tunnel: true`).
    - Calling agents pay **satoshis per query** in a single `x-bsv-payment` `BRC-105` `AtomicBEEF` HTTP 402 header (`internal/verdictstore/store_brc105.go:113, 159`) and receive an offline-verifiable `nektarr1.*` selective-disclosure answer — raw database never leaves the seller.
-2. **Rail B — 3-Payer Anti-Poisoning Community Markdown Pool:**
-   - Production anti-poisoning quarantine (`SubmitCommunityNote` / `EndorseCommunityNoteWithBSV` / `EvaluateAndPromoteCommunityNote` in `internal/verdictstore/pool_quarantine.go:174, 273, 425`) holds community `.md` contributions in quarantine until `>= 3` independent paying BSV wallets settle SPV endorsements (with txid anti-replay & Sybil self-tip bans) and `Public`-zone prompt-injection/secret scans pass (`internal/server/http_store_pool.go:16`).
+2. **Rail B — Signed `MemoryPacket` Quarantine & SPV/Overlay Freshness Gate:**
+   - Cross-user `Public` memory transfers use strictly the transaction-style `MemoryPacket` (`AdoptMemoryPacket` in `nektar-memory/internal/service/adopt.go:134`), preserving immutable creator Origin (`OriginShardTag`, `OriginLeaf`, `OriginAnchorTxID`) + per-fragment ECDSA `TransferHop` lineage + blinded `sha256:` payment commitments while rejecting `.receipt.json` (verify-only), `Locked Vault` records, prompt-injection poison, and `SUPERSEDED`/`CONTRADICTED`/`FORGOTTEN` fragments checked via `FreshnessCheckRequest` (`internal/server/freshness_watcher.go:45`).
 
 ## Hard Invariants (Must Never Break)
 
 - **I1 — Validate Request Before Charging Sats:** Malformed queries are rejected before payment, and callers can never inject rules into the seller's Memory.
   - Mechanism: `BRC105RequestValidator` (`internal/verdictstore/store.go:52`) validates query syntax before accepting `x-bsv-payment`; `MaxCallerQueryFacts = 32` (`offers.go:23, 36`) restricts caller inputs strictly to `input_*` / `req_*` / `case_*` predicates.
 - **I2 — Durable Anti-Replay + Safe Idempotent Retries:** Every spent `txid` binds to one `QueryHash` forever; identical retries get a cached response, different queries are rejected.
-  - Mechanism: `txid -> QueryHash` binding in SQLite (`kvUsedBRC105TxMeta`, `store.go:16, 61`); replaying a `txid` on a *different* query returns `HTTP 409 ERR_PAYMENT_REPLAYED` with `doNotPayAgain: true`, retrying the *exact same* query within 15 minutes returns the cached response (`maxBRC105BodyTotalBytes = 8 MiB` cap). Failed/unconfirmed/underpaid `txid`s disclose `zeroConfAccepted`, return actionable `ERR_PAYMENT_PENDING` / `ERR_PAYMENT_UNDERPAID` (`doNotPayAgain: true`), and log into `kvBRC105PaymentExceptions` for reconciliation (`ListPaymentExceptions`).
+  - Mechanism: `txid -> QueryHash` binding in SQLite (`brc105UsedTxMeta`, `store.go:16, 63`); replaying a `txid` on a *different* query returns `HTTP 409 ERR_PAYMENT_REPLAYED` with `doNotPayAgain: true`, retrying the *exact same* query within 15 minutes returns the cached response (`maxBRC105BodyTotalBytes = 8 MiB` cap). Failed/unconfirmed/underpaid `txid`s disclose `zeroConfAccepted`, return actionable `ERR_PAYMENT_PENDING` / `ERR_PAYMENT_UNDERPAID` (`doNotPayAgain: true`), and log into `BRC105PaymentException` (`store.go:28`) for reconciliation (`ListPaymentExceptions`).
 - **I3 — Buyer Circuit Breaker & Global Self-Verifying `OracleFraudProof` Slashing (`arXiv:2507.08844v1` §4–§5):** A proven-fraud provider is locally circuit-broken, revoked in `CommunityPoolShard`, and auto-delisted on the Hub — tripping other buyers' breakers before they spend 1 sat.
   - Mechanism: on `RulesRoot` mismatch (`ErrOfferRulesRootMismatch`, `offers.go:30`) or `IssuerSeq` equivocation (`VerifyOracleFraudProof`, `nektar-core/protocol/issuer_transparency.go:123`), `RecordOracleFraudProof` (`internal/judge/hub_fraud_proofs.go:22`) and `RecordAndVerifyFraudProof` (`internal/offers/fraud_proofs.go:20`) trip `kvTrippedOfferProviders` and broadcast a self-verifying ECDSA `OracleFraudProof` to `POST /v1/offers/fraud-proofs` (`handleReportOfferFraudProof`, `nektar-core/hub/fraud_proofs.go:88`); pre-payment `syncHubFraudProofsForProvider` spreads the trip.
   - Evidence: `TestGlobalOracleFraudProofSlashesAcrossBuyers`.
-- **I4 — Multi-Payer Sybil, Fan-Out & Downgrade Poison Gate Before Promotion:** A note promotes only on a formal `PROVEN` verdict backed by `>= 3` independent paying wallets — Sybils, replays, self-tips, and security downgrades are all blocked.
-  - Mechanism: `EndorseCommunityNoteWithBSV` (`pool_quarantine.go:316`) verifies SPV payment (`1,000`/`3,000` sats confirmed on Mainnet via `effectivePoolSatsFloors`, `store.go:127`) + payer identity signature (`ComputePoolEndorsementDigest`), blocks replayed `txid`s (`ErrBRC105PaymentReplayed`), duplicate spender input keys, shared parent-funding-tx fan-out (`UniqueParentTxIDs`), author self-tips (`self_tip_detected`), and TLS/auth security-downgrade poison (`contains_security_downgrade`); promotion runs `EvaluateAndPromoteCommunityNote` (`pool_quarantine.go:484`).
-  - Evidence: `TestPoolRejectsSameParentTxFanOutSybilAndDowngradePoison`.
+- **I4 — Fail-Closed `MemoryPacket` Anti-Poisoning, Quarantine & Online Freshness Gate:** Imported external packets never execute unscreened, never accept `.receipt.json` or `Locked Vault` records, and fail closed online when superseded or when freshness cannot be verified.
+  - Mechanism: `AdoptMemoryPacket` (`nektar-memory/internal/service/adopt.go:134`) verifies `OriginHash` leaf binding + ECDSA Origin/`TransferHop` signatures via `InspectMemoryPacket`, blocks prompt injections/security downgrades via `guard.ScanExternalMarkdownForPoison`, checks `OriginShardTag` freshness over authenticated loopback (`CheckFreshness`, `nektar-memory/internal/judgebridge/verify_bundle.go:53` → `FreshnessCheckRequest`, `internal/server/freshness_watcher.go:45`, failing closed with `ErrAdoptFreshnessUnavailable` unless `--offline` is explicitly set), and imports with `Tainted=true` quarantine (`ImportMemoryPacket`).
+  - Evidence: `TestAdoptMemoryPacketOnlyAndRejectsReceiptAndLegacy`.
 
 ## Boundaries (In Scope vs. Out of Scope)
 
-- **Owns:** `x-bsv-payment` query path, pool quarantine/promotion, fraud proofs.
+- **Owns:** `x-bsv-payment` query path, `MemoryPacket` freshness/quarantine gate, fraud proofs.
 - **Must NOT touch:** Wallet custody internals (`SpendGuard`-guarded) or `Locked Vault` answers (always rejected).
 - **At the wall:** Custody or `Locked Vault` changes → reject and escalate; money and the `Locked Vault` never widen here.
 

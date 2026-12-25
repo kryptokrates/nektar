@@ -7,7 +7,7 @@ updated: 2026-12-22
 
 # Pillar 2: Rules & Offline Audit Proofs — Intent & 3am Spec Card
 
-*(Filename keeps the historical `zip-proof` slug for link stability; `.zip` files are offline audit snapshots only — never a commercial product.)*
+*(Filename keeps the historical `zip-proof` slug for link stability; standard RFC 8259 JSON Rules snapshots `nektar-lawbook/json` replaced `.zip` archives and are offline audit snapshots only — never a commercial product.)*
 
 *Product terms (Rules, Handoff Key, Proof Card, verdicts): `00` §8.*
 
@@ -29,10 +29,10 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
   - Mechanism: `ValidateLatticeMonotonicity` (`internal/judge/lawbook.go:249`) anchors `forbid`, `revoked`, `retracted_key`, `soul_baseline`, `web_chat_shield`, `overnight_autopilot`; `EnsureBaselineGovernanceImmuneShard` (`internal/judge/governance_baseline.go:42`) arms defaults on startup (`cli_serve.go:398`) paired with `-require-judge-gate` (`companion_autostart.go:57`).
 - **I3 — Atomic Contradiction Rejection:** Conflicting or deontically-invalid writes abort cleanly inside the shard lock + SQLite transaction.
   - Mechanism: `commitLawBookUnderLock` (`lawbook.go:299`) and `RebuildLawBookIndex` (`lawbook_export.go:24`) run `reasoning.CheckOntologyConsistency` (`lawbook_write_cache.go:344`, `lawbook_export.go:54`); any conflict aborts the write.
-- **I4 — Single-Engine Offline Replay, 7-Attack Probity Gate & Scoped Export Privacy:** Every signed `.zip` audit snapshot replays offline on the identical `mangle-go` engine, is re-validated semantically after signature checks, and scoped exports omit rules the viewer must not see.
-  - Replay: `VerifyLawBookZip` (`internal/verifycore/lawbook_zip_verify.go:85`) runs across CLI, server, and standalone `internal/verifycore` (zero SQLite, zero `net/http`, zip-bomb/path-traversal capped), re-running `validateLawBookZipSemantics` (`reasoning.ValidateLatticeMonotonicity` + `reasoning.CheckOntologyConsistency`) after root/signature/revocation checks so non-monotonic or contradictory archives are rejected offline.
-  - Privacy: scoped `KeyRing` exports (`kr != nil`, `internal/judge/lawbook_export.go`) and public Hub starter packs (`PublishDefaultPackToHub`, `internal/judge/hub_packs.go`) omit node-global `PolicyDAG` rules entirely (`policies/policy_dag.mg` omitted, `PolicyRoot = ""`, `PolicyRuleCount = 0`); owner exports (`kr == nil`) filter rules constrained strictly to other shards via `filterPolicyRulesForShard`.
-  - Evidence: `TestVerifyLawBookZipRejectsSignedNonMonotonicAndContradictoryArchives`, `TestProbity7AttackAdversarialMatrix`, `TestVerifycoreImportFence`, `TestArchVerifyCoreImportGraphFrozen`.
+- **I4 — Single-Engine Offline Replay, 7-Attack Probity Gate & Scoped Export Privacy:** Every signed JSON Rules audit snapshot (`nektar-lawbook/json`) replays offline on the identical `mangle-go` engine, is re-validated semantically after signature checks, and scoped exports omit rules the viewer must not see.
+  - Replay: `VerifyLawBookJSON` (`internal/verifycore/lawbook_json.go:329`) runs across CLI, server, and standalone `internal/verifycore` (zero SQLite, zero `net/http`, size-capped), re-running `validateLawBookSemantics` (`reasoning.ValidateLatticeMonotonicity` + `reasoning.CheckOntologyConsistency`) after root/signature/revocation checks so non-monotonic or contradictory snapshots are rejected offline.
+  - Privacy: scoped `KeyRing` exports (`kr != nil`, `internal/judge/lawbook_export.go:178`) and public Hub starter packs (`PublishDefaultPackToHub`, `internal/judge/hub_packs.go`) omit node-global `PolicyDAG` rules entirely (`PolicyRules` omitted, `PolicyRoot = ""`, `PolicyRuleCount = 0`); owner exports (`kr == nil`) filter rules constrained strictly to other shards via `filterPolicyRulesForShard`.
+  - Evidence: `TestProbity7AttackAdversarialMatrix`, `TestVerifycoreImportFence`, `TestArchVerifyCoreImportGraphFrozen`.
 - **I5 — Complete Session Trajectories & Append-Only Decision Events:** Proof Cards and PR Work Proofs seal their full step sequence; truncation fails closed.
   - Mechanism: `traces/*.jsonl` ends with a signed `session_end` terminal trace (`totalSteps`, `lastStepSeq`, `terminalState`, `interruptionCount`) verified by `VerifyProofArchiveFaithfulness` — prefix truncation or missing middle steps fail closed (`REFUSED-TRUNCATED-TRAJECTORY`); explicit human approvals append dedicated `human_approval` trace events without rewriting prior records.
 - **I6 — Node-Global Monotonic Issuance Transparency (`arXiv:2507.08844v1` §3.1):** Every signed verdict carries a strictly monotonic `IssuerSeq` + rolling `IssuerLogRoot` (node-global sequence over all verdicts) so Stock-Scam cherry-picking and split-view equivocation are detectable.
@@ -41,7 +41,7 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
 
 ## Boundaries (In Scope vs. Out of Scope)
 
-- **Owns:** Rules writes, monotonicity/consistency checks, `.zip` audit export & offline verification, issuance transparency.
+- **Owns:** Rules writes, monotonicity/consistency checks, JSON Rules audit export & offline verification, issuance transparency.
 - **Must NOT touch:** Memory note storage (`nektar-memory`, card `01`), wallet custody, or any LLM/probabilistic evaluation.
 - **At the wall:** If a change needs note storage, wallet, or network calls inside `L0`–`L2` formal packages, stop and escalate — the trust boundary is fitness-enforced.
 
@@ -49,8 +49,8 @@ Act as the deterministic **Rules** outside the LLM so untrusted webpages, Telegr
 
 1. **Write Gate:** `Service.AssertFact` / `CommitRules` (`internal/judge/lawbook.go:186, 339`) checks `PolicyDAG` write permission and compiles optional `.ilang` packs (`internal/ilangpack`).
 2. **Monotonicity & Consistency:** Enforces base-zone prohibition monotonicity (`lawbook.go:249`) and transactional `CheckOntologyConsistency` (`lawbook_write_cache.go:344`) before sealing and updating `ABoxRoot` + `RulesRoot`.
-3. **Export `.zip`:** `ExportLawBookZip` (`lawbook_export.go:160`) unlocks only records permitted by `KeyRing` into human-readable `facts/*.mg` and `rules/*.mg` + signed `.nektar/{manifest,proof}.json`.
-4. **Offline Buyer Verify:** `VerifyLawBookZip` (`lawbook_zip_verify.go:85`) recomputes Merkle roots from `.mg` text, validates rotation chains + SMT non-revocation + ECDSA signature, and runs `validateLawBookZipSemantics` (monotonicity + consistency) offline in `internal/verifycore`.
+3. **Export JSON Snapshot:** `ExportLawBookJSON` (`lawbook_export.go:178`) unlocks only records permitted by `KeyRing` into a signed RFC 8259 JSON Rules snapshot (`nektar-lawbook/json`).
+4. **Offline Buyer Verify:** `VerifyLawBookJSON` (`lawbook_json.go:329`) recomputes Merkle roots from ground atoms and clauses, validates rotation chains + SMT non-revocation + ECDSA signature, and re-checks monotonicity + ontology consistency offline in `internal/verifycore`.
 
 ## 3am Incident Runbook
 

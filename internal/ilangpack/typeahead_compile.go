@@ -352,11 +352,12 @@ var postVerbSkipNouns = map[string]bool{
 	"command": true, "commands": true, "cmd": true, "site": true, "website": true, "domain": true,
 	"url": true, "tool": true, "mcp": true, "secret": true, "door": true, "key": true,
 	"to": true, "from": true, "of": true, "on": true, "into": true,
+	"at": true, "with": true, "about": true,
 }
 
 func extractPostVerbFallbackTargetLex(raw string, toks []LexToken, kind string) string {
 	for i := len(toks) - 1; i >= 0; i-- {
-		if inferVerbTemplateKind(toks[i]) == "" && !deonticProhibitStems[toks[i].Stem] {
+		if inferVerbTemplateKind(toks[i]) == "" && !isBroadCapabilityVerbLex(toks[i]) && !deonticProhibitStems[toks[i].Stem] {
 			continue
 		}
 		j := i + 1
@@ -492,6 +493,12 @@ func trimTargetNoise(s string) string {
 			t = strings.TrimSpace(t[:idx])
 		}
 	}
+	for _, containerSuf := range []string{" folder", " directory", " file"} {
+		low := strings.ToLower(t)
+		if strings.HasSuffix(low, containerSuf) && len(t) > len(containerSuf)+1 {
+			t = strings.TrimSpace(t[:len(t)-len(containerSuf)])
+		}
+	}
 	return strings.TrimSpace(t)
 }
 
@@ -597,6 +604,9 @@ func (hc *highlightCollector) addConditionSpans(toks []LexToken, conds []Typeahe
 		if !c.Enabled {
 			continue
 		}
+		if c.AttrKey == "quorum_signed" && strings.TrimSpace(c.RawSpan) != "" {
+			hc.addLiteralCI(c.RawSpan, "cond")
+		}
 		if cleanSpan := stripLeadingAgentWordLex(c.RawSpan, extraAgents); cleanSpan != "" {
 			hc.addLiteralCI(cleanSpan, "cond")
 		}
@@ -620,10 +630,9 @@ func computeTypeaheadHighlightsWithChain(rawInput string, card *TypeaheadRuleCar
 	if _, _, _, br := extractSpaceSlotLex(rawInput, ""); br[0] >= 0 {
 		hc.addByteRange(br[0], br[1], "where")
 	}
-	for _, t := range toks {
-		if matchesAnyAgentKeyword(t.Lower, extraAgents) {
-			hc.addByteRange(t.ByteStart, t.ByteEnd, "who")
-		}
+	_, agentSpans, _ := extractSyntacticAgentLex(rawInput, extraAgents)
+	for _, sp := range agentSpans {
+		hc.addByteRange(sp[0], sp[1], "who")
 	}
 	if isChained || len(conds) > 0 {
 		hc.addConditionSpans(toks, conds, extraAgents)
@@ -642,16 +651,6 @@ func computeTypeaheadHighlightsWithChain(rawInput string, card *TypeaheadRuleCar
 		hc.addByteRange(sp[0], sp[1], "what")
 	}
 	return selectNonOverlappingHighlights(hc.cand)
-}
-
-func matchesAnyAgentKeyword(low string, extraAgents []string) bool {
-	for _, a := range append(append([]string(nil), extraAgents...), knownAgentKeywords...) {
-		norm := strings.ToLower(strings.TrimSpace(a))
-		if norm != "" && low == norm {
-			return true
-		}
-	}
-	return false
 }
 
 func selectNonOverlappingHighlights(cand []TypeaheadHighlightSpan) []TypeaheadHighlightSpan {

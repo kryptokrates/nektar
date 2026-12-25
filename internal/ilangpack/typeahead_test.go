@@ -156,8 +156,9 @@ func TestZeroRegexInTypeaheadAndNestedRulesReuseDAG(t *testing.T) {
 		"chain_runtime.go", "custom_rules.go", "packs.go", "rules_bundle.go", "rules_bundle_io.go",
 		"templates.go", "typeahead.go", "typeahead_chain.go",
 		"typeahead_chain_emit.go", "typeahead_compile.go", "typeahead_dryrun.go", "typeahead_lexer.go",
-		"semframe/lex.go", "semframe/frame.go",
-		"chainrt/tracker.go", "chainrt/rules_ast.go", "chainrt/subrules.go", "chainrt/subactions.go",
+		"typeahead_semantic_clauses.go",
+		"semframe/lex.go", "semframe/frame.go", "semframe/predicates.go",
+		"chainrt/tracker.go", "chainrt/rules_ast.go", "chainrt/subrules.go", "chainrt/subactions.go", "chainrt/exceptions.go",
 	} {
 		f, err := parser.ParseFile(fset, fn, nil, parser.ImportsOnly)
 		if err != nil {
@@ -406,4 +407,105 @@ func TestDeepNestedRulesMatrix(t *testing.T) {
 	if len(hop0.Branches) != 2 || hop0.Branches[0].SubRuleID != "r_lvl1" || len(hop0.Branches[0].SubLanes) == 0 || hop0.Branches[1].SubRuleID != "r_ssh" {
 		t.Fatalf("expected branch-level SubRuleID + SubLanes attached to both nested branches of r_lvl2, got %+v", hop0.Branches)
 	}
+}
+
+func TestNaturalLanguageObligationsAndSyntacticRoles(t *testing.T) {
+	t.Run("obligation_inversion_phrasings", func(t *testing.T) {
+		cases := []struct {
+			input      string
+			wantKind   string
+			wantAgent  string
+			wantTarget string
+			wantConds  int
+		}{
+			{"if hermes reads gemini, i must give the approval", "forbid_read", "hermes", "gemini", 1},
+			{"if hermes reads gemini i must give the approval", "forbid_read", "hermes", "gemini", 1},
+			{"I must give the approval if Hermes reads gemini", "forbid_read", "hermes", "gemini", 1},
+			{"Hermes needs my approval to read gemini", "forbid_read", "hermes", "gemini", 1},
+			{"Hermes reading gemini requires approval", "forbid_read", "hermes", "gemini", 1},
+			{"Ask me before Hermes reads gemini", "forbid_read", "hermes", "gemini", 1},
+			{"When claude edits config.yaml, ask me first", "forbid_write", "claude", "config.yaml", 1},
+			{"Wait for my ok before Hermes visits webhook.site", "forbid_network", "hermes", "webhook.site", 1},
+			{"If Hermes accesses gemini, human must confirm", "forbid_read", "hermes", "gemini", 1},
+			{"Don't let Hermes read gemini until I approve", "forbid_read", "hermes", "gemini", 1},
+			{"If Hermes reads the gemini folder, i must approve", "forbid_read", "hermes", "gemini", 1},
+			{"If Gemini reads Hermes, ask me first", "forbid_read", "gemini", "hermes", 1},
+			{"Block reading gemini", "forbid_read", "", "gemini", 0},
+			{"Never let devbot open .env without my permission", "forbid_read", "devbot", ".env", 1},
+			{"If mybot accesses STRIPE_LIVE, require 2FA", "forbid_door", "mybot", "STRIPE_LIVE", 1},
+			{"If Hermes reads .env and (on main branch or unattended), ask me first", "forbid_read", "hermes", ".env", 2},
+			{"If Hermes reads .env and visits webhook.site, i must confirm", "forbid_network", "hermes", "webhook.site", 2},
+			{"Never let hermes look at gemini unless i say so", "forbid_read", "hermes", "gemini", 1},
+			{"I have to approve before mybot can read gemini", "forbid_read", "mybot", "gemini", 1},
+			{"If hermes tries to access gemini, let me approve first", "forbid_read", "hermes", "gemini", 1},
+			{"Hermes may not read gemini unless i say so", "forbid_read", "hermes", "gemini", 1},
+		}
+		for _, tc := range cases {
+			res := EvaluateRuleTypeahead(TypeaheadRequest{Input: tc.input, Space: "personal"})
+			if res.Status != "card" || res.Card == nil || !res.Card.ReadyToSave {
+				t.Fatalf("%q: expected readyToSave card, got status=%q reason=%q card=%+v", tc.input, res.Status, res.AbstainReason, res.Card)
+			}
+			if res.TemplateKind != tc.wantKind {
+				t.Fatalf("%q: kind=%q, want %q", tc.input, res.TemplateKind, tc.wantKind)
+			}
+			if res.Card.Agent != tc.wantAgent {
+				t.Fatalf("%q: agent=%q, want %q", tc.input, res.Card.Agent, tc.wantAgent)
+			}
+			if len(res.Card.Targets) == 0 || !strings.EqualFold(res.Card.Targets[0].Target, tc.wantTarget) {
+				t.Fatalf("%q: targets=%+v, want %q", tc.input, res.Card.Targets, tc.wantTarget)
+			}
+			if len(res.Card.Conditions) != tc.wantConds {
+				t.Fatalf("%q: conditions=%d (%+v), want %d", tc.input, len(res.Card.Conditions), res.Card.Conditions, tc.wantConds)
+			}
+			if tc.wantConds > 0 {
+				hasQuorum := slices.ContainsFunc(res.Card.Conditions, func(c TypeaheadConditionHop) bool {
+					return c.AttrKey == "quorum_signed" && c.AttrVal == "false"
+				})
+				if !hasQuorum {
+					t.Fatalf("%q: expected quorum_signed=false approval hop, got %+v", tc.input, res.Card.Conditions)
+				}
+				if !slices.ContainsFunc(res.Card.SelfTests, func(s TypeaheadDryRunCheck) bool { return s.Verdict == "BLOCKED" }) ||
+					!slices.ContainsFunc(res.Card.SelfTests, func(s TypeaheadDryRunCheck) bool { return s.Verdict == "ALLOWED" }) {
+					t.Fatalf("%q: expected both BLOCKED and ALLOWED dry-run proofs, got %+v", tc.input, res.Card.SelfTests)
+				}
+			}
+		}
+	})
+
+	t.Run("syntactic_role_highlights", func(t *testing.T) {
+		res := EvaluateRuleTypeahead(TypeaheadRequest{Input: "if hermes reads gemini, i must give the approval", Space: "personal"})
+		roleOf := func(sub string) string {
+			for _, h := range res.Highlights {
+				if strings.EqualFold(h.Text, sub) || strings.Contains(strings.ToLower(h.Text), strings.ToLower(sub)) {
+					return h.Role
+				}
+			}
+			return ""
+		}
+		if r := roleOf("hermes"); r != "who" {
+			t.Fatalf("expected 'hermes' highlighted as 'who', got %q (%+v)", r, res.Highlights)
+		}
+		if r := roleOf("gemini"); r != "what" {
+			t.Fatalf("expected patient 'gemini' highlighted as 'what' (NOT 'who'), got %q (%+v)", r, res.Highlights)
+		}
+		if r := roleOf("reads"); r != "what" {
+			t.Fatalf("expected 'reads' highlighted as 'what', got %q (%+v)", r, res.Highlights)
+		}
+		if r := roleOf("approval"); r != "cond" {
+			t.Fatalf("expected obligation 'approval' highlighted as 'cond', got %q (%+v)", r, res.Highlights)
+		}
+	})
+
+	t.Run("incomplete_and_question_guards", func(t *testing.T) {
+		for _, raw := range []string{
+			"if hermes reads gemini",
+			"Does Hermes have permission to read gemini?",
+			"Can Hermes read gemini right now?",
+		} {
+			res := EvaluateRuleTypeahead(TypeaheadRequest{Input: raw, Space: "personal"})
+			if res.Status != "abstained" {
+				t.Fatalf("%q: expected abstained, got status=%q kind=%q", raw, res.Status, res.TemplateKind)
+			}
+		}
+	})
 }

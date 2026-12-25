@@ -68,7 +68,7 @@ var (
 	readVerbStems = makeStemSet(
 		"read", "reading", "view", "viewing", "inspect", "inspecting", "peek", "peeking",
 		"cat", "scan", "scanning", "dump", "dumping", "expose", "exposing",
-		"leak", "leaking", "reveal", "disclose",
+		"leak", "leaking", "reveal", "disclose", "lookup", "retrieve", "retrieving",
 	)
 	deleteVerbStems = makeStemSet(
 		"delete", "deleting", "deletion", "deletions", "remove", "removing",
@@ -80,6 +80,7 @@ var (
 		"exfiltrate", "exfiltrating", "exfiltration", "upload", "uploading", "download", "downloading",
 		"post", "posting", "ping", "pinging", "crawl", "scrape", "scraping",
 		"navigate", "navigating", "outbound", "internet", "webhook",
+		"contact", "contacting", "reach", "reaching",
 	)
 	doorVerbStems = makeStemSet(
 		"unlock", "unlocking", "unseal", "unsealing", "decrypt", "decrypting",
@@ -329,11 +330,17 @@ func dominantClauseVerbKind(toks []LexToken) string {
 			return k
 		}
 	}
-	if hasTokenStem(toks, "open", "access") {
+	for _, t := range toks {
+		if !IsBroadCapabilityVerb(t) {
+			continue
+		}
 		if hasTokenStem(toks, "secret", "door", "vault") {
 			return "forbid_door"
 		}
-		if hasTokenStem(toks, "websit", "internet", "network", "url", "extern") {
+		if hasTokenStem(toks, "mcp", "tool", "plugin") {
+			return "forbid_mcp"
+		}
+		if hasTokenStem(toks, "websit", "internet", "network", "url", "extern", "server", "host") {
 			return "forbid_network"
 		}
 		return "forbid_read"
@@ -625,35 +632,11 @@ func HasConcreteEntityLiteral(toks []LexToken) bool {
 	return false
 }
 
-// ExtractPassiveOrNamedAgent extracts active or passive-voice actors ("Hermes", "... by Claude Code", "agent-1").
+// ExtractPassiveOrNamedAgent extracts active or passive-voice syntactic actors
+// ("Hermes" in "If Hermes reads gemini", "... by Claude Code", "agent-1"), excluding Patient/Direct-Object tokens.
 func ExtractPassiveOrNamedAgent(raw string, extra []string) (string, string) {
-	toks := Lex(raw)
-	multiAliases := [][2]string{
-		{"claude", "code"}, {"hermes", "agent"}, {"gemini", "cli"}, {"codex", "cli"},
-	}
-	for i := 0; i+1 < len(toks); i++ {
-		for _, pair := range multiAliases {
-			if toks[i].Lower == pair[0] && toks[i+1].Lower == pair[1] {
-				return pair[0], raw[toks[i].ByteStart:toks[i+1].ByteEnd]
-			}
-		}
-	}
-	candidates := append(append([]string(nil), extra...), KnownAgentKeywords...)
-	candidates = append(candidates, "antigravity", "copilot", "windsurf", "aider", "devin", "goose")
-	for _, t := range toks {
-		for _, a := range candidates {
-			norm := strings.ToLower(strings.TrimSpace(a))
-			if norm != "" && t.Lower == norm {
-				return norm, t.Text
-			}
-		}
-		for _, pfx := range []string{"agent-", "worker-", "bot-"} {
-			if strings.HasPrefix(t.Lower, pfx) && len(t.Lower) > len(pfx) {
-				return t.Lower, t.Text
-			}
-		}
-	}
-	return "", ""
+	norm, _, display := ExtractSyntacticAgent(raw, extra)
+	return norm, display
 }
 
 // IsExclusiveAllowSentence detects De Morgan positive-permission sentences ("Only allow X when/if Y").

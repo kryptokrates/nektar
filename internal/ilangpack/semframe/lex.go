@@ -273,7 +273,7 @@ func AllRuleAndActionVerbSpans(raw string) [][2]int {
 			i++
 			continue
 		}
-		if DeonticProhibitStems[st] || InferVerbTemplateKind(toks[i]) != "" || w == "cannot" || w == "can't" || w == "mustn't" || w == "read-only" || w == "append-only" || w == "offline" {
+		if DeonticProhibitStems[st] || InferVerbTemplateKind(toks[i]) != "" || IsBroadCapabilityVerb(toks[i]) || w == "cannot" || w == "can't" || w == "mustn't" || w == "read-only" || w == "append-only" || w == "offline" {
 			spans = append(spans, [2]int{toks[i].ByteStart, toks[i].ByteEnd})
 		}
 	}

@@ -129,6 +129,9 @@ func ExpandCanonicalPathForms(cwd, rawPath string) []string {
 		if norm != "" && !slices.Contains(candidates, norm) {
 			candidates = append(candidates, norm)
 		}
+		if low := strings.ToLower(norm); low != "" && !slices.Contains(candidates, low) {
+			candidates = append(candidates, low)
+		}
 	}
 
 	cleanedLocal := filepath.Clean(clean)

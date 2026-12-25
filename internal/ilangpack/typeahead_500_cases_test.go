@@ -866,6 +866,10 @@ func TestRealtimeProgressiveKeystrokeStreaming(t *testing.T) {
 		"Never leak secrets",
 		"Enable read-only mode in docs",
 		"Block curl https://evil.io when running in background in ci",
+		"if hermes reads gemini, i must give the approval",
+		"Ask me before Hermes reads gemini",
+		"Hermes needs my approval to read gemini",
+		"Never let hermes look at gemini unless i say so",
 	}
 
 	totalKeystrokes := 0

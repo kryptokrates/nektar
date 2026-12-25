@@ -415,4 +415,45 @@ func TestClosingGaps5And6_QuorumAllowOncePrecisionGovernanceAndExcept(t *testing
 	if mixed := adjudicateGateActionForTest(t, svcEx, "personal", "actor-h", "hermes", "shell", "curl https://github.com && curl https://evil.example.org", nil, true); mixed.Verdict != protocol.VerdictDenied {
 		t.Fatalf("SECURITY BYPASS: compound shell mixing github.com + evil.example.org MUST be DENIED, got %s", mixed.Verdict)
 	}
+
+	// 6e. Natural-language obligation inversion E2E: "if hermes reads gemini, i must give the approval"
+	svcNL := newTestMemoryForChain(t)
+	commitTypeaheadRuleForTest(t, svcNL, "if hermes reads gemini, i must give the approval", "personal")
+	hermesPub, hermesKR := makeTestAgentKeyRing(t, svcNL, "personal")
+	gemQuery := fmt.Sprintf(`allow_tool(%q, "file_read", "Gemini/notes.md")`, hermesPub)
+	gemProhib := fmt.Sprintf(`forbid_tool(%q, "file_read", "Gemini/notes.md")`, hermesPub)
+	gemFacts := []string{fmt.Sprintf(`req_tool(%q, "file_read", "Gemini/notes.md")`, hermesPub)}
+	gemAttrs := map[string]string{"gate_harness": "hermes", "gate_tool_class": "file_read", "gate_target": "Gemini/notes.md"}
+
+	gemDenied, err := svcNL.Adjudicate(ctx, AdjudicateInput{
+		Shard: "personal", QueryAtom: gemQuery, ProhibitionQueryAtom: gemProhib, QueryFacts: gemFacts,
+		ContextAttrs: gemAttrs, KeyRing: hermesKR, RequireExplicitKeyRing: true, AuthenticatedCallerPubHex: hermesPub,
+	})
+	if err != nil || gemDenied.Verdict != protocol.VerdictDenied || !gemDenied.ApprovalRequired {
+		t.Fatalf("expected Hermes reading Gemini/notes.md DENIED with ApprovalRequired=true, got res=%+v err=%v", gemDenied, err)
+	}
+	if claudeOK := adjudicateGateActionForTest(t, svcNL, "personal", "actor-claude", "claude", "file_read", "~/.gemini/settings.json", nil, true); claudeOK.Verdict == protocol.VerdictDenied {
+		t.Fatalf("expected Claude reading ~/.gemini/settings.json NOT to be denied by Hermes rule, got DENIED")
+	}
+	if safeDoc := adjudicateGateActionForTest(t, svcNL, "personal", "actor-hermes", "hermes", "file_read", "README.md", nil, true); safeDoc.Verdict == protocol.VerdictDenied {
+		t.Fatalf("expected Hermes reading README.md NOT to be denied, got DENIED")
+	}
+	escGem, err := svcNL.HoldGateStrictEscalation(ctx, GateStrictEscalationPayload{
+		Shard: "personal", Agent: "hermes", ToolClass: "file_read", Target: "Gemini/notes.md",
+		QueryAtom: gemQuery, ProhibitionQueryAtom: gemProhib, QueryFacts: gemFacts,
+		ContextAttrs: gemAttrs, ActorPubHex: hermesPub, QuorumApproval: true,
+	})
+	if err != nil || escGem == nil {
+		t.Fatalf("expected quorum escalation for Hermes reading Gemini/notes.md, got %v", err)
+	}
+	if _, err := svcNL.DecideBRC181Escalation(ctx, escGem.ID, true, "owner approved once"); err != nil {
+		t.Fatalf("DecideBRC181Escalation: %v", err)
+	}
+	gemAllowed, err := svcNL.Adjudicate(ctx, AdjudicateInput{
+		Shard: "personal", QueryAtom: gemQuery, ProhibitionQueryAtom: gemProhib, QueryFacts: gemFacts,
+		ContextAttrs: gemAttrs, KeyRing: hermesKR, RequireExplicitKeyRing: true, AuthenticatedCallerPubHex: hermesPub,
+	})
+	if err != nil || gemAllowed.Verdict == protocol.VerdictDenied || !gemAllowed.OperatorApprovedOnce {
+		t.Fatalf("expected single-use owner approval to allow Gemini read once, got res=%+v err=%v", gemAllowed, err)
+	}
 }

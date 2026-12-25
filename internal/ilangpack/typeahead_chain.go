@@ -29,9 +29,9 @@ type parsedChainSplit struct {
 }
 
 var (
-	leadingCondWordsSet  = map[string]bool{"if": true, "when": true, "whenever": true, "while": true, "during": true, "after": true, "once": true, "unless": true, "without": true, "assuming": true}
+	leadingCondWordsSet  = map[string]bool{"if": true, "when": true, "whenever": true, "while": true, "during": true, "before": true, "after": true, "once": true, "unless": true, "without": true, "assuming": true}
 	trailingCondWordSet  = map[string]bool{"when": true, "whenever": true, "while": true, "during": true, "if": true, "after": true, "unless": true, "without": true, "until": true}
-	condKeywordHighlight = map[string]bool{"if": true, "when": true, "whenever": true, "while": true, "during": true, "after": true, "once": true, "then": true, "unless": true, "without": true, "until": true, "either": true}
+	condKeywordHighlight = map[string]bool{"if": true, "when": true, "whenever": true, "while": true, "during": true, "before": true, "after": true, "once": true, "then": true, "unless": true, "without": true, "until": true, "either": true}
 )
 
 // splitChainedRule decomposes natural-English multi-hop and nested `(A or B) -> C` / `@sub-rule` rules
@@ -56,6 +56,9 @@ func splitChainedRule(rawInput string, extraAgents []string, availRules []SubRul
 			return split
 		}
 	}
+	if split, ok := tryParseLeadingObligationSplit(cleaned, extraAgents, availRules); ok {
+		return split
+	}
 	if mainAct, connWord, trailBody, ok := splitTrailingConditionLex(cleaned); ok {
 		if isExclusiveAllowSentence(cleaned) && (connWord == "when" || connWord == "whenever" || connWord == "if" || connWord == "after") {
 			connWord = "unless"
@@ -79,16 +82,28 @@ func splitLeadingConditionalBody(leadConn, rest string, extraAgents []string, av
 		return parsedChainSplit{IsChained: true, AwaitingFinalStep: true}
 	}
 	if premText, consText, ok := splitLeadingConsequentLex(rest); ok {
+		if isApprovalObligationConsequentLex(consText) {
+			return invertPremiseActionAndGateHops(leadConn, premText, consText, extraAgents, availRules)
+		}
 		steps := splitTopLevelConjunctionLex(premText)
-		if isAnaphoricBlockClauseLex(consText) && len(steps) >= 2 {
-			conds, actionAdj := buildConditionHopsLex(leadConn, steps[:len(steps)-1], steps[len(steps)-1], extraAgents, availRules)
-			return parsedChainSplit{IsChained: len(conds) > 0, Conditions: conds, ActionClause: "block " + actionAdj}
+		if isAnaphoricBlockClauseLex(consText) {
+			if len(steps) >= 2 {
+				conds, actionAdj := buildConditionHopsLex(leadConn, steps[:len(steps)-1], steps[len(steps)-1], extraAgents, availRules)
+				return parsedChainSplit{IsChained: len(conds) > 0, Conditions: conds, ActionClause: "block " + actionAdj}
+			}
+			if len(steps) == 1 {
+				conds, actionAdj := buildConditionHopsLex(leadConn, nil, steps[0], extraAgents, availRules)
+				return parsedChainSplit{IsChained: len(conds) > 0, Conditions: conds, ActionClause: "block " + actionAdj}
+			}
 		}
 		conds, actionAdj := buildConditionHopsLex(leadConn, steps, consText, extraAgents, availRules)
 		return parsedChainSplit{
 			IsChained: len(conds) > 0, AwaitingFinalStep: strings.TrimSpace(actionAdj) == "",
 			Conditions: conds, ActionClause: actionAdj,
 		}
+	}
+	if premText, consText, ok := splitLeadingObligationConsequentLex(rest); ok {
+		return invertPremiseActionAndGateHops(leadConn, premText, consText, extraAgents, availRules)
 	}
 	steps := splitTopLevelConjunctionLex(rest)
 	if len(steps) <= 1 {
@@ -141,12 +156,16 @@ func splitLeadingConsequentLex(rest string) (prem, cons string, ok bool) {
 			if toks[nxt].Lower == "then" && nxt+1 < len(toks) {
 				nxt++
 			}
-			if isConsequentRuleLeadTok(toks, nxt) {
-				return strings.TrimSpace(rest[:t.ByteStart]), strings.TrimSpace(rest[toks[nxt].ByteStart:]), true
+			tail := strings.TrimSpace(rest[toks[nxt].ByteStart:])
+			if isConsequentRuleLeadTok(toks, nxt) || isApprovalObligationConsequentLex(tail) {
+				return strings.TrimSpace(rest[:t.ByteStart]), tail, true
 			}
 		}
-		if t.Lower == "then" && i+1 < len(toks) && isConsequentRuleLeadTok(toks, i+1) {
-			return strings.TrimSpace(rest[:t.ByteStart]), strings.TrimSpace(rest[toks[i+1].ByteStart:]), true
+		if t.Lower == "then" && i+1 < len(toks) {
+			tail := strings.TrimSpace(rest[toks[i+1].ByteStart:])
+			if isConsequentRuleLeadTok(toks, i+1) || isApprovalObligationConsequentLex(tail) {
+				return strings.TrimSpace(rest[:t.ByteStart]), tail, true
+			}
 		}
 	}
 	return "", "", false
@@ -604,66 +623,7 @@ func tryParseAtRefConditionHop(step int, connector, rawSpan string, toks []LexTo
 }
 
 func tryParseStateConditionHop(step int, conn, p, rawSpan string, availRules []SubRuleCandidate) (TypeaheadConditionHop, bool) {
-	low := strings.ToLower(p)
-	attrKey := fmt.Sprintf("chain_hop_%d", step)
-	switch {
-	case containsAny(low, "approval", "approved", "approves", "quorum", "human confirm", "owner confirm", "sign-off", "signoff", "permission", "2fa", "mfa", "code review", "reviewed"):
-		verb, tgt := nonEmptyOr(conn, "Without"), "approval"
-		if strings.EqualFold(conn, "Unless") {
-			verb, tgt = "Unless", "approved"
-		}
-		return attachMatchingSubRule(TypeaheadConditionHop{
-			Step: step, Connector: conn, Verb: verb, Target: tgt,
-			AttrKey: "quorum_signed", AttrVal: "false", RawSpan: rawSpan, Enabled: true,
-		}, availRules), true
-	case containsAny(low, "no funds", "zero funds", "out of funds", "empty balance", "empty wallet", "wallet is empty", "funds are empty", "no balance", "zero balance", "no budget", "over budget", "budget exhausted", "budget exceeded", "broke", "quota exceeded", "quota exhausted", "credits depleted", "no credits", "low balance"):
-		return attachMatchingSubRule(TypeaheadConditionHop{
-			Step: step, Connector: conn, Verb: nonEmptyOr(conn, "When"), Target: "no funds",
-			AttrKey: attrKey, AttrVal: "no_funds", RawSpan: rawSpan, Enabled: true,
-		}, availRules), true
-	case containsAny(low, "untrusted", "web", "browser", "brows", "chat", "telegram", "discord", "slack", "whatsapp", "email", "external site", "external webhook", "prompt") && !hasConcreteFileTokenLex(p):
-		tgt := "untrusted web"
-		if containsAny(low, "chat", "telegram", "discord", "slack", "whatsapp", "message", "email") {
-			tgt = "untrusted chat"
-		}
-		verb := "If browses"
-		switch conn {
-		case "When", "After", "While", "During":
-			verb = conn + " on"
-		case "":
-			verb = "Browses"
-		}
-		return attachMatchingSubRule(TypeaheadConditionHop{
-			Step: step, Connector: conn, Verb: verb, Target: tgt,
-			AttrKey: "untrusted_channel", AttrVal: "true", RawSpan: rawSpan, Enabled: true,
-		}, availRules), true
-	case containsAny(low, "unattended", "overnight", "autopilot", "background", "cron", "asleep", "sleeping", "after hours", "outside business hours", "at night", "headless") && !hasConcreteFileTokenLex(p):
-		return attachMatchingSubRule(TypeaheadConditionHop{
-			Step: step, Connector: conn, Verb: nonEmptyOr(conn, "When"), Target: "unattended run",
-			AttrKey: attrKey, AttrVal: "mode_unattended", RawSpan: rawSpan, Enabled: true,
-		}, availRules), true
-	case containsAny(low, "main branch", "master branch", "release branch", "on main", "on master", "on release", "production env", "in production") && !hasConcreteFileTokenLex(p):
-		tgt := resolveBranchOrEnvTarget(low)
-		return attachMatchingSubRule(TypeaheadConditionHop{
-			Step: step, Connector: conn, Verb: nonEmptyOr(conn, "On"), Target: tgt,
-			AttrKey: attrKey, AttrVal: sanitizeHopVal(tgt), RawSpan: rawSpan, Enabled: true,
-		}, availRules), true
-	default:
-		return TypeaheadConditionHop{}, false
-	}
-}
-
-func resolveBranchOrEnvTarget(low string) string {
-	switch {
-	case strings.Contains(low, "master"):
-		return "master branch"
-	case strings.Contains(low, "release"):
-		return "release branch"
-	case strings.Contains(low, "production"):
-		return "production env"
-	default:
-		return "main branch"
-	}
+	return tryBuildStateHopFromSemframe(step, conn, p, rawSpan, availRules)
 }
 
 var actionHopVerbSpecs = map[string][2]string{
@@ -678,6 +638,9 @@ func tryParseActionConditionHop(step int, conn, p, rawSpan string, availRules []
 	attrKey := fmt.Sprintf("chain_hop_%d", step)
 	for _, pt := range lexTypeaheadTokens(p) {
 		kind := inferVerbTemplateKind(pt)
+		if kind == "" && isBroadCapabilityVerbLex(pt) {
+			kind = "forbid_read"
+		}
 		if spec, ok := actionHopVerbSpecs[kind]; ok {
 			if tgt := extractPrimaryTargetLex(p, kind); tgt != "" {
 				return attachMatchingSubRule(TypeaheadConditionHop{

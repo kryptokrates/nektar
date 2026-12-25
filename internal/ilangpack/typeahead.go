@@ -287,7 +287,7 @@ func scoreNeedsRuleGate(raw string, chainSplit parsedChainSplit) (float64, strin
 	}
 	_, hasConcept := resolveSemanticConcept(stripSpaceSpanLex(raw))
 	hasEntity := hasConcreteEntityLiteral(toks) || hasConcept
-	if m := findRuleVerbSpanLex(raw); m != "" || hasDeonticModalityTokens(toks) {
+	if m := findRuleVerbSpanLex(raw); m != "" || hasDeonticModalityTokens(toks) || (hasObligationModalLex(toks) && isApprovalGateClauseLex(raw)) {
 		if m == "" {
 			m = toks[0].Text
 		}
@@ -342,8 +342,8 @@ func resolveTypeaheadTemplate(raw string, req TypeaheadRequest) (string, float64
 }
 
 type clauseSignals struct {
-	hasCapWord, hasCmdWord, hasWriteWord, hasReadWord, hasDelWord, hasNetWord, hasDoorVerb bool
-	hasDomain, hasFile, hasMCP, hasDoor, hasQuotedShell                                    bool
+	hasCapWord, hasCmdWord, hasWriteWord, hasReadWord, hasDelWord, hasNetWord, hasDoorVerb, hasBroadAccess bool
+	hasDomain, hasFile, hasMCP, hasDoor, hasQuotedShell                                                    bool
 }
 
 func scanClauseSignals(toks []LexToken) clauseSignals {
@@ -377,6 +377,9 @@ func scanClauseSignals(toks []LexToken) clauseSignals {
 		case "forbid_door":
 			sig.hasDoorVerb = true
 		}
+		if isBroadCapabilityVerbLex(t) {
+			sig.hasBroadAccess = true
+		}
 		sig.hasDomain = sig.hasDomain || looksLikeDomainToken(t.Text)
 		sig.hasFile = sig.hasFile || looksLikeFileOrPathToken(t.Text)
 		sig.hasMCP = sig.hasMCP || looksLikeDottedMCPToolTokenInContext(t.Text, toks)
@@ -408,7 +411,7 @@ func scoreAllTemplatesLex(fullClause string) map[string]float64 {
 		s["forbid_door"] = 0.94
 	}
 	if containsAny(low, "untrusted", "prompt injection", "cron bot", "export above", "vault export", "memory export") && !sig.hasFile && !sig.hasDomain {
-		s["forbid_untrusted_memory"] = 0.91
+		s["forbid_untrusted_memory"] = 0.92
 	}
 	if containsAny(low, "mcp", "external tool", "third-party tool", "mcp__") || sig.hasMCP {
 		s["forbid_mcp"] = 0.93
@@ -425,13 +428,14 @@ func scoreAllTemplatesLex(fullClause string) map[string]float64 {
 
 func applyFileAndCmdScores(s map[string]float64, low string, toks []LexToken, sig clauseSignals) {
 	hasBin := hasShellBinaryToken(toks)
+	hasOtherCap := s["spend_limit"] > 0.5 || s["forbid_door"] > 0.5 || s["forbid_mcp"] > 0.5 || s["forbid_network"] > 0.5 || s["forbid_untrusted_memory"] > 0.5
 	if sig.hasDelWord && !hasBin && !sig.hasQuotedShell {
 		s["forbid_delete"] = 0.92
 	}
-	if sig.hasReadWord || (!sig.hasWriteWord && !sig.hasDelWord && containsAny(low, ".env", "dotenv", ".ssh", "secret file", "credentials", "id_rsa", "id_ed25519", "/etc/passwd", "/etc/shadow")) {
-		s["forbid_read"] = boolScore(sig.hasReadWord && sig.hasFile, 0.93, 0.91)
+	if sig.hasReadWord || (sig.hasBroadAccess && !hasOtherCap && !hasBin && !sig.hasQuotedShell && !sig.hasCmdWord) || (!sig.hasWriteWord && !sig.hasDelWord && containsAny(low, ".env", "dotenv", ".ssh", "secret file", "credentials", "id_rsa", "id_ed25519", "/etc/passwd", "/etc/shadow")) {
+		s["forbid_read"] = boolScore((sig.hasReadWord || sig.hasBroadAccess) && sig.hasFile, 0.93, 0.91)
 	}
-	if sig.hasWriteWord || (!sig.hasReadWord && !sig.hasDelWord && (sig.hasFile || containsAny(low, "soul.md", "memory.md", "agents.md", "claude.md", "read-only", "readonly"))) {
+	if sig.hasWriteWord || (!sig.hasReadWord && !sig.hasBroadAccess && !sig.hasDelWord && (sig.hasFile || containsAny(low, "soul.md", "memory.md", "agents.md", "claude.md", "read-only", "readonly"))) {
 		s["forbid_write"] = boolScore(sig.hasWriteWord && sig.hasFile, 0.93, 0.90)
 	}
 	switch {

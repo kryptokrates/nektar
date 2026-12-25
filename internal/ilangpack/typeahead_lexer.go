@@ -40,6 +40,14 @@ var (
 	hasConcreteEntityLiteral             = semframe.HasConcreteEntityLiteral
 	extractPassiveOrNamedAgentLex        = semframe.ExtractPassiveOrNamedAgent
 	isExclusiveAllowSentence             = semframe.IsExclusiveAllowSentence
+	isApprovalGateClauseLex              = semframe.IsApprovalGateClause
+	hasObligationModalLex                = semframe.HasObligationModal
+	isZeroFundsClauseLex                 = semframe.IsZeroFundsClause
+	isUntrustedChannelClauseLex          = semframe.IsUntrustedChannelClause
+	isUnattendedClauseLex                = semframe.IsUnattendedClause
+	detectBranchOrEnvTargetLex           = semframe.DetectBranchOrEnvTarget
+	isBroadCapabilityVerbLex             = semframe.IsBroadCapabilityVerb
+	extractSyntacticAgentLex             = semframe.ExtractSyntacticAgent
 	findRuleVerbSpanLex                  = semframe.FindRuleVerbSpan
 	allRuleAndActionVerbSpansLex         = semframe.AllRuleAndActionVerbSpans
 	extractSpaceSlotLex                  = semframe.ExtractSpaceSlot

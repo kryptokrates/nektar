@@ -111,14 +111,23 @@ func buildCounterfactualDryRunCheck(dag *policy.PolicyDAG, normAgent string, act
 		if normAgent != "" {
 			partialAttrs["gate_harness"] = normAgent
 		}
+		if activeConds[0].AttrKey == "quorum_signed" {
+			partialAttrs["quorum_signed"] = "true"
+		}
 		for idx := 1; idx < len(activeConds); idx++ {
 			k, v := effectiveHopAttr(activeConds[idx], idx+1)
 			partialAttrs[k] = v
 		}
 		allow, _ := dag.AuthorizeWithContext(owner, "read", res, partialAttrs)
+		label := "Without prerequisite chain hop stays allowed"
+		action := fmt.Sprintf("%s (without %s)", firstTarget.Target, activeConds[0].Target)
+		if activeConds[0].AttrKey == "quorum_signed" {
+			label = "Once approved stays allowed"
+			action = fmt.Sprintf("%s (when approved)", firstTarget.Target)
+		}
 		return TypeaheadDryRunCheck{
-			Label:   "Without prerequisite chain hop stays allowed",
-			Action:  fmt.Sprintf("%s (without %s)", firstTarget.Target, activeConds[0].Target),
+			Label:   label,
+			Action:  action,
 			Verdict: verdictLabel(allow),
 		}, true
 	}

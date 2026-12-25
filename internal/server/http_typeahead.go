@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 )
 
@@ -29,6 +29,7 @@ func (a *App) registerTypeaheadRoutes(mux *http.ServeMux) {
 // (`RuleStandIn`) or optionally consults a user-configured Decision Model endpoint (`NEKTAR_DECISION_URL`)
 // before deterministically compiling and validating candidate rules through mangle-go.
 func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	var req ilangpack.TypeaheadRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -38,6 +39,7 @@ func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
 		req.ExternalScores = ext
 	}
 	res := ilangpack.EvaluateRuleTypeahead(req)
+	res.TotalElapsedMS = float64(time.Since(start).Microseconds()) / 1000.0
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -65,8 +67,8 @@ func (a *App) queryOptionalDecisionModel(ctx context.Context, req ilangpack.Type
 	if key := strings.TrimSpace(os.Getenv(envDecisionModelKey)); key != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+key)
 	}
-	cli := core.SafeHTTPClientForNetwork(a.mem.Chain().Network(), typeaheadDecisionWait)
-	resp, err := cli.Do(httpReq) //nolint:gosec // SSRF-guarded via core.SafeHTTPClientForNetwork
+	cli := sysutil.SafeHTTPClientForNetwork(appNetworkName(a.mem), typeaheadDecisionWait)
+	resp, err := cli.Do(httpReq) //nolint:gosec // SSRF-guarded via sysutil.SafeHTTPClientForNetwork
 	if err != nil {
 		return nil
 	}

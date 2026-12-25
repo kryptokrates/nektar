@@ -99,10 +99,10 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 | Tool | Subsystem / Profile | Purpose |
 |---|---|---|
 | `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Memory (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
-| `rules` | Rules (`judge`, default) | List/inspect Rules by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
+| `rules` | Rules (`judge`, default) | List/inspect Rules by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `nektar-lawbook/json` snapshots (`export_json`). |
 | `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof. |
-| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Rules), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Rules archives offline. |
-| `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Live BRC-105 Oracles / Community Pools. |
+| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Rules), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `nektar-lawbook/json` snapshots offline. |
+| `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and optional Live BRC-105 Oracles. |
 
 > **Hermes plugin:** For the Hermes unified Memory + `pre_tool_call` Rules gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
 
@@ -122,6 +122,6 @@ nektar verify verdict.receipt.json
 ### HTTP Verification Endpoints
 
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
-- `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
+- `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook/json` Rules snapshots.
 - `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` proof token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
 - `POST /v1/adjudicate`, `POST /v1/lawbook/{space}/facts`, `POST /v1/lawbook/{space}/rules` — Direct JSON REST equivalents of the Rules loop.

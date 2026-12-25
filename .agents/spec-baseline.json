@@ -1,75 +1,63 @@
 {
-  "recordedAt": "2026-12-22T17:39:59.039Z",
+  "recordedAt": "2026-12-25T09:59:59.525Z",
   "repos": [
     {
       "name": "nektar",
-      "headSha": "fa79fbff074809cf93b51711a9ef86668987dd31"
+      "headSha": "73bbda0f8748f5a0772b7c15676a7e1722d9b66e"
     },
     {
       "name": "nektar-core",
-      "headSha": "1593e2f193bcb32b4864d23b0f18042b867fa63c"
+      "headSha": "e78d820de58379ca0e79cd0e63f0fd02beb335de"
     },
     {
       "name": "nektar-memory",
-      "headSha": "a5f83d4d7be88a6f6f6a63a200cb46ed3f49d59d"
+      "headSha": "db4b5900ff25e83c7cf8d4db9cfb329820c20888"
     },
     {
       "name": "nektar-hermes",
-      "headSha": "2012e2d5feebf6cf98af6ba51ba9249293217eda"
+      "headSha": "973d3c92f6ce893560d85a50e41c524d8fc67e28"
     },
     {
       "name": "nektar-obsidian",
-      "headSha": "7de713e90c9b02d6e6cca435af5fb41c67621794"
+      "headSha": "7c62a53d357f303246d87303f30d06d3baf83d8b"
     }
   ],
   "specs": [
     {
       "spec": "docs/specs/00-product-thesis.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 3,
-      "citationsExact": 3
+      "updated": "2026-12-25",
+      "anchorsTotal": 0,
+      "anchorsExact": 0
     },
     {
-      "spec": "docs/specs/01-living-memory-and-drift.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 29,
-      "citationsExact": 29
+      "spec": "docs/specs/01-system-blueprint.md",
+      "updated": "2026-12-25",
+      "anchorsTotal": 0,
+      "anchorsExact": 0
     },
     {
-      "spec": "docs/specs/02-immune-system-and-zip-proof.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 24,
-      "citationsExact": 24
+      "spec": "docs/specs/02-surfaces.md",
+      "updated": "2026-12-25",
+      "anchorsTotal": 26,
+      "anchorsExact": 26
     },
     {
-      "spec": "docs/specs/03-scoped-handoff-keyrings.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 13,
-      "citationsExact": 13
+      "spec": "docs/specs/03-memory-vault-and-sync.md",
+      "updated": "2026-12-25",
+      "anchorsTotal": 33,
+      "anchorsExact": 33
     },
     {
-      "spec": "docs/specs/04-bsv-brain-pack-exchange.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 23,
-      "citationsExact": 23
+      "spec": "docs/specs/04-rules-proofs-and-doors.md",
+      "updated": "2026-12-25",
+      "anchorsTotal": 41,
+      "anchorsExact": 41
     },
     {
-      "spec": "docs/specs/05-hooks-secret-doors-and-shellcanon.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 20,
-      "citationsExact": 20
-    },
-    {
-      "spec": "docs/specs/06-companion-bridge-and-daemon-lifecycle.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 14,
-      "citationsExact": 14
-    },
-    {
-      "spec": "docs/specs/07-sqlite-wal-anchoring-and-spendguard.md",
-      "updated": "2026-12-22",
-      "citationsTotal": 15,
-      "citationsExact": 15
+      "spec": "docs/specs/05-runtime-storage-and-oracles.md",
+      "updated": "2026-12-25",
+      "anchorsTotal": 34,
+      "anchorsExact": 34
     }
   ],
   "frozenPackages": [

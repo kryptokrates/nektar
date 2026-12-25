@@ -140,7 +140,10 @@ function resolveSubsystemTargets(subsystemRaw, primaryRepoName, allFiles) {
       let repoName = primaryRepoName;
       let relPrefix = cleaned;
       const firstSlash = cleaned.indexOf('/');
-      if (firstSlash > 0) {
+      if (SIBLING_REPOS.includes(cleaned)) {
+        repoName = cleaned;
+        relPrefix = '';
+      } else if (firstSlash > 0) {
         const maybeRepo = cleaned.slice(0, firstSlash);
         if (SIBLING_REPOS.includes(maybeRepo)) {
           repoName = maybeRepo;
@@ -149,6 +152,7 @@ function resolveSubsystemTargets(subsystemRaw, primaryRepoName, allFiles) {
       }
       const matched = allFiles.filter(
         (f) => f.repo === repoName && (
+          relPrefix === '' ||
           f.relPath === relPrefix ||
           f.relPath.startsWith(`${relPrefix}/`) ||
           f.relPath.startsWith(`${relPrefix}.`) ||
@@ -184,18 +188,18 @@ function packageExistsAndContainsSymbol(pkgRef, symbolLeaf, allFiles, fileCache,
   let repo = primaryRepoName;
   let relDir = norm;
   const slash = norm.indexOf('/');
-  if (slash > 0 && SIBLING_REPOS.includes(norm.slice(0, slash))) {
+  if (SIBLING_REPOS.includes(norm)) {
+    repo = norm;
+    relDir = '';
+  } else if (slash > 0 && SIBLING_REPOS.includes(norm.slice(0, slash))) {
     repo = norm.slice(0, slash);
     relDir = norm.slice(slash + 1);
   }
   const pkgFiles = allFiles.filter(
-    (f) => f.repo === repo && CODE_EXTS.has(f.ext) && !f.basename.endsWith('_test.go') &&
-      (f.relPath === relDir || f.relPath.startsWith(`${relDir}/`))
+    (f) => f.repo === repo && CODE_EXTS.has(f.ext) && !f.basename.endsWith('_test.go') && !f.relPath.startsWith('tests/') &&
+      (relDir === '' || f.relPath === relDir || f.relPath.startsWith(`${relDir}/`))
   );
   if (pkgFiles.length === 0) {
-    // Check if repo root itself exists (e.g. `nektar-obsidian` / `nektar-hermes`)
-    const rootFiles = allFiles.filter((f) => f.repo === repo && CODE_EXTS.has(f.ext));
-    if (norm === repo && rootFiles.length > 0) return searchFiles(rootFiles, symbolLeaf, fileCache);
     return { pkgExists: false, symbolFound: false };
   }
   if (!symbolLeaf) return { pkgExists: true, symbolFound: true };

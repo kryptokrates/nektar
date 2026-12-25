@@ -1,6 +1,6 @@
 # Developer guide (DOC-002)
 
-Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar. See also [Product Thesis & Spec Cards 00–07](specs/00-product-thesis.md), [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
+Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar. See also [Product Thesis & Blueprint](specs/00-product-thesis.md), [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
 
 ## Core invariants
 
@@ -20,15 +20,15 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 | --- | --- |
 | `cmd/nektar` | Single static zero-CGO CLI (`setup`, `serve`, `up`, `down`, `protect`, `rules`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate`, `verify`, `ledger`, `trace`, `store`, `sync`, `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`) |
 | `internal/verifycore` | Canonical single-engine offline verifier (zero SQLite, frozen import graph tested by `TestArchVerifyCoreImportGraphFrozen` + `TestVerifycoreImportFence`) |
-| `internal/ilangpack` | Canonical Hermes/OpenClaw base `Public`-zone iLang v5.0 Rules & pool packs compiled deterministically to Mangle |
+| `internal/ilangpack` | Canonical Hermes/OpenClaw base `Public`-zone iLang v5.0 Rules packs compiled deterministically to Mangle |
 | `internal/reasoning` | Single canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine, precompiled cone-of-influence `CompiledProgram`, `TieredRulesDAG`, Public-zone prohibition monotonicity, `nektarr1.*` receipts (zero `net/http`) |
 | `internal/policy` | Paper §14 Merkle-committed v2 Mangle `PolicyDAG` with precompiled `forbid`-stratum evaluation, conflict detector, and signed `azr\x01` decision receipts (zero `net/http`) |
 | `internal/render` | Zero-reflect Output-as-a-Compiler template registry, closed finite discourse-connector guard, and signed §18 `OutputDAG` (zero `net/http`) |
-| `internal/verifycore` | Pure-Go offline SPV, `AuditBundle`, `nektarr1.*` / `nektarp1.*`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and `nektar-lawbook-archive/v2` `.zip` verifier |
+| `internal/verifycore` | Pure-Go offline SPV, `AuditBundle`, `nektarr1.*` / `nektarp1.*`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and signed `nektar-lawbook/json` (`VerifyLawBookJSON`) verifier |
 | `pkg/proofgate` | Reusable zero-SQLite HTTP middleware verifying `nektarp1.*` proof headers with replay protection |
 | `internal/offers` | Pure Layer-2 Hub Rules Service Offer policy store, caller `queryFacts` validator, and provider circuit breaker |
-| `internal/judge` | Agent Rules domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
-| `internal/verdictstore` | Optional creator BRC-105 HTTP 402 Live Pay-Per-Answer Oracle, 3-payer anti-poisoning Community Pool & HMAC checkout (commercial `.zip` selling retired) |
+| `internal/judge` | Agent Rules domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookJSON`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
+| `internal/verdictstore` | Optional creator BRC-105 HTTP 402 Live Pay-Per-Answer Oracle & HMAC checkout (commercial `.zip` selling & Community Pools retired) |
 | `internal/server` | Headless 3-tool Rules MCP + 9-tool unified `nektar mcp` bridge (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/sync/*`, `/v1/verify/*`, `/v1/store/*`) |
 
 ## Common commands

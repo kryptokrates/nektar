@@ -100,7 +100,7 @@ const NEKTAR_TIERS = {
 // Thesis-role classification aligned with docs/specs/00-product-thesis.md (§3 & §6):
 // - CORE_WEDGE: Pillars 1+2 (Brain + Rules across daytime IDEs & 24/7 assistants)
 // - CONTINUITY_TEAM: Pillar 3 (Scoped Handoff Keys / KeyRing)
-// - CREATOR_EXPANSION: Pillar 4 (Optional BSV Live Oracles & 3-Payer Community Pools)
+// - CREATOR_EXPANSION: Optional creator BSV Live Oracles (05-runtime-storage-and-oracles.md Part B)
 // - BANNED_OFF_THESIS: Deleted autonomous crypto-banking packages (TestArchNoOffThesisPackagesReintroduced; flag immediately if recreated!)
 const NEKTAR_THESIS_ROLES = {
   BANNED_OFF_THESIS: new Set([

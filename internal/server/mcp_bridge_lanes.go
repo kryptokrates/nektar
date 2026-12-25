@@ -31,7 +31,7 @@ type StdioBridgeOptions struct {
 	// InitialDaemonFingerprint optionally seeds PID|Version|StartedAt|URL for notifications/tools/list_changed detection.
 	InitialDaemonFingerprint string
 	// ResolveToken re-derives the bearer token after a daemon restart / profile hot-rebind.
-	// Docked clients MUST set this so the HMAC-bound per-client dock token (L25/L80 clearance)
+	// Docked clients MUST set this so the HMAC-bound per-client dock token (Working Memory / Locked Vault clearance)
 	// is re-derived from the new DaemonInfo instead of silently downgrading to the L0 API token.
 	ResolveToken func(*DaemonInfo) string
 	// BRC104Wallet enables zero-directory BRC-103/104 mutual ephemeral ECDH authentication
@@ -196,7 +196,7 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 		case "state", "schema", "transitions", "get_domains", "instance_dag":
 			return true, resolveShard("lb:"), false
 		case "add_facts", "add_rules", "anchor", "deploy_rulebook", "rotate_epoch",
-			"set_domains", "set_counterparty", "publish_offer", "revoke_offer", "export_zip", "issue_keyring":
+			"set_domains", "set_counterparty", "publish_offer", "revoke_offer", "export_json", "issue_keyring":
 			return true, resolveShard("lb:"), true
 		default:
 			return false, "", true

@@ -35,7 +35,7 @@ const L1_FORBIDDEN_JARGON = [
 const WEASEL_WORDS_RE = /\b(appropriately|gracefully|seamlessly|as needed|properly handles|handles errors properly|cleanly handles|robustly|etc\.)\b/i;
 
 // Line-number citations (`file.go:123` or `(:123)`) are banned in L2 behavioral specs
-const L2_BANNED_LINE_CITE_RE = /`(?:[A-Za-z0-9_./-]+\.(?:go|ts|js|mjs|py):\d+(?:-\d+)?|:\d+(?:-\d+)?(?:\s*,\s*\d+)*)`/;
+const L2_BANNED_LINE_CITE_RE = /`(?:[A-Za-z0-9_./-]+\.(?:go|ts|js|mjs|py):\d+(?:-\d+)?|:(?!(?:18420|18422|18430|18432)\b)\d+(?:-\d+)?(?:\s*,\s*\d+)*)`/;
 
 function parseArgs(argv) {
   const opts = { rootDir: process.cwd(), withSiblings: false, pretty: false, singleFile: null, altitudeOverride: null };

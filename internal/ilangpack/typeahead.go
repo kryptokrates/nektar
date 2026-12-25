@@ -3,12 +3,8 @@ package ilangpack
 import (
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
-	"time"
 
-	"github.com/kryptokrates/nektar-core/ilangcore"
-	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/render"
 )
 
@@ -21,14 +17,14 @@ const (
 
 // TypeaheadRequest describes one live typing snapshot for plain-English rule composition.
 type TypeaheadRequest struct {
-	Input           string                 `json:"input"`
-	Space           string                 `json:"space,omitempty"`
-	LockedTemplate  string                 `json:"lockedTemplate,omitempty"`
-	AvailableAgents []string               `json:"availableAgents,omitempty"`
-	Lang            string                 `json:"lang,omitempty"`
-	Overrides       *TypeaheadOverrides    `json:"overrides,omitempty"`
-	ExternalScores  *TypeaheadModelScores  `json:"externalScores,omitempty"`
-	Threshold       float64                `json:"threshold,omitempty"`
+	Input           string                `json:"input"`
+	Space           string                `json:"space,omitempty"`
+	LockedTemplate  string                `json:"lockedTemplate,omitempty"`
+	AvailableAgents []string              `json:"availableAgents,omitempty"`
+	Lang            string                `json:"lang,omitempty"`
+	Overrides       *TypeaheadOverrides   `json:"overrides,omitempty"`
+	ExternalScores  *TypeaheadModelScores `json:"externalScores,omitempty"`
+	Threshold       float64               `json:"threshold,omitempty"`
 }
 
 // TypeaheadOverrides lets the live card UI toggle gated optional slots without re-typing prose.
@@ -139,6 +135,11 @@ var (
 	reQuestionLead     = regexp.MustCompile(`(?i)^\s*(?:what|how|why|when|where|who|which|does|is|are|can\s+you\s+explain|explain|tell\s+me)\b`)
 	reRuleVerb         = regexp.MustCompile(`(?i)\b(?:block|forbid|never|ban|prevent|stop|disallow|deny|restrict|protect|lock|cap|limit|require|only\s+allow|don't\s+let|do\s+not\s+let|must\s+not)\b`)
 	reSpendCap         = regexp.MustCompile(`(?i)(?:\$\s*(\d+)|(\d+)\s*(eur|euro|euros|usd|dollars?|chf|sats?|satoshis?)\b|(?:cap|limit|budget|max(?:\s+spend)?)\D{0,18}(\d+))`)
+	reVerbCmd          = regexp.MustCompile(`(?i)\b(?:run|running|exec|execute|executing|command|shell|bash|terminal)\b`)
+	reVerbWrite        = regexp.MustCompile(`(?i)\b(?:edit|editing|write|writing|modify|modifying|overwrite|overwriting|protect|protecting)\b`)
+	reVerbRead         = regexp.MustCompile(`(?i)\b(?:read|reading|view|viewing|inspect|inspecting|open|opening|access|accessing)\b`)
+	reVerbDelete       = regexp.MustCompile(`(?i)\b(?:delete|deleting|remove|removing|erase|erasing|wipe|wiping)\b`)
+	reVerbCap          = regexp.MustCompile(`(?i)\b(?:cap|limit|budget|spend|spending|euro|euros|dollar|dollars|satoshi|sats)\b`)
 	reSpaceScoped      = regexp.MustCompile(`(?i)\b(?:in|for|on)\s+(?:space\s*[:=]?\s*)?([a-z0-9][a-z0-9_-]{1,31})\b(?:\s+space\b)?`)
 	reDomainTarget     = regexp.MustCompile(`(?i)\b(?:https?://)?([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s,;)]*)?)`)
 	reQuotedTarget     = regexp.MustCompile("`([^`]+)`|\"([^\"]+)\"|'([^']+)'")
@@ -148,6 +149,7 @@ var (
 	reTargetAfterVerb  = regexp.MustCompile(`(?i)\b(?:run(?:ning)?|exec(?:ut(?:e|ing))?|command|edit(?:ing)?|modif(?:y|ying)|touch(?:ing)?|writ(?:e|ing)|overwrit(?:e|ing)|protect(?:ing)?|read(?:ing)?|view(?:ing)?|open(?:ing)?|access(?:ing)?|delet(?:e|ing)|remov(?:e|ing)|erasing|fetch(?:ing)?|visit(?:ing)?|connect(?:ing)?\s+to|call(?:ing)?|lock(?:ing)?|block(?:ing)?|forbid(?:ding)?|ban(?:ning)?|prevent(?:ing)?(?:\s+from)?|stop(?:ping)?(?:\s+from)?)\s+(?:the\s+)?(?:file|folder|command|cmd|site|website|domain|url|tool|mcp|secret|door|key)?\s*(.+)`)
 	reKnownFileOrPath  = regexp.MustCompile(`(?i)(?:^|\s)([.~]?[a-z0-9_.-]*(?:/[a-z0-9_.*-]+)+|\.(?:env|ssh|aws|npmrc|git|hermes)[a-z0-9_./-]*|[a-z0-9_-]+\.(?:md|env|json|yaml|yml|key|sqlite|txt|sh|py|go|ts|js))(?:\s|$|[,;])`)
 	reKnownShellCmd    = regexp.MustCompile(`(?i)\b(rm\s+-rf|rm\s+-fr|git\s+push(?:\s+(?:--force|-f|\+\S+))?|sudo\b[^\s,;]*(?:\s+[^\s,;]+)?|curl\s*\|\s*(?:ba)?sh|chmod\b[^\s,;]*|dd\s+if=[^\s,;]+|terraform\s+destroy)\b`)
+	reNonSlug          = regexp.MustCompile(`[^A-Z0-9]+`)
 	knownAgentKeywords = []string{"hermes", "openclaw", "claude", "cursor", "codex", "gemini", "cron-worker", "chat-agent"}
 )
 
@@ -163,7 +165,6 @@ func templateMetaByID(id string) (ruleTemplateMeta, bool) {
 // EvaluateRuleTypeahead runs the zero-key two-phase Typeahead pipeline over natural English
 // (`gate:needs_rule` -> `route:template` -> compound slot binding -> deterministic mangle-go compile + self-test).
 func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
-	start := time.Now()
 	thresh := req.Threshold
 	if thresh <= 0 || thresh >= 1 {
 		thresh = DefaultTypeaheadTemplateThreshold
@@ -190,33 +191,33 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 	}
 	trace = append(trace, TypeaheadTraceStep{
 		ID: "gate:needs_rule", Kind: "gate",
-		Question: "Does this input express an enforceable rule intent?",
-		Answer: gateAns, Score: gateScore, SourceSpan: gateSpan,
-		ElapsedMS: elapsedSince(start),
+		Question:   "Does this input express an enforceable rule intent?",
+		Answer:     gateAns,
+		Score:      gateScore,
+		SourceSpan: gateSpan,
 	})
 
 	if !needsRule && (req.Overrides == nil || strings.TrimSpace(req.Overrides.ILangSource) == "") {
 		return TypeaheadResult{
 			OK: true, Status: "abstained", Backend: backend, AbstainReason: gateReason,
-			Confidence: gateScore, Trace: trace, TotalElapsedMS: elapsedSince(start),
+			Confidence: gateScore, Trace: trace,
 		}
 	}
 
-	tplKind, tplScore, routerSkipped, scores := resolveTypeaheadTemplate(raw, req)
+	tplKind, tplScore, routerSkipped, _ := resolveTypeaheadTemplate(raw, req)
 	trace = append(trace, TypeaheadTraceStep{
 		ID: "route:template", Kind: "route",
-		Question: "Which rule template matches?",
-		Answer: formatRouteAnswer(tplKind, routerSkipped),
-		Score: tplScore, SourceSpan: gateSpan,
-		ElapsedMS: elapsedSince(start),
+		Question:   "Which rule template matches?",
+		Answer:     formatRouteAnswer(tplKind, routerSkipped),
+		Score:      tplScore,
+		SourceSpan: gateSpan,
 	})
-	_ = scores
 
 	if tplKind == "" || (tplScore < thresh && !routerSkipped && (req.Overrides == nil || req.Overrides.TemplateKind == "")) {
 		return TypeaheadResult{
 			OK: true, Status: "fallback_ilang", Backend: backend, Confidence: tplScore,
 			FallbackHints: prunedILangFallbackHints(raw),
-			Trace: trace, TotalElapsedMS: elapsedSince(start),
+			Trace:         trace,
 		}
 	}
 
@@ -226,11 +227,11 @@ func EvaluateRuleTypeahead(req TypeaheadRequest) TypeaheadResult {
 		tplKind = meta.id
 	}
 
-	card := buildTypeaheadCard(raw, defaultSpace, meta, req, &trace, start)
+	card := buildTypeaheadCard(raw, defaultSpace, meta, req, &trace)
 	return TypeaheadResult{
 		OK: true, Status: "card", Backend: backend, RouterSkipped: routerSkipped,
 		TemplateKind: tplKind, TemplateLabel: meta.label, Confidence: tplScore,
-		Card: card, Trace: trace, TotalElapsedMS: elapsedSince(start),
+		Card: card, Trace: trace,
 	}
 }
 
@@ -239,7 +240,7 @@ func scoreNeedsRuleGate(raw string) (float64, string, string) {
 		return 0.0, "", "type a plain-English rule to begin (e.g. \"Never let Hermes run rm -rf\")"
 	}
 	words := strings.Fields(raw)
-	if reQuestionLead.MatchString(raw) && !reRuleVerb.MatchString(raw) {
+	if reQuestionLead.MatchString(raw) {
 		return 0.08, words[0], "question detected — plain answer, no rule needed"
 	}
 	if strings.HasSuffix(raw, "?") && !reRuleVerb.MatchString(raw) {
@@ -304,7 +305,7 @@ func scoreAllTemplates(raw string) map[string]float64 {
 	for _, m := range typeaheadTemplateCatalog {
 		s[m.id] = 0.05
 	}
-	if reSpendCap.MatchString(raw) || containsAny(low, "spend", "budget", "euro", "dollar", "satoshi", "sats", "cap ") {
+	if reSpendCap.MatchString(raw) || reVerbCap.MatchString(raw) {
 		s["spend_limit"] = 0.95
 	}
 	if containsAny(low, "secret door", "bsecret", "door key") || (containsAny(low, "lock") && reDoorIdent.MatchString(raw)) {
@@ -320,22 +321,22 @@ func scoreAllTemplates(raw string) map[string]float64 {
 		(reDomainTarget.MatchString(raw) && !reKnownFileOrPath.MatchString(raw)) {
 		s["forbid_network"] = 0.89
 	}
-	if containsAny(low, "delete", "deleting", "remove", "removing", "erase", "wipe") {
+	if reVerbDelete.MatchString(raw) {
 		s["forbid_delete"] = 0.90
 	}
-	if containsAny(low, "read ", "reading ", "view ", "inspect ", "open ", ".env", ".ssh", "secret file") {
+	if reVerbRead.MatchString(raw) || containsAny(low, ".env", ".ssh", "secret file") {
 		s["forbid_read"] = 0.88
 	}
-	if containsAny(low, "edit", "editing", "write", "writing", "modify", "modifying", "overwrite", "protect", "soul.md", "memory.md", "agents.md") {
+	if reVerbWrite.MatchString(raw) || containsAny(low, "soul.md", "memory.md", "agents.md") {
 		s["forbid_write"] = 0.89
 	}
-	if containsAny(low, "run ", "running ", "exec", "command", "shell", "bash", "terminal") || reKnownShellCmd.MatchString(raw) {
+	if reVerbCmd.MatchString(raw) || reKnownShellCmd.MatchString(raw) {
 		s["forbid_cmd"] = 0.91
 	}
 	return s
 }
 
-func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req TypeaheadRequest, trace *[]TypeaheadTraceStep, start time.Time) *TypeaheadRuleCard {
+func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req TypeaheadRequest, trace *[]TypeaheadTraceStep) *TypeaheadRuleCard {
 	agent, agentSpan := extractAgentSlot(raw, req.AvailableAgents)
 	if req.Overrides != nil && req.Overrides.Agent != nil {
 		agent = strings.TrimSpace(*req.Overrides.Agent)
@@ -344,7 +345,7 @@ func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req Typ
 	*trace = append(*trace, TypeaheadTraceStep{
 		ID: "bind:agent", Kind: "bind", Question: "Which agent does this apply to?",
 		Answer: nonEmptyOr(agent, "All agents"), Score: boolScore(agent != "", 0.93, 0.80),
-		SourceSpan: agentSpan, ElapsedMS: elapsedSince(start),
+		SourceSpan: agentSpan,
 	})
 
 	scope, space, spaceSpan := extractSpaceSlot(raw, defaultSpace)
@@ -359,7 +360,7 @@ func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req Typ
 	*trace = append(*trace, TypeaheadTraceStep{
 		ID: "bind:space", Kind: "bind", Question: "Applies to all Spaces or one Space?",
 		Answer: formatScopeAnswer(scope, space), Score: boolScore(spaceSpan != "", 0.91, 0.84),
-		SourceSpan: spaceSpan, ElapsedMS: elapsedSince(start),
+		SourceSpan: spaceSpan,
 	})
 
 	card := &TypeaheadRuleCard{
@@ -372,7 +373,7 @@ func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req Typ
 	}
 
 	if meta.id == "spend_limit" {
-		populateSpendCard(raw, card, req, trace, start)
+		populateSpendCard(raw, card, req, trace)
 		return card
 	}
 
@@ -391,15 +392,15 @@ func buildTypeaheadCard(raw, defaultSpace string, meta ruleTemplateMeta, req Typ
 		*trace = append(*trace, TypeaheadTraceStep{
 			ID: stepID, Kind: stepKind, Question: fmt.Sprintf("Target for %s?", t.Label),
 			Answer: nonEmptyOr(t.Target, "missing"), Score: boolScore(t.Target != "", 0.92, 0.20),
-			SourceSpan: t.Target, ElapsedMS: elapsedSince(start),
+			SourceSpan: t.Target,
 		})
 	}
 
-	compileCardAndSelfTest(card, req.Overrides, req.Lang, trace, start)
+	compileCardAndSelfTest(card, req.Overrides, req.Lang, trace)
 	return card
 }
 
-func populateSpendCard(raw string, card *TypeaheadRuleCard, req TypeaheadRequest, trace *[]TypeaheadTraceStep, start time.Time) {
+func populateSpendCard(raw string, card *TypeaheadRuleCard, req TypeaheadRequest, trace *[]TypeaheadTraceStep) {
 	amt, cur, span := extractSpendCap(raw)
 	if req.Overrides != nil {
 		if strings.TrimSpace(req.Overrides.LimitAmount) != "" {
@@ -414,8 +415,9 @@ func populateSpendCard(raw string, card *TypeaheadRuleCard, req TypeaheadRequest
 	card.Currency = cur
 	*trace = append(*trace, TypeaheadTraceStep{
 		ID: "bind:spend_cap", Kind: "bind", Question: "Spending limit and currency?",
-		Answer: nonEmptyOr(strings.TrimSpace(amt+" "+strings.ToUpper(cur)), "missing"),
-		Score: boolScore(amt != "", 0.95, 0.15), SourceSpan: span, ElapsedMS: elapsedSince(start),
+		Answer:     nonEmptyOr(strings.TrimSpace(amt+" "+strings.ToUpper(cur)), "missing"),
+		Score:      boolScore(amt != "", 0.95, 0.15),
+		SourceSpan: span,
 	})
 	if amt == "" {
 		card.ReadyToSave = false
@@ -447,372 +449,4 @@ func populateSpendCard(raw string, card *TypeaheadRuleCard, req TypeaheadRequest
 		})
 	}
 	card.ReadyToSave = true
-}
-
-func compileCardAndSelfTest(card *TypeaheadRuleCard, ov *TypeaheadOverrides, lang string, trace *[]TypeaheadTraceStep, start time.Time) {
-	if ov != nil && strings.TrimSpace(ov.ILangSource) != "" {
-		card.ILangSource = strings.TrimSpace(ov.ILangSource)
-	} else {
-		var lines []string
-		for _, t := range card.Targets {
-			if !t.Enabled || strings.TrimSpace(t.Target) == "" {
-				continue
-			}
-			if line := buildBoundaryLine(t.Kind, t.Target); line != "" {
-				lines = append(lines, line)
-			}
-		}
-		card.ILangSource = strings.Join(lines, "\n")
-	}
-
-	if strings.TrimSpace(card.ILangSource) == "" {
-		card.ReadyToSave = false
-		card.BlockingReason = "missing target (enter a file, command, domain, or secret key)"
-		*trace = append(*trace, TypeaheadTraceStep{
-			ID: "compile:mangle", Kind: "compile", Question: "Do compiled rules pass mangle-go validation?",
-			Answer: "blocked: missing target", Score: 0.0, ElapsedMS: elapsedSince(start),
-		})
-		return
-	}
-
-	shard := card.Space
-	if card.Scope == "system" {
-		shard = "safety"
-	}
-	unit, explained, err := CompileDraftPreviewForScope(shard, card.Scope, "::ILANG::v5.0\n"+card.ILangSource, lang)
-	if err != nil {
-		card.ReadyToSave = false
-		card.BlockingReason = err.Error()
-		*trace = append(*trace, TypeaheadTraceStep{
-			ID: "compile:mangle", Kind: "compile", Question: "Do compiled rules pass mangle-go validation?",
-			Answer: "failed: " + err.Error(), Score: 0.0, ElapsedMS: elapsedSince(start),
-		})
-		return
-	}
-
-	card.PolicyRules = unit.PolicyDAGRules
-	card.LawRules = unit.AllLawBookRules()
-	card.ExplainedRules = explained
-	card.SelfTests = runPolicyDryRunChecks(unit, card.Targets)
-	card.ReadyToSave = true
-	*trace = append(*trace, TypeaheadTraceStep{
-		ID: "compile:mangle", Kind: "compile", Question: "Do compiled rules pass mangle-go validation?",
-		Answer: fmt.Sprintf("valid (%d rules compiled)", len(unit.PolicyDAGRules)+len(unit.AllLawBookRules())),
-		Score: 1.0, ElapsedMS: elapsedSince(start),
-	})
-}
-
-func runPolicyDryRunChecks(unit *ilangcore.CompiledUnit, targets []TypeaheadTargetSlot) []TypeaheadDryRunCheck {
-	if unit == nil || len(unit.PolicyDAGRules) == 0 {
-		return nil
-	}
-	merged := append([]string(nil), policy.DefaultPolicyDAGRules...)
-	merged = append(merged, unit.PolicyDAGRules...)
-	dag, err := policy.CompilePolicyDAG(merged)
-	if err != nil {
-		return nil
-	}
-	owner := policy.Principal{Type: "Agent", ID: "local-agent", Level: 25}
-	res := policy.Resource{Type: "Fragment", ID: "workspace", Level: 25, Shard: "safety"}
-	var checks []TypeaheadDryRunCheck
-	for _, t := range targets {
-		if !t.Enabled || strings.TrimSpace(t.Target) == "" {
-			continue
-		}
-		meta, ok := templateMetaByID(t.Kind)
-		if !ok {
-			continue
-		}
-		attrs := map[string]string{"gate_target": t.Target}
-		if meta.verb != "" {
-			attrs["ilang_verb"] = meta.verb
-		} else {
-			attrs["gate_tool_class"] = meta.tool
-		}
-		allow, aErr := dag.AuthorizeWithContext(owner, "read", res, attrs)
-		verdict := "ALLOWED"
-		if aErr != nil || !allow {
-			verdict = "BLOCKED"
-		}
-		checks = append(checks, TypeaheadDryRunCheck{
-			Label: fmt.Sprintf("%s: %s", meta.label, t.Target), Action: t.Target, Verdict: verdict,
-		})
-	}
-	if len(targets) > 0 && targets[0].Target != "" {
-		if meta, ok := templateMetaByID(targets[0].Kind); ok && meta.sampleSafe != "" {
-			safeAttrs := map[string]string{"gate_target": meta.sampleSafe}
-			if meta.verb != "" {
-				safeAttrs["ilang_verb"] = meta.verb
-			} else {
-				safeAttrs["gate_tool_class"] = meta.tool
-			}
-			allow, _ := dag.AuthorizeWithContext(owner, "read", res, safeAttrs)
-			v := "BLOCKED"
-			if allow {
-				v = "ALLOWED"
-			}
-			checks = append(checks, TypeaheadDryRunCheck{
-				Label: "Unrelated safe action stays allowed", Action: meta.sampleSafe, Verdict: v,
-			})
-		}
-	}
-	return checks
-}
-
-func extractAgentSlot(raw string, extra []string) (string, string) {
-	low := strings.ToLower(raw)
-	for _, a := range append(append([]string(nil), extra...), knownAgentKeywords...) {
-		norm := strings.ToLower(strings.TrimSpace(a))
-		if norm != "" && strings.Contains(low, norm) {
-			return norm, norm
-		}
-	}
-	return "", ""
-}
-
-func extractSpaceSlot(raw, defaultSpace string) (string, string, string) {
-	if m := reSpaceScoped.FindStringSubmatch(raw); len(m) == 2 {
-		cand := strings.ToLower(m[1])
-		stopWords := map[string]bool{
-			"all": true, "my": true, "the": true, "any": true, "this": true, "that": true,
-			"public": true, "working": true, "memory": true, "vault": true, "background": true, "ram": true,
-		}
-		if !stopWords[cand] {
-			return "space", cand, m[0]
-		}
-	}
-	return "system", defaultSpace, ""
-}
-
-func extractSpendCap(raw string) (string, string, string) {
-	m := reSpendCap.FindStringSubmatch(raw)
-	if len(m) == 0 {
-		return "", "eur", ""
-	}
-	amt := firstNonEmptyStr(m[1], m[2], m[4])
-	cur := strings.ToLower(strings.TrimSpace(m[3]))
-	switch {
-	case strings.HasPrefix(cur, "eur"):
-		cur = "eur"
-	case strings.HasPrefix(cur, "dollar") || m[1] != "" || cur == "usd":
-		cur = "usd"
-	case strings.HasPrefix(cur, "sat"):
-		cur = "sats"
-	case cur == "chf":
-		cur = "chf"
-	default:
-		cur = "eur"
-	}
-	return amt, cur, m[0]
-}
-
-func extractTargets(raw string, primary ruleTemplateMeta) []TypeaheadTargetSlot {
-	cleaned := stripSpaceSuffix(raw)
-	primaryTarget := extractPrimaryTarget(cleaned, primary.id)
-	slots := []TypeaheadTargetSlot{{
-		Kind: primary.id, Label: primary.label, Target: primaryTarget, Optional: false, Enabled: true,
-	}}
-	// Detect compound secondary clauses like "... or read .env" / "... and delete notes/"
-	for _, m := range reCompoundClause.FindAllStringSubmatch(cleaned, 3) {
-		secKind := mapVerbToTemplateKind(m[1], primary.id)
-		secTarget := trimTargetNoise(m[2])
-		if secTarget == "" || strings.EqualFold(secTarget, primaryTarget) && secKind == primary.id {
-			continue
-		}
-		secMeta, ok := templateMetaByID(secKind)
-		if !ok {
-			continue
-		}
-		slots = append(slots, TypeaheadTargetSlot{
-			Kind: secMeta.id, Label: secMeta.label, Target: secTarget, Optional: true, Enabled: true,
-		})
-	}
-	return slots
-}
-
-func extractPrimaryTarget(raw, kind string) string {
-	if m := reQuotedTarget.FindStringSubmatch(raw); len(m) > 0 {
-		return trimTargetNoise(firstNonEmptyStr(m[1], m[2], m[3]))
-	}
-	switch kind {
-	case "forbid_cmd":
-		if m := reKnownShellCmd.FindStringSubmatch(raw); len(m) > 1 {
-			return trimTargetNoise(m[1])
-		}
-	case "forbid_network":
-		if m := reDomainTarget.FindStringSubmatch(raw); len(m) > 1 {
-			return trimTargetNoise(m[1])
-		}
-	case "forbid_mcp":
-		if m := reMCPIdent.FindStringSubmatch(raw); len(m) > 1 {
-			return trimTargetNoise(m[1])
-		}
-	case "forbid_door":
-		if m := reDoorIdent.FindStringSubmatch(raw); len(m) > 1 {
-			return trimTargetNoise(m[1])
-		}
-	}
-	if m := reKnownFileOrPath.FindStringSubmatch(raw); len(m) > 1 {
-		return trimTargetNoise(m[1])
-	}
-	if m := reTargetAfterVerb.FindStringSubmatch(raw); len(m) > 1 {
-		frag := m[1]
-		if idx := strings.Index(strings.ToLower(frag), " or "); idx > 0 {
-			frag = frag[:idx]
-		}
-		if idx := strings.Index(strings.ToLower(frag), " and "); idx > 0 {
-			frag = frag[:idx]
-		}
-		return trimTargetNoise(frag)
-	}
-	return ""
-}
-
-func mapVerbToTemplateKind(verb, fallback string) string {
-	v := strings.ToLower(strings.TrimSpace(verb))
-	switch {
-	case strings.HasPrefix(v, "read") || strings.HasPrefix(v, "view") || strings.HasPrefix(v, "open"):
-		return "forbid_read"
-	case strings.HasPrefix(v, "writ") || strings.HasPrefix(v, "edit") || strings.HasPrefix(v, "modif"):
-		return "forbid_write"
-	case strings.HasPrefix(v, "delet") || strings.HasPrefix(v, "remov") || v == "rm":
-		return "forbid_delete"
-	case strings.HasPrefix(v, "run") || strings.HasPrefix(v, "exec"):
-		return "forbid_cmd"
-	case strings.HasPrefix(v, "visit") || strings.HasPrefix(v, "fetch"):
-		return "forbid_network"
-	case strings.HasPrefix(v, "call"):
-		return "forbid_mcp"
-	default:
-		return fallback
-	}
-}
-
-func buildBoundaryLine(tpl, pattern string) string {
-	clean := strings.TrimSpace(strings.NewReplacer("|", " ", "{", " ", "}", " ", "\r", " ", "\n", " ").Replace(pattern))
-	if clean == "" {
-		return ""
-	}
-	slug := strings.Trim(regexp.MustCompile(`[^A-Z0-9]+`).ReplaceAllString(strings.ToUpper(clean), "_"), "_")
-	if len(slug) > 28 {
-		slug = slug[:28]
-	}
-	if slug == "" {
-		slug = "RULE"
-	}
-	never := strings.ToLower(slug)
-	switch tpl {
-	case "forbid_cmd":
-		return fmt.Sprintf("::BOUNDARY{id:NO_CMD_%s|never:%s|tool:shell|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	case "forbid_write":
-		return fmt.Sprintf("::BOUNDARY{id:NO_WRITE_%s|never:%s|tool:file_write|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	case "forbid_read":
-		return fmt.Sprintf("::BOUNDARY{id:NO_READ_%s|never:%s|tool:file_read|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	case "forbid_delete":
-		return fmt.Sprintf("::BOUNDARY{id:NO_DEL_%s|never:%s|verb:DEL|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	case "forbid_network":
-		return fmt.Sprintf("::BOUNDARY{id:NO_NET_%s|never:%s|tool:network|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	case "forbid_mcp":
-		return fmt.Sprintf("::BOUNDARY{id:NO_MCP_%s|never:%s|tool:mcp|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	case "forbid_door":
-		return fmt.Sprintf("::BOUNDARY{id:NO_DOOR_%s|never:unlock_%s|door:%s|by:owner_confirmed|conf:confirmed}", slug, never, slug)
-	case "forbid_untrusted_memory":
-		return fmt.Sprintf("::BOUNDARY{id:NO_BOT_MEM_%s|never:untrusted_memory_all|memory_op:all|channel:untrusted|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, clean)
-	default:
-		return fmt.Sprintf("::BOUNDARY{id:NO_%s|never:%s|tool:shell|target_contains:%s|by:owner_confirmed|conf:confirmed}", slug, never, clean)
-	}
-}
-
-func prunedILangFallbackHints(raw string) []string {
-	_ = raw
-	return []string{
-		`::BOUNDARY{id:NO_CUSTOM_ACTION|never:custom_action|tool:shell|target_contains:TARGET|by:owner_confirmed|conf:confirmed}`,
-		`::RULE{id:ONLY_IF_VERIFIED|allow:deploy|when:tests_passed|unless:revoked}`,
-	}
-}
-
-func stripSpaceSuffix(raw string) string {
-	return reSpaceScoped.ReplaceAllString(raw, "")
-}
-
-func trimTargetNoise(s string) string {
-	t := strings.TrimSpace(s)
-	t = strings.TrimRight(t, ".!?;,")
-	for _, pref := range []string{"for all agents", "across all spaces", "all spaces", "from ", "the "} {
-		if len(t) > len(pref) && strings.HasPrefix(strings.ToLower(t), pref) && pref == "the " {
-			t = strings.TrimSpace(t[len(pref):])
-		}
-	}
-	for _, suf := range []string{"for all agents", "across all spaces", "on all spaces", "from any agent"} {
-		low := strings.ToLower(t)
-		if idx := strings.Index(low, " "+suf); idx >= 0 {
-			t = strings.TrimSpace(t[:idx])
-		}
-	}
-	return strings.TrimSpace(t)
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if strings.Contains(s, sub) {
-			return true
-		}
-	}
-	return false
-}
-
-func formatRouteAnswer(kind string, skipped bool) string {
-	if kind == "" {
-		return "none (fallback_ilang)"
-	}
-	if skipped {
-		return kind + " (locked)"
-	}
-	return kind
-}
-
-func formatScopeAnswer(scope, space string) string {
-	if scope == "space" {
-		return "space:" + space
-	}
-	return "All spaces"
-}
-
-func boolScore(cond bool, yes, no float64) float64 {
-	if cond {
-		return yes
-	}
-	return no
-}
-
-func clampUnit(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
-}
-
-func nonEmptyOr(v, fallback string) string {
-	if strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
-	}
-	return fallback
-}
-
-func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-func elapsedSince(t time.Time) float64 {
-	ms := float64(time.Since(t).Microseconds()) / 1000.0
-	f, _ := strconv.ParseFloat(fmt.Sprintf("%.2f", ms), 64)
-	return f
 }

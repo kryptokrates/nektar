@@ -30,7 +30,7 @@
       "description": "Permissions Nektar needs to sign rules, proofs, and optional on-chain checkpoints",
       "spendingAuthorization": {
         "amount": 5000,
-        "description": "Optional on-chain Rules checkpoints and creator Live Oracle / Community Pool activity"
+        "description": "Optional on-chain Rules checkpoints and creator Live Oracle activity"
       },
       "protocolPermissions": [
         {

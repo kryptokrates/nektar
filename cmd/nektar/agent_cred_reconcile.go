@@ -208,6 +208,9 @@ func planCredentialReconcileGrants(
 	var reasons []string
 	if !strings.EqualFold(strings.TrimSpace(bundle.KeyRing.IssuerPubHex), activeIssuer) {
 		reasons = append(reasons, "issuer_rotated")
+	} else if lattice.VerifyKeyRingSignature(bundle.KeyRing, activeIssuer) != nil {
+		// Auto-heal pre-cutover KeyRings whose CBOR ClearanceRoot changed after a schema upgrade.
+		reasons = append(reasons, "keyring_invalid")
 	}
 	targetShard := strings.TrimSpace(bundle.Shard)
 	if isHermesCredRealignNeeded(mem, credPath, targetShard, hermesLedgerHint) {

@@ -130,3 +130,65 @@ func TestReconcileLocalAgentCredentialsAutoHealsIssuerAndShardDrift(t *testing.T
 		t.Fatalf("remote credential was unexpectedly modified: %+v", gotRemote)
 	}
 }
+
+func TestReconcileLocalAgentCredentialsAutoHealsClearanceRootMismatch(t *testing.T) {
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, "memory", t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("openRuntime: %v", err)
+	}
+	defer rt.closeFn()
+
+	holderKey, err := ec.NewPrivateKey()
+	if err != nil {
+		t.Fatalf("NewPrivateKey holder: %v", err)
+	}
+	holderHex := hex.EncodeToString(holderKey.PubKey().Compressed())
+
+	kr, err := rt.mem.IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex: holderHex,
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          "safety",
+			MinEpoch:       1,
+			MaxEpoch:       100,
+			AllowedTiers:   []int{0, 25},
+			AllowedDomains: []string{"default", "general"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("IssueKeyRing: %v", err)
+	}
+	// Simulate a pre-cutover KeyRing whose issuer matches the active daemon but whose CBOR ClearanceRoot is stale.
+	kr.ClearanceRoot = strings.Repeat("a", 64)
+	credsDir := t.TempDir()
+	localGatePath := filepath.Join(credsDir, "local-gate.cred.json")
+	stale := AgentCredentialBundle{
+		Version:         1,
+		ServerURL:       "http://127.0.0.1:18420",
+		Shard:           "safety",
+		IssuerPubHex:    kr.IssuerPubHex,
+		PrincipalPubHex: holderHex,
+		ClearanceRoot:   kr.ClearanceRoot,
+		IdentityPath:    filepath.Join(credsDir, "local-gate.identity.json"),
+		KeyRing:         kr,
+	}
+	if err := writeCredentialBundleAtomic(localGatePath, &stale); err != nil {
+		t.Fatalf("write stale local-gate cred: %v", err)
+	}
+
+	n := reconcileLocalAgentCredentialsInDir(ctx, rt.mem, credsDir, "http://127.0.0.1:18420", "")
+	if n != 1 {
+		t.Fatalf("expected stale ClearanceRoot credential to be reconciled, got %d", n)
+	}
+	rawAfter, err := os.ReadFile(localGatePath)
+	if err != nil {
+		t.Fatalf("read reconciled local-gate cred: %v", err)
+	}
+	var got AgentCredentialBundle
+	if err := json.Unmarshal(rawAfter, &got); err != nil {
+		t.Fatalf("unmarshal reconciled local-gate cred: %v", err)
+	}
+	if err := rt.mem.VerifyActiveKeyRingForCaller(ctx, got.KeyRing, holderHex); err != nil {
+		t.Fatalf("reconciled KeyRing failed verification: %v", err)
+	}
+}

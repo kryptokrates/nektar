@@ -271,10 +271,10 @@ func RepoSpaceSlug(cwd string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// ProtectArgsForPack builds the `nektar protect ...` CLI arguments for arming a built-in rule pack
-// while syncing IDE pre-tool hooks.
+// ProtectArgsForPack builds the `nektar protect ... --strict` CLI arguments for arming a built-in
+// default-deny rule pack while syncing IDE pre-tool hooks.
 func ProtectArgsForPack(packID, effNet, dataDir string) []string {
-	args := []string{"protect"}
+	args := []string{"protect", "--strict"}
 	switch strings.ToLower(strings.TrimSpace(packID)) {
 	case "", "soul_baseline":
 	case "overnight_autopilot":

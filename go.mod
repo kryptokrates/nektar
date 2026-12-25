@@ -9,7 +9,7 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
 	github.com/kryptokrates/nektar-core v1.3.0-rc.3.0.20261225081049-2c45344086d3
-	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261225084010-ea0efaebd866
+	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261225084821-f38ce858d098
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2

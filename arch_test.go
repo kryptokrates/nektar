@@ -38,7 +38,7 @@ var packageLayer = map[string]int{
 	"judge":     3,
 	"evalsuite": 3,
 
-	// Layer 4: Formal Rules & Live Oracle / Community Pool Store (BRC-105).
+	// Layer 4: Formal Rules & Live Oracle Store (BRC-105).
 	"verdictstore": 4,
 
 	// Layer 5: HTTP / MCP server transport & Cobra CLI scaffolding.

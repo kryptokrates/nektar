@@ -26,12 +26,12 @@ Tracks **human owner comprehension** per subsystem/package, pinned to both the r
       "calibratedAt": "2026-12-22T09:00:00Z",
       "commitSha": "a1b2c3d4e5f6...",
       "treeSha": "9f8e7d6c5b4a...",
-      "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
+      "specCard": "docs/specs/04-rules-proofs-and-doors.md",
       "keyInvariants": [
         "Single mangle-go offline replay across CLI, server, and internal/verifycore",
-        "VerifyLawBookZip re-checks monotonicity and ontology consistency offline"
+        "VerifyLawBookJSON re-checks monotonicity and ontology consistency offline"
       ],
-      "notes": "Passed 3am offline non-monotonic archive & verifycore drill"
+      "notes": "Passed 3am offline non-monotonic JSON snapshot & verifycore drill"
     }
   }
 }
@@ -48,7 +48,7 @@ node <skill-dir>/scripts/comprehension-radar.mjs <repo-root> \
   --record internal/verifycore \
   --repo nektar \
   --status CALIBRATED \
-  --spec docs/specs/02-immune-system-and-zip-proof.md \
+  --spec docs/specs/04-rules-proofs-and-doors.md \
   --notes "Verified offline monotonicity/consistency replay in internal/verifycore"
 ```
 
@@ -118,7 +118,7 @@ updated: <YYYY-MM-DD>
 ### Anti-Patterns When Writing Spec Cards (Osmani Ch. 5)
 - **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Memory`, `Rules`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Proof Card`, `Memory-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
 - **Never write an encyclopedia:** Over 800 words dilutes model and human attention — a longer spec drops adherence across *all* its rules. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`); specs are constraints, not prose.
-- **Never inline a glossary or spec map:** Product terms resolve via `00` §8; a card-specific term gets a ≤one-line inline gloss at first use or a link-out. A reader must parse any single card without reading others — but brevity is the mechanism, not a definition table.
-- **Never run one 100+-word invariant sentence:** One plain-English claim line, then `Mechanism:`/`Evidence:` sub-bullets carrying grouped `file.go:line` citations out of the prose flow.
+- **Never inline a glossary or spec map:** Product terms resolve via `00` §5; a card-specific term gets a ≤one-line inline gloss at first use or a link-out. A reader must parse any single card without reading others — but brevity is the mechanism, not a definition table.
+- **Never write line-number changelogs:** Anchor invariants to exported Chokepoint packages/symbols and verifying `Test*` names rather than brittle `file.go:123` line numbers.
 - **Never hide assumptions behind "standard/appropriate":** Replace *"handles errors appropriately"* with *"aborts `RunRepoTx` and leaves `ABoxIndexRoot` unchanged."*
-- **Never squeeze Spec Cards into `AGENTS.md`:** `AGENTS.md` is the `<60`-line cross-cutting pilot checklist loaded every turn; `docs/specs/*.md` is loaded on demand only when touching that subsystem.
+- **Never squeeze Spec Cards into `AGENTS.md`:** `AGENTS.md` is the `<40`-line cross-cutting pilot checklist loaded every turn; `docs/specs/*.md` is loaded on demand only when touching that subsystem.

@@ -27,7 +27,7 @@ type MCPRulesEntry struct {
 }
 
 // MCPRulesInput is the unified Memory-first Rules tool input (`rules`).
-// It consolidates Rules inspection (`list|schema|state|transitions|export_zip`) and authoring
+// It consolidates Rules inspection (`list|schema|state|transitions|export_json`) and authoring
 // (`add_facts|add_rules`) under plain-English `zone` ("public" | "working_memory" | "locked_vault").
 type MCPRulesInput struct {
 	Action             string               `json:"action"`

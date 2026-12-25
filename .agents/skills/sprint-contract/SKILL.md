@@ -21,7 +21,7 @@ your audit skills (`arch-review`, `spec-delta`, `comprehension-debt`, `debt-hunt
 ## Phase 1 — Draft & Freeze the Sprint Contract (`<300` Words, Before Code)
 
 1. **Orient cleanly (`<40%` context budget):**
-   - Read [`docs/specs/00-product-thesis.md`](../../../docs/specs/00-product-thesis.md) §6 (Non-Goals & Frozen Surfaces) + §8 (Canonical Glossary) and the matching Spec Card (`docs/specs/01..07-*.md`).
+   - Read [`docs/specs/00-product-thesis.md`](../../../docs/specs/00-product-thesis.md) §4–§5, [`docs/specs/01-system-blueprint.md`](../../../docs/specs/01-system-blueprint.md), and the matching behavioral spec (`docs/specs/02..05-*.md`).
    - Check blast-radius tier (`T1`–`T4`) and package LOC headroom (`TestArchPackageSizeRatchet`).
 2. **Emit a dense `<300`-word Sprint Contract covering Osmani's 7 Categories** (explicit about *what*, silent on micro-recipe unless constrained by wire parity):
    - **1. Goal & Thesis Check (1 paragraph):** What user outcome changes, why it serves the **Memory + Rules** wedge, and confirmation it does **not** reintroduce deleted off-thesis packages (`internal/{vault,spendpolicy,capmanifest,automaton}` — enforced by `TestArchNoOffThesisPackagesReintroduced`).
@@ -64,5 +64,6 @@ Before declaring done, run the verification gauntlet (or spawn a fresh `research
    - `go test -run "TestArch|TestNoLegacyTerminologyDrift" .` (across every touched Go repo; enforces `TestArchNoOffThesisPackagesReintroduced` and `<= 750` LOC)
    - Offline verifier purity (if touching `reasoning`, `policy`, `render`, `verifycore`, or `nektar-core/{archive,artifactsig,buildinfo,contracts,core,guard,lattice,receipt}`): `TestArchVerifyCoreImportGraphFrozen` + `TestVerifycoreImportFence`
    - `nektar eval poison` (if touching `hooks`, `doors`, `shellcanon`, `gate_cmd`, `judgebridge`, `reasoning`, or `service`)
-   - `node .agents/skills/spec-delta/scripts/spec-delta-scanner.mjs . --with-siblings` → **`alignmentScore: 100/100`** (`0` broken/drifted citations; *floor check only — pair with Criterion-to-Diff + Mutation proof above, because `100/100` does not prove semantic compliance*)
-4. **Spec & Comprehension Sync:** If a Spec Card's `file:line` shifted or a calibrated package changed, update `docs/specs/*.md` in the **same diff** so specs never rot behind code.
+   - `node .agents/skills/spec-critic/scripts/spec-critic-lint.mjs . --with-siblings` (`totalIssues: 0` required whenever touching `docs/specs/*.md`)
+   - `node .agents/skills/spec-delta/scripts/spec-delta-scanner.mjs . --with-siblings` → **`alignmentScore: 100/100`** (`0` broken anchors; *floor check only — pair with Criterion-to-Diff + Mutation proof above, because `100/100` does not prove semantic compliance*)
+4. **Spec & Comprehension Sync:** If exported chokepoints, defaults, or `Test*` anchors changed, update `docs/specs/*.md` (without adding brittle `file:line` numbers) in the **same diff** so specs never rot behind code.

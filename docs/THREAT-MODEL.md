@@ -1,6 +1,6 @@
 # Threat model (SEC-001)
 
-Reviewed: **2026-12-23**. Scope: the pure-Go Nektar packages (`internal/*`, `nektar-core/*`, `cmd/nektar`, `contracts/src/*.runar.go`), headless MCP/HTTP interfaces, Formal Rules & Live Oracle / Community Pool Store (`internal/verdictstore`), LightBSV Hubs, object storage, and BSV chain integrations *(removed off-thesis crypto-banking packages are blocked by `TestArchNoOffThesisPackagesReintroduced`)*. STRIDE per component; §5 adversaries from `arXiv:2506.13246` remain primary: malicious writers, provers, verifiers, network intermediaries, and key thieves.
+Reviewed: **2026-12-25**. Scope: the pure-Go Nektar packages (`internal/*`, `nektar-core/*`, `cmd/nektar`, `contracts/src/*.runar.go`), headless MCP/HTTP interfaces, Formal Rules & Live Oracle Store (`internal/verdictstore`), LightBSV Hubs, object storage, and BSV chain integrations *(removed off-thesis crypto-banking packages are blocked by `TestArchNoOffThesisPackagesReintroduced`)*. STRIDE per component; §5 adversaries from `arXiv:2506.13246` remain primary: malicious writers, provers, verifiers, network intermediaries, and key thieves.
 
 This document describes implementation boundaries and residual risks. Test references identify relevant Go regression coverage, not an external audit. The [README](../README.md) describes the product; [PROOFS.md](PROOFS.md) describes proof semantics; [OPERATIONS.md](OPERATIONS.md) describes operating conditions.
 
@@ -75,11 +75,11 @@ HTTP authentication prefers **BRC-104 mutual secp256k1 authentication** (`POST /
 
 The local ledger persists transaction intent and input leases before outcomes are known, and retries can reuse the same transaction bytes. Broadcaster status is reconciled; an ambiguous submission must not be treated as permission to create another payment. Rejection or unknown status can interrupt progress, and repeated refused refunds or unresolved state can require operator action.
 
-### Offers, Live Oracles, and 3-Payer Community Pools
+### Offers, Live Oracles, and Quarantined `MemoryPacket` Imports
 
-Offers and Live Pay-Per-Answer `BRC-105` Oracles bind the seller's identity, network, shard `RulesRoot`, and price cap (`MaxPriceSats`); `txid -> QueryHash` binding and buyer circuit breakers (`kvTrippedOfferProviders`) constrain replay and Rules bait-and-switch. Commercial `.zip` file selling is intentionally omitted so specialist databases never leave the owner's machine. These checks authenticate the advertised exchange and selective-disclosure `nektarr1.*` proof, not a seller's real-world domain competence.
+Offers and Live Pay-Per-Answer `BRC-105` Oracles bind the seller's identity, network, shard `RulesRoot`, and price cap (`MaxPriceSats`); `txid -> QueryHash` binding, self-verifying `OracleFraudProof` slashing, and buyer circuit breakers (`kvTrippedOfferProviders`) constrain replay and Rules bait-and-switch. Commercial `.zip` file selling and shared Community Pools are intentionally removed so specialist databases never leave the owner's machine. These checks authenticate the advertised exchange and selective-disclosure `nektarr1.*` proof, not a seller's real-world domain competence.
 
-Community Markdown Pools quarantine submissions until at least 3 distinct BSV input-funding wallets settle SPV endorsements (blocking author self-tips and replayed `txid`s) and `Public`-zone prompt-injection/secret scans pass. Economic skin-in-the-game raises the cost of Sybil poisoning; it does not prove an endorsed note is factually true.
+Cross-user `Public` memory transfers use strictly signed `MemoryPacket` (`nektar-memory-packet`) envelopes verifying Origin + `TransferHop` ECDSA chains, `Public`-zone prompt-injection/secret scans, and online SPV/Overlay freshness before importing into `Tainted=true` quarantine. Cryptographic provenance and quarantine prevent unscreened execution; they do not prove an imported note is factually true.
 
 ### Host discovery, publication, and network privacy
 
@@ -141,7 +141,7 @@ These files are evidence to inspect and rerun for relevant implementation change
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Tool, BRC-104, OAuth 2.1, and loopback auth boundaries | `internal/server/http_auth.go`, `internal/server/tools_registry.go`, `internal/server/mcp.go` |
 | Budget, `SpendGuard` & recovery                        | `nektar-core/core/spendguard.go`, `nektar-core/backup/` *(off-thesis spend vaults/policies removed)* |
-| Live `BRC-105` Oracles & 3-Payer Anti-Poisoning Pools | `internal/verdictstore/{store_brc105,pool_quarantine}.go`, `internal/offers/`                               |
+| Live `BRC-105` Oracles & `OracleFraudProof` Breakers | `internal/verdictstore/store_brc105.go`, `internal/offers/`, `internal/judge/hub_fraud_proofs.go` |
 | Hub publication, `bdns`/`bfinger` discovery & replay | `nektar-core/discovery/`, `nektar-core/hub/`, `internal/offers/`                                            |
 | `blogs` audit streams, MMR & `VerifyShardChain`      | `nektar-core/memengine/`, `nektar-core/bstack/`                                                             |
 | CHIRP object integrity & non-destructive redaction   | `nektar-core/memengine/`, `nektar-core/memrepo/`                                                            |

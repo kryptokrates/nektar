@@ -155,7 +155,7 @@ nektar demo -open</pre>
           <div class="callout">
             <div class="callout-title">$0 forever · Plain Markdown exit · Offline survival</div>
             <p>
-              Local <strong>Memory</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.receipt.json</code> and <code>.zip</code> snapshots still verify 100% offline in the local Nektar app or <code>nektar verify</code>.
+              Local <strong>Memory</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.receipt.json</code>, <code>MemoryPacket</code> JSON, and <code>nektar-lawbook/json</code> snapshots still verify 100% offline in the local Nektar app or <code>nektar verify</code>.
             </p>
           </div>
 
@@ -209,7 +209,7 @@ nektar handoff --copy
 nektar undo -list
 nektar proof
 nektar share -preview
-nektar share -out fix.zip</pre>
+nektar share -out fix.packet.json</pre>
             <button type="button" class="copy-mini" data-copy="nektar ask &quot;how did we fix the webhook retry bug&quot;">Copy</button>
           </div>
           <p>
@@ -324,11 +324,11 @@ nektar-memory brain install-push-guard -dir ~/Notes/MyProject</pre>
         <section class="docs-sec" id="verify-offline">
           <h2>Verify offline</h2>
           <p>
-            Audit your workspace or verify any signed <code>.zip</code> proof bundle, GitHub PR proof, <code>.receipt.json</code> bundle, or <code>nektarr1.*</code> token locally inside the local Nektar app or CLI with zero account and zero upload.
+            Audit your workspace or verify any signed <code>MemoryPacket</code> (<code>.json</code>), JSON Rules snapshot, GitHub PR proof, <code>.receipt.json</code> bundle, or <code>nektarr1.*</code> token locally inside the local Nektar app or CLI with zero account and zero upload.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar verify
-nektar verify fix.zip
+nektar verify fix.packet.json
 nektar verify verdict.receipt.json
 nektar pr verify</pre>
             <button type="button" class="copy-mini" data-copy="nektar verify verdict.receipt.json">Copy</button>
@@ -396,7 +396,7 @@ nektar pr verify</pre>
           <details class="docs-details">
             <summary>Advanced: tool profiles</summary>
             <ul>
-              <li><strong><code>NEKTAR_TOOL_PROFILE=operator</code></strong> adds 4 admin tools on <code>:18420</code>: <code>network</code> (Hubs &amp; handles), <code>node</code> (status, wallet &amp; doctor), <code>security</code> (clearances, device groups &amp; policies), and <code>store</code> (optional Live Oracles &amp; Community Pools).</li>
+              <li><strong><code>NEKTAR_TOOL_PROFILE=operator</code></strong> adds 4 admin tools on <code>:18420</code>: <code>network</code> (Hubs &amp; handles), <code>node</code> (status, wallet &amp; doctor), <code>security</code> (clearances, device groups &amp; policies), and <code>store</code> (optional Live Oracles).</li>
               <li><strong><code>NEKTAR_TOOL_PROFILE=strict-readonly</code></strong> restricts <code>:18420</code> to read-only <code>rules</code>, <code>adjudicate</code>, and <code>verify</code>.</li>
             </ul>
           </details>
@@ -410,8 +410,8 @@ nektar pr verify</pre>
           </p>
           <div class="docs-code">
             <pre class="mono">nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json
-nektar ledger export -space finance -out finance-pack.zip
-nektar verify finance-pack.zip</pre>
+nektar ledger export -space finance -out finance-rules.json
+nektar verify finance-rules.json</pre>
             <button type="button" class="copy-mini" data-copy="nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json">Copy</button>
           </div>
 
@@ -435,9 +435,9 @@ git push nektar main</pre>
 
           <h3 id="creators">Optional creator exchange</h3>
           <details class="docs-details">
-            <summary>Live pay-per-answer oracles &amp; community pools (optional)</summary>
+            <summary>Live pay-per-answer oracles (optional)</summary>
             <p>
-              Keep specialist memory and rules private on your machine and serve paid per-query answers over HTTP 402, or curate anti-poisoning community Markdown pools (requiring 3 independent paying wallets plus safety checks) with <code>nektar store</code>. Completely optional — never required for everyday use.
+              Keep specialist memory and rules private on your machine and serve paid per-query answers over HTTP 402 with <code>nektar store</code>. Completely optional — never required for everyday use.
             </p>
           </details>
         </section>
@@ -508,7 +508,7 @@ nektar doctor --mainnet --hub</pre>
               <tr><td><strong>Access Zones</strong></td><td>Three privacy levels: <code>Public</code> (safe to share &amp; base safety bans), <code>Working Memory</code> (local agents), and <code>Locked Vault</code> (<code>[!LOCK]</code> secrets).</td></tr>
               <tr><td><strong>Rules</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
               <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
-              <tr><td><strong>Proof Bundle</strong></td><td>Signed offline <code>.zip</code> or <code>.receipt.json</code> file anyone can verify in the local Nektar app or <code>nektar verify</code>.</td></tr>
+              <tr><td><strong>Proof Bundle</strong></td><td>Signed offline <code>MemoryPacket</code> (<code>.json</code>), JSON Rules snapshot, or <code>.receipt.json</code> file anyone can verify in the local Nektar app or <code>nektar verify</code>.</td></tr>
               <tr><td><strong>Proof Token</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) linking a verdict or grounded note to exact cited records.</td></tr>
               <tr><td><strong>Handoff Key</strong></td><td>Expiring key scoped to one Space, Domain, Access Zone, and epoch window without exposing your master key.</td></tr>
               <tr><td><strong>Secret Door</strong></td><td>Encrypted credential store (<code>bsecret://</code>) replacing pasted API keys with safe <code>{{NAME}}</code> placeholders.</td></tr>
@@ -607,7 +607,7 @@ nektar doctor --mainnet --hub</pre>
             title: 'PR Proofs & Session Handoff',
             badge: ['open', 'Open-world'],
             desc: 'Create PR proof blocks, share/adopt Proof Cards, build boot/paste packets, promote facts to Rules, and issue scoped Handoff Keys.',
-            params: 'action* (pr_proof|share|adopt|boot_packet|paste_packet|handoff_review|promote_to_judge|issue_keyring|rotate_epoch|export_zip|import_zip), space, zone, cardSource, targetSpace, expectedIssuerPubHex, zipBase64'
+            params: 'action* (share|share_preview|adopt|boot_packet|paste_packet|handoff_review|promote_to_judge|issue_keyring|list_keyrings|revoke_keyring|simulate_view|rotate_epoch), space, zone, cardSource, targetSpace'
           }
         ];
 
@@ -616,8 +616,8 @@ nektar doctor --mainnet --hub</pre>
             name: 'rules',
             title: 'Rules',
             badge: ['write', 'Write · RO in strict'],
-            desc: 'List and inspect Rules by <code>space</code>, author facts and deterministic rules across Access Zones, or export signed snapshots.',
-            params: 'action (list|status|schema|state|transitions|add_facts|add_rules|export_zip), space, zone, maxZone, atoms, rules, entries, includeRules, includeTransitions'
+            desc: 'List and inspect Rules by <code>space</code>, author facts and deterministic rules across Access Zones, or export signed JSON snapshots.',
+            params: 'action (list|status|schema|state|transitions|add_facts|add_rules|export_json), space, zone, maxZone, atoms, rules, entries, includeRules, includeTransitions'
           },
           {
             name: 'adjudicate',
@@ -630,8 +630,8 @@ nektar doctor --mainnet --hub</pre>
             name: 'verify',
             title: 'Verify Proof',
             badge: ['ro', 'Read-only'],
-            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> proof tokens (both Memory &amp; Rules), PR proof Markdown, <code>.receipt.json</code> bundles, and signed archives.',
-            params: 'action (token|pr_proof|bundle|lawbook|instance_dag), token, tokens[], markdown, bundle, zipBase64, queryAtom'
+            desc: 'Offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> proof tokens (both Memory &amp; Rules), PR proof Markdown, <code>.receipt.json</code> bundles, and signed JSON Rules snapshots.',
+            params: 'action (token|pr_proof|bundle|lawbook|instance_dag), token, tokens[], markdown, bundle, lawBookJson, lawBookJsonPath, queryAtom'
           }
         ];
 
@@ -668,9 +668,9 @@ nektar doctor --mainnet --hub</pre>
             bin: 'nektar ',
             name: 'proof / share / pr / adopt',
             roleText: 'Proof Bundles & GitHub PRs',
-            keywords: 'proof share preview bundle zip pr verify init-ci adopt secret scrub',
-            desc: 'Preview Shared vs. Private boundaries, export signed offline .zip proof bundles (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external proof bundles.',
-            example: 'nektar share -preview\nnektar pr --md\nnektar adopt fix.zip'
+            keywords: 'proof share preview bundle packet pr verify init-ci adopt secret scrub',
+            desc: 'Preview Shared vs. Private boundaries, export signed offline MemoryPacket (.json) bundles (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external proof bundles.',
+            example: 'nektar share -preview\nnektar pr --md\nnektar adopt fix.packet.json'
           },
           {
             id: 'ingest',
@@ -731,8 +731,8 @@ nektar doctor --mainnet --hub</pre>
             bin: 'nektar ',
             name: 'hub / handle / store',
             roleText: 'Hubs & optional exchange',
-            keywords: 'hub up handle claim store oracle pool wallet',
-            desc: 'Host a Hub, claim name@domain handles, or manage optional pay-per-answer Live Oracles and 3-payer community pools.',
+            keywords: 'hub up handle claim store oracle wallet',
+            desc: 'Host a Hub, claim name@domain handles, or manage optional pay-per-answer Live Oracles.',
             example: 'nektar hub up --domain overlay.example.com\nnektar handle claim alice'
           }
         ];

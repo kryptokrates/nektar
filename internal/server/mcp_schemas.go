@@ -30,7 +30,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 			"properties": map[string]any{
 				"action": map[string]any{
 					"type":        "string",
-					"description": "list|status|schema|state|transitions|add_facts|add_rules|export_zip (default: list, or add_facts/add_rules when atoms/rules are provided)",
+					"description": "list|status|schema|state|transitions|add_facts|add_rules|export_json (default: list, or add_facts/add_rules when atoms/rules are provided)",
 				},
 				"space":              spaceProp,
 				"zone":               zoneProp,
@@ -89,8 +89,9 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"tokens":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 proof tokens in 1 call"},
 				"markdown":   map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},
 				"bundle":     map[string]any{"type": "object", "description": "Standalone AuditBundle proof JSON"},
-				"zipBase64":  map[string]any{"type": "string", "description": "Base64-encoded signed .zip Rules snapshot"},
-				"queryAtom":  map[string]any{"type": "string", "description": "Optional query atom for independent offline .zip replay"},
+				"lawBookJson":     map[string]any{"type": "object", "description": "Signed RFC 8259 nektar-lawbook/json Rules snapshot"},
+				"lawBookJsonPath": map[string]any{"type": "string", "description": "Local .json path to a signed Rules snapshot (operator profile)"},
+				"queryAtom":       map[string]any{"type": "string", "description": "Optional query atom for independent offline JSON Rules replay"},
 				"shard":      map[string]any{"type": "string", "description": "Optional local Space name for freshness_check"},
 				"shardTag":   map[string]any{"type": "string", "description": "64-hex pseudonymous shardTag for freshness_*"},
 				"oldBatchN":  map[string]any{"type": "integer", "description": "Batch number where fragment was anchored"},

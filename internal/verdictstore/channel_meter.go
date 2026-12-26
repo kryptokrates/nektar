@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
@@ -134,17 +135,11 @@ func VerifyChannelMeterVoucher(v ChannelVoucher) error {
 }
 
 func (s *Store) replayChannelStates() map[string]channelLedgerState {
-	out := make(map[string]channelLedgerState)
-	if s == nil || s.mem == nil {
-		return out
+	if s == nil {
+		return nil
 	}
-	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105ChannelState, func(key string, payload json.RawMessage) {
-		var st channelLedgerState
-		if json.Unmarshal(payload, &st) == nil && st.ChannelID != "" {
-			out[key] = st
-		}
-	})
-	return out
+	s.ensureStateHydratedLocked()
+	return s.channelCache
 }
 
 func peekChannelID(rawHeader string) string {
@@ -257,6 +252,22 @@ func (s *Store) verifyLiveSPVToSeller(
 	queryHash string,
 	acceptZeroConf bool,
 ) (string, uint64, *brc105PaymentError) {
+	return s.verifyLiveSPVToSellerWithEnv(ctx, brc105SPVInput{
+		rawBeef: rawBeef, parsedTx: parsedTx, requiredSats: requiredSats, queryHash: queryHash, acceptZeroConf: acceptZeroConf,
+	})
+}
+
+type brc105SPVInput struct {
+	rawBeef        []byte
+	parsedTx       *transaction.Transaction
+	requiredSats   uint64
+	queryHash      string
+	acceptZeroConf bool
+	env            *brc105PaymentEnvelope
+}
+
+func (s *Store) verifyLiveSPVToSellerWithEnv(ctx context.Context, in brc105SPVInput) (string, uint64, *brc105PaymentError) {
+	rawBeef, parsedTx, requiredSats, queryHash, acceptZeroConf, env := in.rawBeef, in.parsedTx, in.requiredSats, in.queryHash, in.acceptZeroConf, in.env
 	parsedTxID := parsedTx.TxID().String()
 	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
 		ExpectedAmountSats:       requiredSats,
@@ -303,19 +314,8 @@ func (s *Store) verifyLiveSPVToSeller(
 			Reason:          "verdictstore: seller signing pubkey unavailable",
 		}
 	}
-	wantScript := core.P2PKHLockScript(core.Hash160(sellerPub.Compressed()))
-	var observedMax, paidSats uint64
-	for _, out := range pv.Tx.Outputs {
-		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, wantScript) {
-			if out.Satoshis > observedMax {
-				observedMax = out.Satoshis
-			}
-			if out.Satoshis >= requiredSats {
-				paidSats = out.Satoshis
-				break
-			}
-		}
-	}
+	acceptedScripts := s.buildAcceptedSellerScripts(ctx, sellerPub.Compressed(), env)
+	observedMax, paidSats := matchSellerOutputs(pv.Tx.Outputs, acceptedScripts, requiredSats)
 	if paidSats < requiredSats {
 		return "", 0, &brc105PaymentError{
 			Code:            "ERR_PAYMENT_UNDERPAID",
@@ -454,6 +454,7 @@ func (s *Store) finalizeChannelVoucher(ctx context.Context, v *ChannelVoucher, u
 	if err := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindBRC105ChannelState, v.ChannelID, st); err != nil {
 		return nil, err
 	}
+	s.channelCache[v.ChannelID] = st
 	return v, nil
 }
 
@@ -518,4 +519,61 @@ func (bw *bufferedChannelResponseWriter) Write(p []byte) (int, error) {
 		bw.status = http.StatusOK
 	}
 	return bw.buf.Write(p)
+}
+
+func (s *Store) buildAcceptedSellerScripts(ctx context.Context, sellerPubBytes []byte, env *brc105PaymentEnvelope) [][]byte {
+	accepted := [][]byte{core.P2PKHLockScript(core.Hash160(sellerPubBytes))}
+	if idPubHex := strings.TrimSpace(s.mem.Chain().IdentityPubHex()); idPubHex != "" {
+		if _, idBytes, idErr := core.ParseStrictCompressedPubKey(idPubHex); idErr == nil {
+			accepted = append(accepted, core.P2PKHLockScript(core.Hash160(idBytes)))
+		}
+	}
+	if env == nil || strings.TrimSpace(env.SenderIdentityKey) == "" ||
+		strings.TrimSpace(env.DerivationPrefix) == "" || strings.TrimSpace(env.DerivationSuffix) == "" {
+		return accepted
+	}
+	keyID := strings.TrimSpace(env.DerivationPrefix) + " " + strings.TrimSpace(env.DerivationSuffix)
+	senderPub, _, pErr := core.ParseStrictCompressedPubKey(strings.TrimSpace(env.SenderIdentityKey))
+	if pErr != nil {
+		return accepted
+	}
+	if w := s.mem.Chain().WalletInterface(); w != nil {
+		forSelf := true
+		if derived, dErr := w.GetPublicKey(ctx, sdkwallet.GetPublicKeyArgs{
+			ProtocolID:   brc29PaymentProtocol,
+			KeyID:        keyID,
+			Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeOther, Counterparty: senderPub},
+			ForSelf:      &forSelf,
+		}, chain.Originator); dErr == nil && derived != nil && derived.PublicKey != nil {
+			accepted = append([][]byte{core.P2PKHLockScript(core.Hash160(derived.PublicKey.Compressed()))}, accepted...)
+		}
+	}
+	if sigDerived, sErr := s.mem.Chain().DeriveSigningBRC29PayeePubKey(env.SenderIdentityKey, keyID); sErr == nil && sigDerived != nil {
+		accepted = append([][]byte{core.P2PKHLockScript(core.Hash160(sigDerived.Compressed()))}, accepted...)
+	}
+	return accepted
+}
+
+func matchSellerOutputs(outputs []*transaction.TransactionOutput, acceptedScripts [][]byte, requiredSats uint64) (observedMax, paidSats uint64) {
+	for _, out := range outputs {
+		if out == nil || out.LockingScript == nil || !outputMatchesAnyScript(*out.LockingScript, acceptedScripts) {
+			continue
+		}
+		if out.Satoshis > observedMax {
+			observedMax = out.Satoshis
+		}
+		if out.Satoshis >= requiredSats {
+			return observedMax, out.Satoshis
+		}
+	}
+	return observedMax, 0
+}
+
+func outputMatchesAnyScript(lockScript []byte, acceptedScripts [][]byte) bool {
+	for _, want := range acceptedScripts {
+		if bytes.Equal(lockScript, want) {
+			return true
+		}
+	}
+	return false
 }

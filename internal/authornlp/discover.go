@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/clientcat"
 )
 
 // MonitoredAgentStatus describes one monitored IDE/agent integration and its query readiness.
@@ -152,13 +154,19 @@ func buildMonitoredHookSpecs(opts DiscoverOptions) []hookSpec {
 			hermesCfg = cand
 		}
 	}
+	lbl := func(id, fallback string) string {
+		if sp, ok := clientcat.Lookup(id); ok && sp.Label != "" {
+			return sp.Label
+		}
+		return fallback
+	}
 	return []hookSpec{
-		{"codex", "Codex CLI", filepath.Join(h, ".codex"), filepath.Join(h, ".codex", "hooks.json"), "codex"},
-		{"claude", "Claude Code", filepath.Join(h, ".claude"), filepath.Join(h, ".claude", "settings.json"), "claude"},
-		{"antigravity", "Antigravity", filepath.Join(h, ".gemini", "config"), filepath.Join(h, ".gemini", "config", "hooks.json"), "antigravity"},
-		{"gemini", "Gemini CLI", filepath.Join(h, ".gemini"), filepath.Join(h, ".gemini", "settings.json"), "gemini"},
-		{"cursor", "Cursor", filepath.Join(h, ".cursor"), filepath.Join(h, ".cursor", "hooks.json"), "cursor"},
-		{"hermes", "Hermes Agent", hermesDir, hermesCfg, "hermes"},
+		{"codex", lbl("codex", "Codex CLI"), filepath.Join(h, ".codex"), filepath.Join(h, ".codex", "hooks.json"), "codex"},
+		{"claude", lbl("claude", "Claude Code"), filepath.Join(h, ".claude"), filepath.Join(h, ".claude", "settings.json"), "claude"},
+		{"antigravity", lbl("antigravity", "Antigravity"), filepath.Join(h, ".gemini", "config"), filepath.Join(h, ".gemini", "config", "hooks.json"), "antigravity"},
+		{"gemini", lbl("gemini", "Gemini CLI"), filepath.Join(h, ".gemini"), filepath.Join(h, ".gemini", "settings.json"), "gemini"},
+		{"cursor", lbl("cursor", "Cursor"), filepath.Join(h, ".cursor"), filepath.Join(h, ".cursor", "hooks.json"), "cursor"},
+		{"hermes", lbl("hermes", "Hermes Agent"), hermesDir, hermesCfg, "hermes"},
 	}
 }
 

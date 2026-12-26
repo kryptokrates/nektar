@@ -17,6 +17,12 @@ func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/wallet/utxos", a.withOperatorAuth(http.HandlerFunc(a.handleWalletUTXOs)))
 	mux.Handle("GET /v1/wallet/actions", a.withOperatorAuth(http.HandlerFunc(a.handleWalletActions)))
 	mux.Handle("GET /v1/wallet/ledger", a.withOperatorAuth(http.HandlerFunc(a.handleWalletLedger)))
+	mux.Handle("GET /v1/wallet/connections", a.withOperatorAuth(http.HandlerFunc(a.handleWalletConnections)))
+	mux.Handle("POST /v1/wallet/connections", a.withOperatorAuth(http.HandlerFunc(a.handleWalletConnect)))
+	mux.Handle("POST /v1/wallet/topup", a.withOperatorAuth(http.HandlerFunc(a.handleWalletTopUp)))
+	mux.Handle("POST /v1/wallet/withdraw", a.withOperatorAuth(http.HandlerFunc(a.handleWalletWithdraw)))
+	mux.Handle("GET /v1/wallet/context-key", a.withOperatorAuth(http.HandlerFunc(a.handleWalletContextKey)))
+	mux.Handle("POST /v1/brc100/wire/{call}", a.withOperatorAuth(http.HandlerFunc(a.handleBRC100Wire)))
 	a.registerWalletPaymentsRoutes(mux)
 	mux.Handle("POST /v1/wallet/sync", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSync)))
 	mux.Handle("POST /v1/wallet/import", a.withOperatorAuth(http.HandlerFunc(a.handleWalletImport)))
@@ -28,12 +34,21 @@ func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/wallet/spendguard", a.withOperatorAuth(http.HandlerFunc(a.handleUpdateSpendGuard)))
 }
 
+func writeWalletResult(w http.ResponseWriter, out any, err error, failStatus int) {
+	if err != nil {
+		if errors.Is(err, errEmbeddedWalletUnavailable) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, failStatus, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	fmtLower := strings.ToLower(strings.TrimSpace(q.Get("format")))
-	if fmtLower == "" {
-		fmtLower = "json"
-	}
+	fmtLower := firstNonEmpty(strings.ToLower(strings.TrimSpace(q.Get("format"))), "json")
 	if fmtLower != "csv" && fmtLower != "json" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "format must be csv or json"})
 		return
@@ -44,18 +59,14 @@ func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(strings.TrimSpace(q.Get("limit")))
 
 	entries, err := a.toolbox.ExecWalletLedger(r.Context(), nwallet.LedgerFilter{
-		SinceUnix:   sinceUnix,
-		UntilUnix:   untilUnix,
-		Direction:   q.Get("direction"),
-		FiatRateUSD: fiatRate,
-		Limit:       limit,
+		SinceUnix: sinceUnix, UntilUnix: untilUnix, Direction: q.Get("direction"), FiatRateUSD: fiatRate, Limit: limit,
 	})
 	if err != nil {
+		status := http.StatusInternalServerError
 		if errors.Is(err, errEmbeddedWalletUnavailable) {
-			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "wallet ledger requires embedded wallet mode"})
-			return
+			status = http.StatusNotImplemented
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	if fmtLower == "csv" {
@@ -86,38 +97,42 @@ func (a *App) handleWalletStatus(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleWalletUTXOs(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	out, err := a.toolbox.ExecWalletUTXOs(r.Context(), r.URL.Query().Get("basket"), limit)
-	if err != nil {
-		if errors.Is(err, errEmbeddedWalletUnavailable) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeWalletResult(w, out, err, http.StatusInternalServerError)
 }
 
 func (a *App) handleWalletBaskets(w http.ResponseWriter, r *http.Request) {
 	out, err := a.toolbox.ExecWalletBaskets(r.Context())
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeWalletResult(w, out, err, http.StatusInternalServerError)
 }
 
 func (a *App) handleWalletActions(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	out, err := a.toolbox.ExecWalletActions(r.Context(), limit)
-	if err != nil {
-		if errors.Is(err, errEmbeddedWalletUnavailable) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	writeWalletResult(w, out, err, http.StatusInternalServerError)
+}
+
+func (a *App) handleWalletConnections(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimSpace(r.URL.Query().Get("probe"))
+	out, err := a.toolbox.ExecWalletConnections(r.Context(), p == "1" || strings.EqualFold(p, "true"))
+	writeWalletResult(w, out, err, http.StatusInternalServerError)
+}
+
+func (a *App) handleWalletContextKey(w http.ResponseWriter, r *http.Request) {
+	out, err := a.toolbox.ExecWalletContextKey(r.Context(), r.URL.Query().Get("space"))
+	writeWalletResult(w, out, err, http.StatusBadRequest)
+}
+
+func (a *App) handleBRC100Wire(w http.ResponseWriter, r *http.Request) {
+	if !isLoopbackRequest(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "BRC-100 wire endpoint is restricted to loopback"})
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	eng := a.mem.Chain().Engine()
+	if eng == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errEmbeddedWalletUnavailable.Error()})
+		return
+	}
+	http.StripPrefix("/v1/brc100/wire", eng.WireHandler()).ServeHTTP(w, r)
 }
 
 func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +147,13 @@ func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payload = idPub
+	case "handle", "bfinger":
+		acct, _ := a.toolbox.localHandleSummary()
+		if acct == "" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no @nektar.run handle claimed yet"})
+			return
+		}
+		payload = acct
 	default:
 		if err != nil || strings.TrimSpace(addr) == "" {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "wallet funding address unavailable"})
@@ -148,12 +170,7 @@ func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "json") {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"address":     addr,
-			"identityPub": idPub,
-			"payload":     payload,
-			"svg":         svg,
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"address": addr, "identityPub": idPub, "payload": payload, "svg": svg})
 		return
 	}
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")

@@ -207,8 +207,16 @@ func (s *Service) tryConsumePreAdjudicateQuorumGrant(shard string, kr *lattice.K
 		return nil, false
 	}
 	polRoot := ""
+	var polRules, lawT0 []string
 	if dag := s.PolicyDAG(); dag != nil {
 		polRoot = dag.RootHex()
+		polRules = dag.Rules()
+	}
+	if snap != nil {
+		lawT0 = snap.RulesByTier[0]
+	}
+	if !gatectx.RulesContainQuorumSigned(polRules, lawT0) {
+		return nil, false
 	}
 	rulesRoot := ""
 	if snap != nil && snap.BaseRulesDAG != nil {

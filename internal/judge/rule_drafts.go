@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -42,6 +43,7 @@ type CommitILangRuleInput struct {
 	Agent         string   `json:"agent,omitempty"`
 	Prose         string   `json:"prose,omitempty"`
 	RuleSet       string   `json:"ruleSet,omitempty"`
+	RuleSetID     string   `json:"ruleSetId,omitempty"`
 	UsesRuleIDs   []string `json:"usesRuleIds,omitempty"`
 	TemplateKind  string   `json:"templateKind,omitempty"`
 	TargetPattern string   `json:"targetPattern,omitempty"`
@@ -165,40 +167,12 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 		targetShard = "safety"
 	}
 	res := &RuleDraftDecisionResult{OK: true, Shard: targetShard, ExplainedRules: explained}
-	var committedPolicy []string
-	var guardedLaw []string
-	if scope == "system" && len(unit.PolicyDAGRules) > 0 {
-		dag, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Merge: true, Rules: unit.PolicyDAGRules})
-		if pErr != nil {
-			return nil, fmt.Errorf("commit policy rule: %w", pErr)
-		}
-		committedPolicy = append([]string(nil), unit.PolicyDAGRules...)
-		res.PolicyRoot = dag.RootHex()
-		res.RuleCount = len(committedPolicy)
-	} else {
-		_, _, isUni := ilangpack.ParseUniversalRuleSource(in.ILangSource)
-		targetShards := []string{targetShard}
-		if scope == "system" && isUni {
-			targetShards = []string{"safety", DefaultGovernanceImmuneShard}
-		}
-		guardedLaw = ilangpack.AttachCustomRuleRevocationGuard(unit.AllLawBookRules(), ruleID)
-		for _, ts := range targetShards {
-			if len(guardedLaw) == 0 {
-				break
-			}
-			if slices.ContainsFunc(guardedLaw, func(cl string) bool { return strings.Contains(cl, "untrusted_channel(") }) {
-				_, _ = s.AssertFact(ctx, AssertFactInput{Shard: ts, Tier: 0, Domain: "general", Atoms: baselineGovernancePublicFacts[:10]})
-			}
-			cr, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: ts, Tier: 0, Domain: "general", Rules: guardedLaw})
-			if rErr != nil {
-				return nil, fmt.Errorf("commit lawbook rules (%s): %w", ts, rErr)
-			}
-			if cr != nil && ts == targetShard {
-				res.RulesRoot = cr.RulesRoot
-			}
-		}
-		res.RuleCount = len(guardedLaw)
+	cc, err := s.commitCompiledCustomClauses(ctx, targetShard, scope, ruleID, in.ILangSource, unit)
+	if err != nil {
+		return nil, err
 	}
+	res.PolicyRoot, res.RulesRoot = cc.policyRoot, cc.rulesRoot
+	res.RuleCount = len(cc.policyRules) + len(cc.lawRules)
 	if res.RuleCount == 0 {
 		return nil, errors.New("ilang: rule compiled 0 enforceable clauses for selected scope")
 	}
@@ -207,18 +181,58 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 		summary = explained[0].PlainSentence
 	}
 	rec := OwnerCustomRule{
-		RuleID: ruleID, Shard: sh, TargetShard: targetShard, Scope: scope,
+		RuleID: ruleID, ActiveGenID: ruleID, Shard: sh, TargetShard: targetShard, Scope: scope,
 		Agent: strings.TrimSpace(in.Agent), Prose: strings.TrimSpace(in.Prose),
-		RuleSet: strings.TrimSpace(in.RuleSet), UsesRuleIDs: in.UsesRuleIDs,
+		RuleSet: strings.TrimSpace(in.RuleSet), RuleSetID: strings.TrimSpace(in.RuleSetID), UsesRuleIDs: in.UsesRuleIDs,
 		TemplateKind: strings.TrimSpace(in.TemplateKind), TargetPattern: strings.TrimSpace(in.TargetPattern),
 		ILangSource: strings.TrimSpace(in.ILangSource), PlainSummary: summary,
-		PolicyRules: committedPolicy, LawRules: guardedLaw, CreatedAt: time.Now().Unix(),
+		PolicyRules: cc.policyRules, LawRules: cc.lawRules, CreatedAt: time.Now().Unix(),
 	}
 	if err := s.saveOwnerCustomRuleEvent(ctx, rec); err != nil {
 		return nil, err
 	}
 	res.CustomRule = &rec
 	return res, nil
+}
+
+type committedCustomClauses struct {
+	policyRules []string
+	lawRules    []string
+	policyRoot  string
+	rulesRoot   string
+}
+
+func (s *Service) commitCompiledCustomClauses(ctx context.Context, targetShard, scope, genID, src string, unit *ilangcore.CompiledUnit) (committedCustomClauses, error) {
+	if scope == "system" && len(unit.PolicyDAGRules) > 0 {
+		dag, err := s.CommitPolicy(ctx, CommitPolicyInput{Merge: true, Rules: unit.PolicyDAGRules})
+		if err != nil {
+			return committedCustomClauses{}, fmt.Errorf("commit policy rule: %w", err)
+		}
+		return committedCustomClauses{policyRules: append([]string(nil), unit.PolicyDAGRules...), policyRoot: dag.RootHex()}, nil
+	}
+	_, _, isUni := ilangpack.ParseUniversalRuleSource(src)
+	targetShards := []string{targetShard}
+	if scope == "system" && isUni {
+		targetShards = []string{"safety", DefaultGovernanceImmuneShard}
+	}
+	guardedLaw := ilangpack.AttachCustomRuleRevocationGuard(unit.AllLawBookRules(), genID)
+	var rulesRoot string
+	for _, ts := range targetShards {
+		if len(guardedLaw) == 0 {
+			break
+		}
+		if slices.ContainsFunc(guardedLaw, func(cl string) bool { return strings.Contains(cl, "untrusted_channel(") }) {
+			_, _ = s.AssertFact(ctx, AssertFactInput{Shard: ts, Tier: 0, Domain: "general", Atoms: baselineGovernancePublicFacts[:10]})
+		}
+		cr, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: ts, Tier: 0, Domain: "general", Rules: guardedLaw})
+		if rErr != nil {
+			return committedCustomClauses{}, fmt.Errorf("commit lawbook rules (%s): %w", ts, rErr)
+		}
+		if cr != nil && ts == targetShard {
+			rulesRoot = cr.RulesRoot
+		}
+	}
+	return committedCustomClauses{lawRules: guardedLaw, rulesRoot: rulesRoot}, nil
 }
 
 func (s *Service) resolveOrAllocateCustomRuleID(requested string) string {

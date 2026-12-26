@@ -61,6 +61,7 @@ type UnifiedRuleItem struct {
 	PackID       string         `json:"packId,omitempty"`
 	CustomRuleID string         `json:"customRuleId,omitempty"`
 	RuleSet      string         `json:"ruleSet,omitempty"`
+	RuleSetID    string         `json:"ruleSetId,omitempty"`
 	Title         string         `json:"title"`
 	Sentence      string         `json:"sentence"`
 	Who           string         `json:"who"`
@@ -80,6 +81,7 @@ type UnifiedRuleItem struct {
 	Enabled      bool           `json:"enabled"`
 	Removable    bool           `json:"removable"`
 	Toggleable   bool           `json:"toggleable"`
+	Locked       bool           `json:"locked,omitempty"`
 	Prose        string             `json:"prose,omitempty"`
 	Spec         *UniversalRuleSpec `json:"spec,omitempty"`
 	AllowGrant   *AllowGrantView    `json:"allowGrant,omitempty"`
@@ -468,28 +470,37 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 		sentence = nonEmptyOr(r.Prose, fmt.Sprintf("%s protected %s.", who, wherePhrase))
 	}
 
+	isLocked := ruleZone == "public"
+	fwLayer := ""
+	if r.Paused {
+		fwLayer = "off"
+	}
 	return UnifiedRuleItem{
-		ID:           r.RuleID,
-		Source:       "custom",
-		CustomRuleID: r.RuleID,
-		RuleSet:      strings.TrimSpace(r.RuleSet),
-		Title:        title,
-		Sentence:     sentence,
-		Who:          who,
-		What:         what,
-		Where:        where,
-		Scope:        scope,
-		Zone:         ruleZone,
-		Effect:       ruleEffect,
-		HopCount:     maxHops,
-		IsNested:     isNested,
-		UsesRuleIDs:  usedIDs,
-		AntiBypass:   antiBypass,
-		Enabled:      true,
-		Removable:    true,
-		Prose:        r.Prose,
-		Spec:         roundTripSpec,
-		Lanes:        lanes,
+		ID:            r.RuleID,
+		Source:        "custom",
+		CustomRuleID:  r.RuleID,
+		RuleSet:       strings.TrimSpace(r.RuleSet),
+		RuleSetID:     strings.TrimSpace(r.RuleSetID),
+		Title:         title,
+		Sentence:      sentence,
+		Who:           who,
+		What:          what,
+		Where:         where,
+		Scope:         scope,
+		Zone:          ruleZone,
+		Effect:        ruleEffect,
+		FirewallLayer: fwLayer,
+		HopCount:      maxHops,
+		IsNested:      isNested,
+		UsesRuleIDs:   usedIDs,
+		AntiBypass:    antiBypass,
+		Enabled:       !r.Paused,
+		Removable:     true,
+		Toggleable:    !isLocked,
+		Locked:        isLocked,
+		Prose:         r.Prose,
+		Spec:          roundTripSpec,
+		Lanes:         lanes,
 	}
 }
 

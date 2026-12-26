@@ -14,6 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
+	"github.com/kryptokrates/nektar/internal/judge/auditring"
 	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -66,6 +67,7 @@ type Service struct {
 	gateHitsMu        sync.Mutex
 	gateHits          map[string]int
 	chainRuntime      *ilangpack.ChainRuntimeTracker
+	gateAudit         *auditring.Ring
 	stateFragCacheMu  sync.Mutex
 	stateFragCaches   map[string]*shardStateFragCache
 
@@ -212,7 +214,33 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		_ = base.Close()
 		return nil, fmt.Errorf("memory: hydrate law shards: %w", err)
 	}
+	svc.gateAudit = auditring.New(func(fCtx context.Context, batch []auditring.Event) {
+		latestObs := make(map[string]any)
+		for _, ev := range batch {
+			svc.logAccessEvent(fCtx, "adjudicate_fast_gate", ev.Shard, 0, ev.Principal, ev.Allowed)
+			if ev.ChainAgentKey != "" && ev.ChainObs != nil {
+				latestObs[ev.ChainAgentKey] = ev.ChainObs
+			}
+		}
+		for k, obs := range latestObs {
+			_ = svc.appendKeyedStateFrag(fCtx, AccessLogShard, kindGateChainObs, k, obs)
+		}
+	})
 	return svc, nil
+}
+
+// Close drains group-committed fast-gate audit events before closing the underlying memengine.Service.
+func (s *Service) Close() error {
+	if s == nil {
+		return nil
+	}
+	if s.gateAudit != nil {
+		s.gateAudit.Close()
+	}
+	if s.Service != nil {
+		return s.Service.Close()
+	}
+	return nil
 }
 
 func (s *Service) buildEngineHooks() memengine.Hooks {

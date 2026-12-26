@@ -59,12 +59,14 @@ type StudioTraceStep struct {
 
 // StudioLayerMatch captures one matching rule inside the waterfall inspector.
 type StudioLayerMatch struct {
-	RuleID  string `json:"ruleId"`
-	Title   string `json:"title"`
-	Zone    string `json:"zone"`
-	Effect  string `json:"effect"`
-	Source  string `json:"source"`
-	Summary string `json:"summary"`
+	RuleID    string `json:"ruleId"`
+	RuleSetID string `json:"ruleSetId,omitempty"`
+	RuleSet   string `json:"ruleSet,omitempty"`
+	Title     string `json:"title"`
+	Zone      string `json:"zone"`
+	Effect    string `json:"effect"`
+	Source    string `json:"source"`
+	Summary   string `json:"summary"`
 }
 
 // StudioSubActionResult records one decomposed AST sub-action from shellcanon.Analyze.
@@ -85,7 +87,10 @@ type StudioSimulationResult struct {
 	EffectiveMode        string                  `json:"effectiveMode"`
 	EffectiveOutcome     string                  `json:"effectiveOutcome"`
 	ApprovalRequired     bool                    `json:"approvalRequired,omitempty"`
+	SandboxActive        bool                    `json:"sandboxActive,omitempty"`
 	WinnerRuleID         string                  `json:"winnerRuleId,omitempty"`
+	WinnerRuleSetID      string                  `json:"winnerRuleSetId,omitempty"`
+	WinnerRuleSet        string                  `json:"winnerRuleSet,omitempty"`
 	WinnerTitle          string                  `json:"winnerTitle,omitempty"`
 	WinnerZone           string                  `json:"winnerZone"`
 	WinnerEffect         string                  `json:"winnerEffect,omitempty"`
@@ -99,12 +104,15 @@ type StudioSimulationResult struct {
 	ContextDenies        []StudioLayerMatch      `json:"contextDenies,omitempty"`
 	ContextApprovals     []StudioLayerMatch      `json:"contextApprovals,omitempty"`
 	SubActions           []StudioSubActionResult `json:"subActions,omitempty"`
+	MemberMatches        []StudioMemberSimMatch  `json:"memberMatches,omitempty"`
 	Trace                []StudioTraceStep       `json:"trace"`
 }
 
 // StudioEvalCandidate describes one compiled rule bundle evaluated during simulation or replay.
 type StudioEvalCandidate struct {
 	ID          string
+	RuleSetID   string
+	RuleSet     string
 	Title       string
 	Zone        string
 	Effect      string
@@ -116,12 +124,13 @@ type StudioEvalCandidate struct {
 
 // StudioSnapshot bundles pure in-memory inputs for deterministic simulation & impact replay.
 type StudioSnapshot struct {
-	Space        string
-	BaseFacts    []string
-	Candidates   []StudioEvalCandidate
-	Overview     []ilangpack.UnifiedRuleItem
-	ResolveMode  func(actor, space, toolClass, target string) string
-	CompileGrant func(g ilangpack.AllowGrantView) (clauses []string, normPrefix string, err error)
+	Space            string
+	BaseFacts        []string
+	Candidates       []StudioEvalCandidate
+	PausedCandidates []StudioEvalCandidate
+	Overview         []ilangpack.UnifiedRuleItem
+	ResolveMode      func(actor, space, toolClass, target string) string
+	CompileGrant     func(g ilangpack.AllowGrantView) (clauses []string, normPrefix string, err error)
 }
 
 func studioCommittedFacts(raw []string, shard string) []reasoning.CommittedFact {
@@ -302,7 +311,7 @@ func simulateAtomicStudioEvent(snap StudioSnapshot, ev RuleEvalEvent, baseFacts 
 }
 
 func recordMatchedCandidate(out *StudioSimulationResult, c StudioEvalCandidate, isOwner bool) {
-	layer := StudioLayerMatch{RuleID: c.ID, Title: c.Title, Zone: c.Zone, Effect: c.Effect, Source: c.Source, Summary: c.Summary}
+	layer := StudioLayerMatch{RuleID: c.ID, RuleSetID: c.RuleSetID, RuleSet: c.RuleSet, Title: c.Title, Zone: c.Zone, Effect: c.Effect, Source: c.Source, Summary: c.Summary}
 	switch {
 	case c.Effect == "allow_proven":
 		out.ProvenGrants = append(out.ProvenGrants, layer)
@@ -405,14 +414,16 @@ func resolveStudioVerdict(out *StudioSimulationResult, ev RuleEvalEvent, isOwner
 		applyPublicBanVerdict(out)
 	case len(out.ContextDenies) > 0 && len(out.ContextAllows) == 0:
 		w := out.ContextDenies[0]
-		out.Verdict, out.WinnerRuleID, out.WinnerTitle, out.WinnerZone, out.WinnerEffect = "DENIED", w.RuleID, w.Title, "context", "deny"
+		out.Verdict, out.WinnerRuleID, out.WinnerRuleSetID, out.WinnerRuleSet = "DENIED", w.RuleID, w.RuleSetID, w.RuleSet
+		out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.Title, "context", "deny"
 		out.EffectiveOutcome = "block_denied"
 		out.Reason = fmt.Sprintf(`Blocked by reversible Context rule "%s"`, w.Title)
 	case len(out.ContextApprovals) > 0 && len(out.ContextAllows) == 0:
 		applyApprovalVerdict(out, ev, nodeClockUsed)
 	case len(out.ProvenGrants) > 0:
 		w := out.ProvenGrants[0]
-		out.Verdict, out.WinnerRuleID, out.WinnerTitle, out.WinnerZone, out.WinnerEffect = "PROVEN", w.RuleID, w.Title, "context", "allow_proven"
+		out.Verdict, out.WinnerRuleID, out.WinnerRuleSetID, out.WinnerRuleSet = "PROVEN", w.RuleID, w.RuleSetID, w.RuleSet
+		out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.Title, "context", "allow_proven"
 		out.EffectiveOutcome = "allow_proven"
 		out.Reason = fmt.Sprintf(`PROVEN by AST-safe capability grant "%s"`, w.Title)
 	case ev.ActionScope == "doors":
@@ -424,7 +435,8 @@ func resolveStudioVerdict(out *StudioSimulationResult, ev RuleEvalEvent, isOwner
 
 func applyPublicBanVerdict(out *StudioSimulationResult) {
 	w := out.PublicBans[0]
-	out.Verdict, out.WinnerRuleID, out.WinnerTitle, out.WinnerZone, out.WinnerEffect = "DENIED", w.RuleID, w.Title, "public", w.Effect
+	out.Verdict, out.WinnerRuleID, out.WinnerRuleSetID, out.WinnerRuleSet = "DENIED", w.RuleID, w.RuleSetID, w.RuleSet
+	out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.Title, "public", w.Effect
 	out.EffectiveOutcome = "block_denied"
 	out.Reason = fmt.Sprintf(`Blocked by locked Public Core Lock "%s"`, w.Title)
 	if len(out.ContextAllows) > 0 {
@@ -436,7 +448,8 @@ func applyPublicBanVerdict(out *StudioSimulationResult) {
 
 func applyApprovalVerdict(out *StudioSimulationResult, ev RuleEvalEvent, nodeClockUsed bool) {
 	w := out.ContextApprovals[0]
-	out.WinnerRuleID, out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.RuleID, w.Title, "context", "require_approval"
+	out.WinnerRuleID, out.WinnerRuleSetID, out.WinnerRuleSet = w.RuleID, w.RuleSetID, w.RuleSet
+	out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.Title, "context", "require_approval"
 	switch {
 	case ev.Unattended:
 		out.Verdict, out.EffectiveOutcome = "DENIED", "block_denied"
@@ -468,7 +481,8 @@ func applyUnprovableToolVerdict(out *StudioSimulationResult, ev RuleEvalEvent, n
 	strict := out.EffectiveMode == modeStrict
 	if len(out.ContextAllows) > 0 {
 		w := out.ContextAllows[0]
-		out.WinnerRuleID, out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.RuleID, w.Title, "context", "allow"
+		out.WinnerRuleID, out.WinnerRuleSetID, out.WinnerRuleSet = w.RuleID, w.RuleSetID, w.RuleSet
+		out.WinnerTitle, out.WinnerZone, out.WinnerEffect = w.Title, "context", "allow"
 		out.EffectiveOutcome = studioPick(strict, "block_strict_unprovable", "pass_unverified")
 		out.Reason = studioPick(strict,
 			fmt.Sprintf(`Context exception "%s" cleared Guard, but Strict mode blocks UNPROVABLE calls without a Proven Grant`, w.Title),

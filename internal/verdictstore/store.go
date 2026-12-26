@@ -151,6 +151,10 @@ type Store struct {
 	offerPriceResolver BRC105OfferPriceResolver
 	idempotentBodies   map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
 	idempotentBytes    int
+	stateHydrated      bool
+	txMetaCache        map[string]brc105UsedTxMeta
+	channelCache       map[string]channelLedgerState
+	checkoutCache      map[string]int64
 	inflightMu         sync.Mutex
 	inflightTx         map[string]*brc105TxInflightEntry
 }
@@ -164,8 +168,50 @@ func New(mem *judge.Service, cfg Config) (*Store, error) {
 		mem:              mem,
 		cfg:              cfg,
 		idempotentBodies: make(map[string]brc105CachedBody),
+		txMetaCache:      make(map[string]brc105UsedTxMeta),
+		channelCache:     make(map[string]channelLedgerState),
+		checkoutCache:    make(map[string]int64),
 		inflightTx:       make(map[string]*brc105TxInflightEntry),
 	}, nil
+}
+
+func (s *Store) ensureStateHydratedLocked() {
+	if s == nil || s.stateHydrated || s.mem == nil {
+		return
+	}
+	if s.txMetaCache == nil {
+		s.txMetaCache = make(map[string]brc105UsedTxMeta)
+	}
+	if s.channelCache == nil {
+		s.channelCache = make(map[string]channelLedgerState)
+	}
+	if s.checkoutCache == nil {
+		s.checkoutCache = make(map[string]int64)
+	}
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105UsedTxMeta, func(key string, payload json.RawMessage) {
+		var rec brc105UsedTxMeta
+		if json.Unmarshal(payload, &rec) != nil {
+			return
+		}
+		if rec.Status == "released" {
+			delete(s.txMetaCache, key)
+			return
+		}
+		s.txMetaCache[key] = rec
+	})
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105ChannelState, func(key string, payload json.RawMessage) {
+		var st channelLedgerState
+		if json.Unmarshal(payload, &st) == nil && st.ChannelID != "" {
+			s.channelCache[key] = st
+		}
+	})
+	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105CheckoutOrder, func(key string, payload json.RawMessage) {
+		var ts int64
+		if json.Unmarshal(payload, &ts) == nil {
+			s.checkoutCache[key] = ts
+		}
+	})
+	s.stateHydrated = true
 }
 
 // SettlementSummary reports durable settled BRC-105 oracle queries and earned satoshis
@@ -177,36 +223,19 @@ type SettlementSummary struct {
 }
 
 func (s *Store) replayBRC105TxMeta() map[string]brc105UsedTxMeta {
-	meta := make(map[string]brc105UsedTxMeta)
-	if s == nil || s.mem == nil {
-		return meta
+	if s == nil {
+		return nil
 	}
-	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105UsedTxMeta, func(key string, payload json.RawMessage) {
-		var rec brc105UsedTxMeta
-		if json.Unmarshal(payload, &rec) != nil {
-			return
-		}
-		if rec.Status == "released" {
-			delete(meta, key)
-			return
-		}
-		meta[key] = rec
-	})
-	return meta
+	s.ensureStateHydratedLocked()
+	return s.txMetaCache
 }
 
 func (s *Store) replayCheckoutOrders() map[string]int64 {
-	used := make(map[string]int64)
-	if s == nil || s.mem == nil {
-		return used
+	if s == nil {
+		return nil
 	}
-	s.mem.ReplayStateFrags(judge.AccessLogShard, kindBRC105CheckoutOrder, func(key string, payload json.RawMessage) {
-		var ts int64
-		if json.Unmarshal(payload, &ts) == nil {
-			used[key] = ts
-		}
-	})
-	return used
+	s.ensureStateHydratedLocked()
+	return s.checkoutCache
 }
 
 func (s *Store) replayPaymentExceptions() []BRC105PaymentException {
@@ -231,8 +260,8 @@ func (s *Store) SettlementStats() SettlementSummary {
 	if s == nil || s.mem == nil || s.mem.DB() == nil {
 		return SettlementSummary{}
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	meta := s.replayBRC105TxMeta()
 	var out SettlementSummary
 	for _, rec := range meta {

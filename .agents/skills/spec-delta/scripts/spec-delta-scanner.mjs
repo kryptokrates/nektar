@@ -356,6 +356,7 @@ function auditSurfaceTerminology(allFiles) {
 
   const checks = [
     { id: 'RAW_NUMERIC_ACCESS_ZONE', re: /\b(Level\s+(?:25|80)|L(?:25|80)\s+(?:memory|vault|secret|clearance|tier|note))\b/i, negationRe: /never|replac|instead of|ban|avoid/i },
+    { id: 'DRIFTED_PRE_PAPER_VOCABULARY', re: /\b(Working Memory|Locked Vault|Access Zones?|Handoff Keys?|Memory-Packs?|Proof Cards?|Shared Brain|Agent Brain)\b/, negationRe: /never|retired|formerly|replaced|instead of|ban|avoid/i },
     { id: 'RETIRED_SITE_VERIFY_OR_HOSTED_LINK', re: /(?:https?:\/\/nektar\.run\/verify|site\/verify\/)/i, negationRe: /never|not\b|removed|forbid|ban|retired|deleted/i },
     { id: 'OFF_THESIS_ROBOT_JUDGE_FRAMING', re: /\bRobot Judge\b/, negationRe: /never|retired|formerly|not\b|avoid|ban/i },
     { id: 'RETIRED_ZIP_OR_COMMUNITY_POOL', re: /\b(VerifyLawBookZip|nektar-lawbook-archive\/v2|export_zip|zipBase64|Community\s+Pools?|CommunityPoolShard)\b/i, negationRe: /never|retired|removed|deleted|banned|replaced|no longer|forbid|not\b|avoid|eliminating|instead of|omitted/i },

@@ -39,6 +39,7 @@ type OwnerCustomRule struct {
 	Agent         string   `json:"agent,omitempty"`
 	Prose         string   `json:"prose,omitempty"`
 	RuleSet       string   `json:"ruleSet,omitempty"`
+	RuleSetID     string   `json:"ruleSetId,omitempty"`
 	UsesRuleIDs   []string `json:"usesRuleIds,omitempty"`
 	TemplateKind  string   `json:"templateKind,omitempty"`
 	TargetPattern string   `json:"targetPattern,omitempty"`
@@ -46,9 +47,21 @@ type OwnerCustomRule struct {
 	PlainSummary  string   `json:"plainSummary,omitempty"`
 	PolicyRules   []string `json:"policyRules,omitempty"`
 	LawRules      []string `json:"lawRules,omitempty"`
+	ActiveGenID   string   `json:"activeGenId,omitempty"`
 	CreatedAt     int64    `json:"createdAt"`
+	Paused        bool     `json:"paused,omitempty"`
+	PausedAt      int64    `json:"pausedAt,omitempty"`
 	Revoked       bool     `json:"revoked,omitempty"`
 	RevokedAt     int64    `json:"revokedAt,omitempty"`
+}
+
+// ErrPublicLockImmutable refuses live pausing of a monotonic Tier-0 Public Core Lock.
+var ErrPublicLockImmutable = errors.New("public Core Lock rules are monotonic and cannot be paused in live state")
+
+// IsCustomRulePublicLock reports whether r is a Tier-0 Public Core Lock that cannot be paused in live state.
+func IsCustomRulePublicLock(r OwnerCustomRule) bool {
+	meta, _, _, ok := ParseUniversalRuleSourceWithPolicy(r.ILangSource)
+	return ok && strings.EqualFold(strings.TrimSpace(meta.Zone), "public")
 }
 
 // NewRandomID generates a short hex-suffixed identifier (e.g. "draft-..." or "crule_...").
@@ -261,7 +274,7 @@ func SplitCustomRuleForRevoke(all []OwnerCustomRule, ruleID string) (*OwnerCusto
 			target = &cp
 			continue
 		}
-		if !r.Revoked {
+		if !r.Revoked && !r.Paused {
 			for _, pr := range r.PolicyRules {
 				stillNeeded[pr] = true
 			}

@@ -10,6 +10,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/memengine"
+	"github.com/kryptokrates/nektar/internal/judge/auditring"
 	"io"
 	"log"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 	"strings"
 	"time"
 )
+
+const maxSyncPoisonFrameRetries = auditring.MaxSyncPoisonFrameRetries
 
 type pullBatchSummary struct {
 	pulled        int
@@ -76,7 +79,7 @@ func (w *SyncWorker) hasSamePubSiblingLocked(localPub string) bool {
 	return false
 }
 
-func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, frame hub.SyncRingFrame) (appliedShard string, conflict *SyncConflict, hello bool) {
+func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, frame hub.SyncRingFrame) (appliedShard string, conflict *SyncConflict, hello bool, retryErr error) {
 	w.mu.RLock()
 	alreadyApplied := w.cfg != nil && w.cfg.AppliedFrames[frame.FrameHash] > 0
 	localDevID := ""
@@ -85,23 +88,26 @@ func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, fr
 	}
 	w.mu.RUnlock()
 	if alreadyApplied {
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	wireBytes, dErr := base64.StdEncoding.DecodeString(frame.CiphertextB64)
 	if dErr != nil {
-		return "", nil, false
+		return "", nil, false, fmt.Errorf("malformed base64 frame seq=%d: %w", frame.Seq, dErr)
 	}
 	w.mu.RLock()
 	env, oErr := w.cfg.OpenSyncEnvelope(wireBytes, frame.WriterPub)
 	w.mu.RUnlock()
 	if oErr != nil {
 		log.Printf("sync: skipped frame seq=%d from %s: %v", frame.Seq, frame.WriterPub, oErr)
-		return "", nil, false
+		if strings.Contains(oErr.Error(), "no key for epoch") {
+			return "", nil, false, nil
+		}
+		return "", nil, false, oErr
 	}
 	if (env.DeviceID != "" && localDevID != "" && strings.EqualFold(env.DeviceID, localDevID)) ||
 		(env.DeviceID == "" && strings.EqualFold(frame.WriterPub, localPub)) {
 		w.markApplied(frame.FrameHash)
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	w.mu.Lock()
 	if w.cfg != nil {
@@ -117,10 +123,13 @@ func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, fr
 			w.applySyncedPolicy(ctx, env.PolicyName, env.PolicyRules)
 		}
 	case "shard_delta":
-		appliedShard, conflict = w.applySyncedShardDelta(ctx, env)
+		appliedShard, conflict, retryErr = w.applySyncedShardDelta(ctx, env)
+		if retryErr != nil {
+			return "", nil, false, retryErr
+		}
 	}
 	w.markApplied(frame.FrameHash)
-	return appliedShard, conflict, hello
+	return appliedShard, conflict, hello, nil
 }
 
 func (w *SyncWorker) pullCatchUpFromHub(ctx context.Context, hubURL string) (pullBatchSummary, error) {
@@ -161,32 +170,63 @@ func (w *SyncWorker) pullCatchUpFromHubSerialized(ctx context.Context, hubURL st
 			return sum, helloReceived, pErr
 		}
 		if len(pRes.Frames) == 0 {
+			// Paper 015 §10 quiet-flow sequence heartbeat check: if Hub HeadSeq rewound below our cursor
+			// (e.g. Hub ring reset), rewind local cursor to 0 once (`AppliedFrames` deduplicates in O(1)).
+			if pRes.HeadSeq < since {
+				w.rewindPullCursor(hubURL, pRes.HeadSeq)
+				if pRes.HeadSeq > 0 {
+					continue
+				}
+			}
+			w.recordQuietHeadSeq(hubURL, pRes.HeadSeq)
 			w.recordPullSuccess(hubURL, since)
 			return sum, helloReceived, nil
 		}
 
-		maxSeq := since
+		safeSeq := since
+		heldByRetry := false
 		for _, frame := range pRes.Frames {
-			if frame.Seq > maxSeq {
-				maxSeq = frame.Seq
-			}
 			sum.pulled++
-			sh, conf, isHello := w.processPulledFrame(ctx, localPub, frame)
-			if isHello {
+			pkey := auditring.FrameKey(hubURL, frame.FrameHash, frame.Seq)
+			sh, conf, isHello, retryErr := w.processPulledFrame(ctx, localPub, frame)
+			if !w.applyPulledFrameOutcome(pkey, frame, sh, conf, retryErr, &sum) {
+				heldByRetry = true
+				continue
+			}
+			if isHello && retryErr == nil {
 				helloReceived = true
 			}
-			if conf != nil {
-				sum.conflicts = append(sum.conflicts, *conf)
-			} else if sh != "" {
-				sum.appliedShards = append(sum.appliedShards, sh)
+			if !heldByRetry && frame.Seq > safeSeq {
+				safeSeq = frame.Seq
 			}
 		}
 
-		w.recordPullSuccess(hubURL, maxSeq)
-		if len(pRes.Frames) < syncPullPageLimit {
+		w.recordQuietHeadSeq(hubURL, pRes.HeadSeq)
+		w.recordPullSuccess(hubURL, safeSeq)
+		if heldByRetry || len(pRes.Frames) < syncPullPageLimit {
 			return sum, helloReceived, nil
 		}
 	}
+}
+
+func (w *SyncWorker) rewindPullCursor(hubURL string, headSeq uint64) {
+	w.mu.Lock()
+	if w.cfg != nil {
+		w.cfg.LastPulledSeq[hubURL] = 0
+		_ = w.saveConfigLocked()
+	}
+	if w.quietHeadSeq != nil {
+		w.quietHeadSeq[hubURL] = headSeq
+	}
+	w.mu.Unlock()
+}
+
+func (w *SyncWorker) recordQuietHeadSeq(hubURL string, headSeq uint64) {
+	w.mu.Lock()
+	if w.quietHeadSeq != nil {
+		w.quietHeadSeq[hubURL] = headSeq
+	}
+	w.mu.Unlock()
 }
 
 func (w *SyncWorker) recordPullSuccess(hubURL string, maxSeq uint64) {
@@ -235,38 +275,39 @@ func (w *SyncWorker) applySyncedPolicy(ctx context.Context, name string, rules [
 	}
 }
 
-func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncDeltaEnvelope) (appliedShard string, conflict *SyncConflict) {
+func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncDeltaEnvelope) (appliedShard string, conflict *SyncConflict, retryErr error) {
 	w.applyMu.Lock()
 	defer w.applyMu.Unlock()
 
 	shard := strings.TrimSpace(env.Shard)
 	if space, isComp := parseCompanionSpaceShard(shard); isComp {
-		return w.applySyncedCompanionSpaceDelta(ctx, space, env)
+		sh, conf := w.applySyncedCompanionSpaceDelta(ctx, space, env)
+		return sh, conf, nil
 	}
 	if shard == "" || memengine.IsSystemShard(shard) {
-		return "", nil
+		return "", nil, nil
 	}
 	w.mu.RLock()
 	excluded := w.cfg != nil && w.cfg.IsShardExcluded(shard)
 	w.mu.RUnlock()
 	if excluded {
-		return "", nil
+		return "", nil, nil
 	}
 
 	// Skip if our local Git DAG already contains env.HeadCommit (including as an ancestor of a newer main!).
 	if env.HeadCommit != "" {
 		if br, bErr := w.svc.DB().GetMemBranch(shard, "main"); bErr == nil && br.HeadCommit == env.HeadCommit {
-			return "", nil
+			return "", nil, nil
 		}
 		if c, cErr := w.svc.DB().GetMemCommit(env.HeadCommit); cErr == nil && c.Repo == shard {
-			return "", nil
+			return "", nil, nil
 		}
 		rejKey := shard + "|" + env.HeadCommit
 		w.mu.RLock()
 		_, alreadyRejected := w.rejectedCommits[rejKey]
 		w.mu.RUnlock()
 		if alreadyRejected {
-			return "", nil
+			return "", nil, nil
 		}
 	}
 
@@ -278,11 +319,11 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	domains, capRaw, complete, err := w.chunkAsm.Accept(env)
 	if err != nil {
 		w.setLastError(fmt.Sprintf("sync assemble %s: %v", shard, err))
-		return "", nil
+		return "", nil, fmt.Errorf("assemble %s: %w", shard, err)
 	}
 	if !complete {
 		// Multi-chunk transfer still arriving; chunk persisted cleanly in sync-staging.
-		return "", nil
+		return "", nil, nil
 	}
 
 	impRes, err := w.svc.ImportOwnerSyncCapsule(ctx, capRaw, shard, domains)
@@ -290,7 +331,7 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 		c := SyncConflict{Shard: shard, Reason: err.Error(), OccurredAt: time.Now().Unix()}
 		w.rememberRejectedCommit(shard, env.HeadCommit, c.Reason)
 		w.recordConflict(c)
-		return "", &c
+		return "", &c, nil
 	}
 	if impRes.QuarantineBranch != "" {
 		c := SyncConflict{
@@ -300,7 +341,7 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 			OccurredAt:       time.Now().Unix(),
 		}
 		w.recordConflict(c)
-		return "", &c
+		return "", &c, nil
 	}
 
 	if _, rbErr := w.svc.RebuildLawBookIndex(ctx, shard); rbErr != nil {
@@ -311,7 +352,7 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 		}
 		w.rememberRejectedCommit(shard, env.HeadCommit, c.Reason)
 		w.recordConflict(c)
-		return "", &c
+		return "", &c, nil
 	}
 
 	// Only advance LastPushedCommit to env.HeadCommit when local main sits EXACTLY at
@@ -330,7 +371,7 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	if w.onEvent != nil {
 		w.onEvent("sync_applied")
 	}
-	return shard, nil
+	return shard, nil, nil
 }
 
 func (w *SyncWorker) rememberRejectedCommit(shard, headCommit, reason string) {
@@ -373,4 +414,42 @@ func (w *SyncWorker) setLastError(msg string) {
 	w.mu.Lock()
 	w.lastError = msg
 	w.mu.Unlock()
+}
+
+// applyPulledFrameOutcome handles retry/quarantine tracking and batch summary accounting; returns false while holding for retry.
+func (w *SyncWorker) applyPulledFrameOutcome(pkey string, frame hub.SyncRingFrame, sh string, conf *SyncConflict, retryErr error, sum *pullBatchSummary) bool {
+	if retryErr != nil {
+		return w.handlePulledFrameFailure(pkey, frame, retryErr, sum)
+	}
+	w.poison.Clear(pkey)
+	if sum != nil {
+		if conf != nil {
+			sum.conflicts = append(sum.conflicts, *conf)
+		} else if sh != "" {
+			sum.appliedShards = append(sum.appliedShards, sh)
+		}
+	}
+	return true
+}
+
+// handlePulledFrameFailure tracks poison-frame retry strikes; returns true once quarantined (strike >= 5).
+func (w *SyncWorker) handlePulledFrameFailure(pkey string, frame hub.SyncRingFrame, retryErr error, sum *pullBatchSummary) bool {
+	strikes := w.poison.Bump(pkey)
+	if strikes < maxSyncPoisonFrameRetries {
+		w.setLastError(fmt.Sprintf("sync retry (%d/%d) frame seq=%d: %v", strikes, maxSyncPoisonFrameRetries, frame.Seq, retryErr))
+		return false
+	}
+	w.poison.Clear(pkey)
+	w.markApplied(frame.FrameHash)
+	qConf := SyncConflict{
+		Shard:            "sync-ring",
+		QuarantineBranch: "quarantine/poison-frame",
+		Reason:           fmt.Sprintf("quarantined poison sync frame seq=%d after %d failed attempts: %v", frame.Seq, strikes, retryErr),
+		OccurredAt:       time.Now().Unix(),
+	}
+	w.recordConflict(qConf)
+	if sum != nil {
+		sum.conflicts = append(sum.conflicts, qConf)
+	}
+	return true
 }

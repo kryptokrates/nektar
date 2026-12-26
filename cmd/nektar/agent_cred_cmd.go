@@ -38,6 +38,7 @@ type AgentCredentialBundle struct {
 	IdentityPath      string           `json:"identityPath,omitempty"`
 	KeyRing           *lattice.KeyRing `json:"keyRing,omitempty"`
 	SealedEnvelopeHex string           `json:"sealedEnvelopeHex,omitempty"`
+	LoadedCredPath    string           `json:"-"`
 }
 
 func cmdClearanceKeygen(args []string) error {
@@ -240,6 +241,7 @@ func loadAgentCredential(
 		return nil, nil, fmt.Errorf("credential holder %s does not match agent identity %s", bundle.KeyRing.Scope.PrincipalPubHex, agentPub)
 	}
 	bundle.PrincipalPubHex = agentPub
+	bundle.LoadedCredPath = cleanCred
 	return &bundle, pw, nil
 }
 

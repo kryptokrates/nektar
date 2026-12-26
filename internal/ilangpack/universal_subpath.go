@@ -198,7 +198,7 @@ func allowGrantToUnifiedItem(g AllowGrantView) UnifiedRuleItem {
 		Sentence: fmt.Sprintf("%s holds a PROVEN capability grant to %s %s (%s).", who, strings.ToLower(verb), g.Prefix, where),
 		Who: who, What: fmt.Sprintf("%s %s", verb, g.Prefix), Where: where, Scope: scope,
 		Zone: "context", Effect: "allow_proven", FirewallLayer: "allow", HopCount: 1,
-		Enabled: true, Removable: true, AllowGrant: &g,
+		Enabled: true, Removable: true, Toggleable: true, AllowGrant: &g,
 		Lanes: []ExplorerLane{{Verb: verb, Target: g.Prefix, State: "allowed"}},
 	}
 }

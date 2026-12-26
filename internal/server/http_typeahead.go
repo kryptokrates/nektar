@@ -15,11 +15,21 @@ import (
 )
 
 func (a *App) registerTypeaheadRoutes(mux *http.ServeMux) {
+	connHandler := connprobe.NewHTTPConnectionsHandler(func(_ *http.Request) connprobe.Options {
+		dataDir := strings.TrimSpace(a.cfg.DataDir)
+		if dataDir == "" && a.mem != nil && a.mem.Chain() != nil {
+			dataDir = a.mem.Chain().DataDir()
+		}
+		return connprobe.Options{
+			DataDir: dataDir,
+			Network: appNetworkName(a.mem),
+		}
+	})
+	mux.Handle("GET /v1/connections", a.withAuth(connHandler))
+	mux.Handle("POST /v1/connections/test", a.withAuth(connHandler))
 	mux.Handle("GET /v1/rules/schema", a.withAuth(http.HandlerFunc(a.handleRulesSchema)))
 	mux.Handle("POST /v1/ilang/typeahead", a.withAuth(http.HandlerFunc(a.handleILangTypeahead)))
 	mux.Handle("GET /v1/authornlp/backends", a.withAuth(http.HandlerFunc(a.handleAuthorNLPBackends)))
-	mux.Handle("GET /v1/connections", a.withAuth(http.HandlerFunc(connprobe.HandleHTTPConnections)))
-	mux.Handle("POST /v1/connections/test", a.withAuth(http.HandlerFunc(connprobe.HandleHTTPConnections)))
 	mux.Handle("GET /v1/rules/overview", a.withAuth(http.HandlerFunc(a.handleRulesOverview)))
 	mux.Handle("GET /v1/rules/bundle", a.withOperatorAuth(http.HandlerFunc(a.handleExportRulesBundle)))
 	mux.Handle("POST /v1/rules/bundle/import", a.withOperatorAuth(http.HandlerFunc(a.handleImportRulesBundle)))
@@ -107,13 +117,14 @@ func (a *App) buildRulesOverview(ctx context.Context, space string) []ilangpack.
 		}
 		out = ilangpack.SortRulesFirewallOrder(out)
 	}
-	return out
+	return a.rulesStudioHandler().MergeSavedGrantsIntoOverview(sp, out)
 }
 
 func (a *App) handleRulesOverview(w http.ResponseWriter, r *http.Request) {
 	space := firstNonEmpty(r.URL.Query().Get("space"), r.URL.Query().Get("shard"), "personal")
 	items := a.buildRulesOverview(r.Context(), space)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": space, "count": len(items), "items": items})
+	ruleSets := ilangpack.BuildRuleSetViews(a.rulesStudioHandler().ListOwnerRuleSets(), items, space)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": space, "count": len(items), "items": items, "ruleSets": ruleSets})
 }
 
 func (a *App) handleExportRulesBundle(w http.ResponseWriter, r *http.Request) {

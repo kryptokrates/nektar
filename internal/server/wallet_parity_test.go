@@ -69,7 +69,8 @@ func TestWalletFullParityHTTPMCPAndBRC29Packet(t *testing.T) {
 		ClearanceLevel: DefaultDockedAppClearance,
 	})
 	for _, act := range []string{
-		"wallet", "sync", "utxos", "baskets", "actions", "ledger",
+		"wallet", "handle", "connections", "connectWallet", "topup", "withdraw", "contextKey",
+		"sync", "utxos", "baskets", "actions", "ledger",
 		"payments", "lowAlert", "import", "send", "sweep", "consolidate", "fuel",
 	} {
 		if _, err := aliceTB.ExecNodeMECE(dockCtx, MCPNodeInput{Action: act, To: "1111111111111111111114oLvT2", Sats: 100}); !errors.Is(err, errToolForbidden) {
@@ -182,5 +183,104 @@ func TestWalletFullParityHTTPMCPAndBRC29Packet(t *testing.T) {
 	balAfterDry, _ := bobPort.Balance(ctx)
 	if balAfterDry.SpendableSats != balBeforeDry.SpendableSats || balAfterDry.InternalizedSats != 4200 {
 		t.Fatalf("dry-run sweep mutated Bob balance: before=%+v after=%+v", balBeforeDry, balAfterDry)
+	}
+
+	// 4. LightBSV BRC-100 Connections Parity: serve Alice's embedded BRC-100 wallet over wirewallet,
+	// link Bob via POST /v1/wallet/connections, top-up via MCP node(action=topup), withdraw/remit via
+	// POST /v1/wallet/withdraw, and derive unlinkable Space contextkey via GET /v1/wallet/context-key!
+	wireAlice := httptest.NewServer(alicePort.Engine().WireHandler())
+	defer wireAlice.Close()
+
+	reqConn, _ := http.NewRequestWithContext(ctx, http.MethodPost, tsBob.URL+"/v1/wallet/connections", strings.NewReader(`{"url":"`+wireAlice.URL+`"}`))
+	reqConn.Header.Set("Authorization", "Bearer bob-op")
+	reqConn.Header.Set("Content-Type", "application/json")
+	respConn, err := tsBob.Client().Do(reqConn)
+	if err != nil || respConn.StatusCode != http.StatusOK {
+		t.Fatalf("POST /v1/wallet/connections failed: status=%v err=%v", respConn, err)
+	}
+	_ = respConn.Body.Close()
+
+	if _, err := bobTB.ExecNodeMECE(opCtx, MCPNodeInput{Action: "topup", Sats: 6400, Description: "LightBSV walletfund topup"}); err != nil {
+		t.Fatalf("bob node(topup): %v", err)
+	}
+	aliceBeforeRemit, _ := alicePort.Balance(ctx)
+	reqWd, _ := http.NewRequestWithContext(ctx, http.MethodPost, tsBob.URL+"/v1/wallet/withdraw", strings.NewReader(`{"sats":2100,"description":"LightBSV walletfund remit"}`))
+	reqWd.Header.Set("Authorization", "Bearer bob-op")
+	reqWd.Header.Set("Content-Type", "application/json")
+	respWd, err := tsBob.Client().Do(reqWd)
+	if err != nil || respWd.StatusCode != http.StatusOK {
+		t.Fatalf("POST /v1/wallet/withdraw failed: status=%v err=%v", respWd, err)
+	}
+	_ = respWd.Body.Close()
+	aliceAfterRemit, _ := alicePort.Balance(ctx)
+	if aliceAfterRemit.InternalizedSats != aliceBeforeRemit.InternalizedSats+2100 {
+		t.Fatalf("expected Alice to internalize +2100 sats via walletfund.Remit, before=%+v after=%+v", aliceBeforeRemit, aliceAfterRemit)
+	}
+
+	reqCK, _ := http.NewRequestWithContext(ctx, http.MethodGet, tsBob.URL+"/v1/wallet/context-key?space=project/nektar", nil)
+	reqCK.Header.Set("Authorization", "Bearer bob-op")
+	respCK, err := tsBob.Client().Do(reqCK)
+	if err != nil || respCK.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/wallet/context-key failed: status=%v err=%v", respCK, err)
+	}
+	var ckDoc map[string]any
+	_ = json.NewDecoder(respCK.Body).Decode(&ckDoc)
+	_ = respCK.Body.Close()
+	if ckDoc["label"] != "nektar/space/project/nektar" || ckDoc["publicKey"] == bobPort.IdentityPubHex() {
+		t.Fatalf("expected unlinkable nektar/space/project/nektar context key, got %+v", ckDoc)
+	}
+
+	// 5. bfinger @nektar.run handle snapshot, target normalization, and QR parity:
+	hInfo, _ := walDoc["handle"].(map[string]any)
+	if hInfo == nil || hInfo["domain"] != "nektar.run" || hInfo["claimed"] != false {
+		t.Fatalf("expected unclaimed @nektar.run handle summary in GET /v1/wallet, got %+v", walDoc["handle"])
+	}
+	reqHQR, _ := http.NewRequestWithContext(ctx, http.MethodGet, tsBob.URL+"/v1/wallet/qr?target=handle", nil)
+	reqHQR.Header.Set("Authorization", "Bearer bob-op")
+	respHQR, err := tsBob.Client().Do(reqHQR)
+	if err != nil || respHQR.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for unclaimed handle QR, got status=%v err=%v", respHQR, err)
+	}
+	_ = respHQR.Body.Close()
+
+	// Claim local bfinger handle (--skip-register) and verify GET /v1/wallet + /v1/wallet/qr?target=handle + normalizeBFingerTarget!
+	if _, err := bobTB.ExecHandle(opCtx, HandleToolInput{Action: "claim", Handle: "bob", Domain: "nektar.run", SkipRegister: true}); err != nil {
+		t.Fatalf("bob local handle claim: %v", err)
+	}
+	hShowRaw, err := bobTB.ExecNodeMECE(opCtx, MCPNodeInput{Action: "handle", HandleAction: "show"})
+	if err != nil {
+		t.Fatalf("bob node(handle show): %v", err)
+	}
+	if hShow, _ := hShowRaw.(map[string]any); hShow["acct"] != "bob@nektar.run" || hShow["claimed"] != true {
+		t.Fatalf("expected bob@nektar.run in node(handle show), got %+v", hShowRaw)
+	}
+	reqHQR2, _ := http.NewRequestWithContext(ctx, http.MethodGet, tsBob.URL+"/v1/wallet/qr?target=handle&format=json", nil)
+	reqHQR2.Header.Set("Authorization", "Bearer bob-op")
+	respHQR2, err := tsBob.Client().Do(reqHQR2)
+	if err != nil || respHQR2.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for claimed handle QR, got status=%v err=%v", respHQR2, err)
+	}
+	var hqrDoc map[string]any
+	_ = json.NewDecoder(respHQR2.Body).Decode(&hqrDoc)
+	_ = respHQR2.Body.Close()
+	if hqrDoc["payload"] != "bob@nektar.run" || !strings.Contains(hqrDoc["svg"].(string), "<svg") {
+		t.Fatalf("expected bob@nektar.run SVG QR, got %+v", hqrDoc)
+	}
+
+	// Verify normalizeBFingerTarget / resolveSendTarget preserves P2PKH & 66-hex keys while expanding @alice and bare alice -> alice@nektar.run!
+	if a, id, acct := resolveSendTarget("@Alice", "", ""); a != "" || id != "" || acct != "alice@nektar.run" {
+		t.Fatalf("resolveSendTarget(@Alice) = (%q,%q,%q), want acct=alice@nektar.run", a, id, acct)
+	}
+	if a, id, acct := resolveSendTarget("alice", "", ""); a != "" || id != "" || acct != "alice@nektar.run" {
+		t.Fatalf("resolveSendTarget(alice) = (%q,%q,%q), want acct=alice@nektar.run", a, id, acct)
+	}
+	if a, id, acct := resolveSendTarget(aliceAddr, "", ""); a != aliceAddr || id != "" || acct != "" {
+		t.Fatalf("resolveSendTarget(P2PKH) misclassified address %q -> (%q,%q,%q)", aliceAddr, a, id, acct)
+	}
+	if a, id, acct := resolveSendTarget("bitcoin:"+aliceAddr+"?amount=0.01", "", ""); a != aliceAddr || id != "" || acct != "" {
+		t.Fatalf("resolveSendTarget(bitcoin:URI) = (%q,%q,%q), want addr=%q", a, id, acct, aliceAddr)
+	}
+	if a, id, acct := resolveSendTarget(bobPort.IdentityPubHex(), "", ""); a != "" || id != bobPort.IdentityPubHex() || acct != "" {
+		t.Fatalf("resolveSendTarget(66-hex) misclassified pubkey -> (%q,%q,%q)", a, id, acct)
 	}
 }

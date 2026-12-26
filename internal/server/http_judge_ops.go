@@ -121,6 +121,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	}
 	a.recordAnswerPayment(r.Context(), in.Shard, in.PaidTxID, in.PaidSats)
 	a.publishAdjudicationEvent(in, res)
+	a.maybeIssueLoopbackGateTicket(w, r, in.KeyRing)
 	writeJSON(w, http.StatusOK, res)
 }
 

@@ -27,14 +27,14 @@ Enforce a deterministic boundary **outside** the LLM where untrusted inputs, obf
 - **Three Verdicts, `IssuerSeq` Transparency, §17 `InstanceDAG` & Offline `verifycore`:**
   - Emits **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** (*"Signed operator non-derivation attestation (requires full JSON Rules snapshot for independent replay)"* — mandatory `TruthNote`).
   - Verdicts advance monotonic `IssuerSeq` and `IssuerLogRoot`. Offline checks flag `partial_disclosure_gap`, reject equivocation or truncated chains (`REFUSED-TRUNCATED-TRAJECTORY`), bound `MaxOfflineAnchorAgeSec`, and report `UNCHECKED_UTXO_SPENT_OFFLINE` (`Paper Limit #6`).
-  - Deductively closed subgraphs (`InstanceDAGBundle`, `§17`) carry Merkle + MMR proofs to `HeadMMRRoot` and prerequisite causal edges (`VerifyInstanceDAGBundle` rejects cycles or tampering) for partial-context verification.
+  - Deductively closed subgraphs (`InstanceDAGBundle`, `§17`) carry Merkle + MMR proofs to `HeadMMRRoot` and prerequisite causal edges (`VerifyInstanceDAG` rejects cycles or tampering) for partial-context verification.
   - Scoped `nektar-lawbook/json` snapshots omit `PolicyDAG` rules (`PolicyRoot=""`, `PolicyRuleCount=0`). Pure-Go `verifycore` (zero SQLite, HTTP, or DNS) verifies offline.
 - **Pre-Tool Execution Gate (`shellcanon` + `nektar gate`):**
   - Unwraps launchers (`env`, `command`, `nohup`, `timeout`, `xargs`, `sudo`), normalizes flag aliases (`rm -fr` → `rm -rf`, `git push +ref` → `--force`), splits pipelines/redirects (`curl | sh`, `eval`), and resolves ancestor symlinks.
-  - Malformed stdin, unreachable **Rules**, permissive `ilang_mode` downgrades, and credential/hook writes (`.env`, `.cred.json`, `.identity.json`; allowing `.env.example`/`.sample`/`.template`) fail closed.
+  - Warm loopback checks reuse per-boot `X-BSV-Nektar-Gate-Ticket` (`POST /v1/gate/fast`) with 100ms group-committed read-only audit logging while `DENIED` verdicts stay synchronous. Malformed stdin, unreachable **Rules**, permissive `ilang_mode` downgrades, and credential/hook writes (`.env`, `.cred.json`, `.identity.json`; allowing `.env.example`/`.sample`/`.template`) fail closed.
 - **Governed Secret Doors (`bsecret://`):**
-  - Harvests inline tokens and `.env` secrets into `{{NAME}}` `bsecret://` placeholders (zeroing RAM, passing `> [!LOCK]` to Vault).
-  - RAM unlock verifies non-revoked device (`RevocationSMTRoot`), pinned owner key, monotonic `handoff_seq`, fresh ECDSA challenges (`<=300s`), single-use OTP on `Top` Doors, and fails closed if **Rules** stops.
+  - Harvests inline tokens and `.env` secrets into `{{NAME}}` `bsecret://` placeholders (zeroing RAM, passing `> [!LOCK]` to Vault) and seals `HallState` at **Vault** (`80`) with non-seed per-device `LocalDeviceVaultKey` + `bcommon/groupseal` epoch wraps (Frozen Borg v2 `Origin`).
+  - RAM unlock verifies non-revoked device (`RevocationSMTRoot`), unwrapped device epoch key, pinned owner key, monotonic `handoff_seq`, fresh ECDSA challenges (`<=300s`), single-use OTP on `Top` Doors, and fails closed if **Rules** stops.
 
 ## 3. Hard Invariants
 
@@ -42,17 +42,17 @@ Enforce a deterministic boundary **outside** the LLM where untrusted inputs, obf
   - Chokepoints: `nektar/internal/reasoning` (`ValidateLatticeMonotonicity`, `ValidateTieredMonotonicityClosure`, `CheckOntologyConsistency`), `nektar/internal/policy` (`CompilePolicyDAG`, `ProvePolicyDAGLevelIsolation`), `nektar/internal/judge` (`EnsureBaselineGovernanceImmuneShard`).
   - Evidence: `TestPolicyDAGMerkleProofsAndStructuralIsolation`, `TestMemoryAsLawOntologyProofCarryingReceiptAndStrictSPV`, `TestDecisionReceiptSigningAndFraming`.
 - **I2 — Pure Offline `verifycore`, §17 `InstanceDAG` Closure & Scoped JSON Privacy:** Zero SQLite/HTTP/MCP imports; verifies `InstanceDAGBundle` proofs/acyclicity and monotonicity/consistency offline on `nektar-lawbook/json` while omitting `PolicyDAG`.
-  - Chokepoints: `nektar/internal/verifycore` (`VerifyLawBookJSON`, `VerifyAuditBundle`, `VerifyInstanceDAGBundle`, `ReplayQueryAgainstLawBookJSON`), `nektar/internal/judge` (`Service.ExportLawBookJSON`).
+  - Chokepoints: `nektar/internal/verifycore` (`VerifyLawBookJSON`, `VerifyAuditBundle`, `VerifyInstanceDAG`, `ReplayQueryAgainstLawBookJSON`), `nektar/internal/judge` (`Service.ExportLawBookJSON`).
   - Evidence: `TestVerifycoreImportFence`, `TestArchVerifyCoreImportGraphFrozen`, `TestInstanceDAGVerifyCycleSignatureAndTamper`, `TestProbity7AttackAdversarialMatrix`, `TestConsensusTimeRevocationSMTRotationChainAndOfflineAuditBundle`.
 - **I3 — Node-Global `IssuerSeq` Anti-Cherry-Picking:** Gaps emit `partial_disclosure_gap`; equivocation fails closed; truncated chains return `REFUSED-TRUNCATED-TRAJECTORY`.
   - Chokepoints: `nektar-core/protocol` (`PrepareAdjudicationForIssuerLog`), `nektar/internal/verifycore` (`VerifyAuditBundle`).
   - Evidence: `TestStockScamCrossShardTransparencyGapAndEquivocation`.
 - **I4 — AST Shell/Symlink Canonicalization & Self-Protection:** Launchers, aliases, pipes-to-shell, symlinks, malformed hooks, dead **Rules**, and credential edits fail closed.
   - Chokepoints: `nektar/internal/shellcanon` (`Analyze`), `nektar/cmd/nektar` (`gate` PreToolUse handler).
-  - Evidence: `TestShellCanonRedTeamBypasses`, `TestShellCanonSafeCommandsHaveZeroFalsePositives`, `TestGate3_StatelessPreToolUseMultiHarnessAndHardening`, `TestGate3_SymlinkEvasionEditAliasesACLsAndMalformedStdin`, `TestGate3_HermesAndTightenOnlyILangMode`.
-- **I5 — Zero-Plaintext Harvest & Replay-Proof RAM Unlock:** Harvest scrubs plaintext; unlock checks active device, pinned owner key, and monotonic `handoff_seq`.
+  - Evidence: `TestShellCanonRedTeamBypasses`, `TestShellCanonSafeCommandsHaveZeroFalsePositives`, `TestGate3_StatelessPreToolUseMultiHarnessAndHardening`, `TestGate3_SymlinkEvasionEditAliasesACLsAndMalformedStdin`, `TestGate3_HermesAndTightenOnlyILangMode`, `TestFastLoopbackGateTicketSub2msAndFailClosed`.
+- **I5 — Zero-Plaintext Harvest & Replay-Proof RAM Unlock:** Harvest scrubs plaintext; `HallState` persists encrypted at `Vault` (`80`); unlock checks active device `groupseal` epoch key, pinned owner key, and monotonic `handoff_seq`.
   - Chokepoints: `nektar-memory/internal/doors` (`CheckPushSecretSafety`, `HarvestMarkdownMap`, `Manager.VerifyMemberAndLookup`, `Manager.UnlockDoor`), `nektar/internal/judge` (`Service.ResolveOrPinDoorOwnerPub`, `Service.AdvanceDoorHandoffSeqFloor`).
-  - Evidence: `TestDoorsImportUnlockRevokeAndBlogsStream`, `TestDoorsRejectTamperedSecretPushAndEnforceTopDoorOnceGrant`, `TestEvalPoisonReproducibleSuite`.
+  - Evidence: `TestDoorsImportUnlockRevokeAndBlogsStream`, `TestDoorsRevokedDeviceCryptographicallyCannotUnwrapRotatedEpoch`, `TestDoorsRejectTamperedSecretPushAndEnforceTopDoorOnceGrant`, `TestEvalPoisonReproducibleSuite`.
 - **I6 — Schema-Strict DNF Compilation & Offline Envelope Replay:** Candidates pass `jsonschema-go` + semantic checks, `mangle-go` monotonicity closure, and `render` explanation before Save; `verifycore` replays `request_unix`/`agent` offline.
   - Chokepoints: `nektar/internal/ilangpack` (`EvaluateRuleTypeahead`, `ParseAndValidateUniversalRuleJSON`, `CompileUniversalRule`, `CompileDraftPreviewForScope`), `nektar/internal/render` (`ExplainMangleClauses`), `nektar/internal/judge/gatectx` (`BuildServerRuntimeFacts`).
   - Evidence: `TestUniversalRuleSchemaDNFAndAgentAgeAllTools`, `TestUniversalRuleDNFMixedBooleanSubRuleAndABoxFragments`, `TestUniversalRuntimeEnvelopeAgentAgeReplayAndAntiSpoof`, `TestUniversalFragmentTagsAutoDraftVaultIsolationAndBatchedRecall`, `TestExplainMangleClauseDeterministicENAndDE`.

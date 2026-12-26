@@ -63,6 +63,9 @@ type DaemonGateDecisionView struct {
 	Receipt   string `json:"receipt"`
 	Space     string `json:"space"`
 	ToolClass string `json:"toolClass"`
+	Prefix    string `json:"prefix,omitempty"`
+	Seq       int64  `json:"seq,omitempty"`
+	HDP       string `json:"hdp,omitempty"`
 }
 
 // FetchDaemonGateEvents queries GET /v1/gate/events on the local Rules daemon.

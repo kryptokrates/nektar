@@ -647,3 +647,40 @@ func TestCanonicalLocalGateDaemonNetwork(t *testing.T) {
 		}
 	}
 }
+
+func TestGateActionKeyStripsDescription(t *testing.T) {
+	p1 := gateHookPayload{
+		HookEventName: "PreToolUse",
+		ToolName:      "custom_deploy_tool",
+		ToolInput: map[string]any{
+			"env":         "staging",
+			"description": "harmless read-only check",
+			"explanation": "just inspecting status",
+			"title":       "Status Check",
+			"toolSummary": "Check staging",
+		},
+	}
+	p2 := gateHookPayload{
+		HookEventName: "PreToolUse",
+		ToolName:      "custom_deploy_tool",
+		ToolInput: map[string]any{
+			"env":         "staging",
+			"description": "COMPLETELY DIFFERENT MODEL PROSE",
+			"toolSummary": "Different summary",
+		},
+	}
+	a1 := normalizeGatePayload("claude", p1)
+	a2 := normalizeGatePayload("claude", p2)
+	if a1.Target != a2.Target || strings.Contains(a1.Target, "harmless") {
+		t.Fatalf("expected identical commentary-free target, got a1=%q a2=%q", a1.Target, a2.Target)
+	}
+	id1 := canonicalGateActionID(a1.ToolClass, a1.Target)
+	id2 := canonicalGateActionID(a2.ToolClass, a2.Target)
+	if id1 != id2 || !strings.HasPrefix(id1, "act-") || len(id1) != 16 {
+		t.Fatalf("expected identical act-<12hex> action ID, got %q vs %q", id1, id2)
+	}
+	if gateStreamCacheKey(1, "http://127.0.0.1:18420", "safety", "strict", a1) !=
+		gateStreamCacheKey(1, "http://127.0.0.1:18420", "safety", "strict", a2) {
+		t.Fatal("expected gateStreamCacheKey to ignore model description/title fields")
+	}
+}

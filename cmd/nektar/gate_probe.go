@@ -6,20 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
+
+	"github.com/kryptokrates/nektar/internal/connprobe"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// runGateSelfTest validates an agent's configured pre-tool credential and identity key
-// against the live Judge daemon over mutually authenticated BRC-104 without mutating state
-// or appending synthetic trigger log entries.
+// runGateSelfTest validates an agent's configured pre-tool credential, identity key, and KeyRing
+// against the live Judge daemon's /v1/adjudicate endpoint over mutually authenticated BRC-104
+// without mutating state or appending synthetic trigger log entries.
 func runGateSelfTest(effCred, effID, serverOverride, clientFlag string, stdout io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
@@ -38,11 +41,22 @@ func runGateSelfTest(effCred, effID, serverOverride, clientFlag string, stdout i
 	if targetServer == "" {
 		return errors.New("Judge daemon is not running")
 	}
+	targetShard := firstNonEmptyStr(bundle.Shard, "safety")
+	qP := reasoning.QuoteMangleString(bundle.PrincipalPubHex)
+	reqBody, _ := json.Marshal(map[string]any{
+		"shard":                targetShard,
+		"queryAtom":            fmt.Sprintf(`allow_tool(%s, "self_test", "connprobe")`, qP),
+		"prohibitionQueryAtom": fmt.Sprintf(`forbid_tool(%s, "self_test", "connprobe")`, qP),
+		"keyRing":              bundle.KeyRing,
+		"exportBundle":         false,
+	})
 
 	hc := &http.Client{Timeout: 3 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
-	resp, err := af.Fetch(ctx, strings.TrimRight(targetServer, "/")+"/v1/status", &authhttp.SimplifiedFetchRequestOptions{
-		Method: http.MethodGet,
+	resp, err := af.Fetch(ctx, strings.TrimRight(targetServer, "/")+"/v1/adjudicate", &authhttp.SimplifiedFetchRequestOptions{
+		Method:  http.MethodPost,
+		Headers: map[string]string{"Content-Type": "application/json"},
+		Body:    reqBody,
 	})
 	if err != nil {
 		return fmt.Errorf("Judge BRC-104 handshake failed: %w", err)
@@ -52,17 +66,16 @@ func runGateSelfTest(effCred, effID, serverOverride, clientFlag string, stdout i
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("Judge rejected agent credential (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	var st struct {
-		IdentityPub string `json:"identityPub"`
+	var adj struct {
+		Verdict string `json:"verdict"`
 	}
-	if json.Unmarshal(body, &st) == nil && strings.TrimSpace(st.IdentityPub) != "" && strings.TrimSpace(bundle.IssuerPubHex) != "" {
-		if !strings.EqualFold(strings.TrimSpace(st.IdentityPub), strings.TrimSpace(bundle.IssuerPubHex)) {
-			return errors.New("credential issuer key does not match running Judge daemon")
-		}
+	if err := json.Unmarshal(body, &adj); err != nil || strings.TrimSpace(adj.Verdict) == "" {
+		return errors.New("invalid Judge adjudication response during self-test")
 	}
 	out, _ := json.Marshal(map[string]any{
 		"ok":              true,
 		"harness":         harness,
+		"verdict":         adj.Verdict,
 		"principalPubHex": bundle.PrincipalPubHex,
 		"server":          targetServer,
 	})
@@ -70,106 +83,212 @@ func runGateSelfTest(effCred, effID, serverOverride, clientFlag string, stdout i
 	return nil
 }
 
-// isProtectTargetAppInstalled verifies that the target AI IDE or CLI binary actually exists on
-// real user machines so leftover `.cursor` or `.gemini` directories never trigger false positives.
+// isProtectTargetAppInstalled delegates to connprobe.ResolveHostAppPath on real user homes so
+// leftover config directories never arm or report uninstalled ghost clients.
 func isProtectTargetAppInstalled(home, targetID string) bool {
 	if !isRealProtectHome(home) {
 		return true
 	}
-	appData := os.Getenv("APPDATA")
-	if appData == "" {
-		appData = filepath.Join(home, "AppData", "Roaming")
-	}
-	localApp := os.Getenv("LOCALAPPDATA")
-	if localApp == "" {
-		localApp = filepath.Join(home, "AppData", "Local")
-	}
-	progFiles := os.Getenv("ProgramFiles")
-	if progFiles == "" {
-		progFiles = `C:\Program Files`
-	}
-	exeSuffix := ""
-	cmdSuffix := ""
-	if runtime.GOOS == "windows" {
-		exeSuffix = ".exe"
-		cmdSuffix = ".cmd"
-	}
-	hasAny := func(bins []string, paths []string, globs []string) bool {
-		for _, b := range bins {
-			if p, err := exec.LookPath(b); err == nil && p != "" {
-				return true
-			}
-		}
-		for _, p := range paths {
-			if st, err := os.Stat(p); err == nil {
-				if !st.IsDir() || (runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(p), ".app")) {
-					return true
-				}
-			}
-		}
-		for _, g := range globs {
-			if m, _ := filepath.Glob(g); len(m) > 0 {
-				return true
-			}
-		}
-		return false
-	}
+	return connprobe.ResolveHostAppPath(home, targetID) != ""
+}
 
-	switch strings.ToLower(strings.TrimSpace(targetID)) {
-	case "claude":
-		return hasAny([]string{"claude"}, []string{
-			filepath.Join(home, ".local", "bin", "claude"+exeSuffix),
-			filepath.Join(appData, "npm", "claude"+cmdSuffix),
-			filepath.Join(localApp, "Programs", "claude", "claude.exe"),
-		}, nil)
-	case "codex":
-		return hasAny([]string{"codex"}, []string{
-			filepath.Join(appData, "npm", "codex"+cmdSuffix),
-			filepath.Join(home, ".local", "bin", "codex"+exeSuffix),
-			filepath.Join(localApp, "Microsoft", "WindowsApps", "codex.exe"),
-			"/Applications/Codex.app",
-		}, []string{filepath.Join(progFiles, "WindowsApps", "OpenAI.Codex_*", "app", "*.exe")})
-	case "antigravity":
-		return hasAny([]string{"agy", "antigravity"}, []string{
-			filepath.Join(localApp, "Programs", "Antigravity", "Antigravity.exe"),
-			filepath.Join(localApp, "Programs", "antigravity", "Antigravity.exe"),
-			filepath.Join(localApp, "Programs", "Antigravity", "bin", "agy"+cmdSuffix),
-			filepath.Join(progFiles, "Antigravity", "Antigravity.exe"),
-			"/Applications/Antigravity.app",
-			filepath.Join(home, "Applications", "Antigravity.app"),
-			"/opt/Antigravity/antigravity",
-		}, nil)
-	case "cursor":
-		return hasAny([]string{"cursor"}, []string{
-			filepath.Join(localApp, "Programs", "cursor", "Cursor.exe"),
-			filepath.Join(localApp, "cursor", "Cursor.exe"),
-			filepath.Join(progFiles, "Cursor", "Cursor.exe"),
-			"/Applications/Cursor.app",
-			filepath.Join(home, "Applications", "Cursor.app"),
-			"/opt/Cursor/cursor",
-		}, nil)
-	case "gemini":
-		return hasAny([]string{"gemini"}, []string{
-			filepath.Join(appData, "npm", "gemini"+cmdSuffix),
-			filepath.Join(home, ".local", "bin", "gemini"+exeSuffix),
-		}, nil)
-	case "hermes":
-		hermesDir := resolveHermesDirForProtect(home)
-		return hasAny([]string{"hermes"}, []string{
-			filepath.Join(hermesDir, "hermes-agent", ".hermes", "bin", "hermes"+exeSuffix),
-			filepath.Join(hermesDir, "bin", "hermes"+exeSuffix),
-			filepath.Join(hermesDir, "hermes"+exeSuffix),
-			filepath.Join(home, ".hermes", "bin", "hermes"+exeSuffix),
-			filepath.Join(home, ".local", "bin", "hermes"+exeSuffix),
-		}, nil)
-	case "openbot":
-		return hasAny([]string{"openbot"}, []string{
-			filepath.Join(localApp, "Programs", "OpenBot", "OpenBot.exe"),
-			filepath.Join(localApp, "OpenBot", "OpenBot.exe"),
-			filepath.Join(progFiles, "OpenBot", "OpenBot.exe"),
-			"/Applications/OpenBot.app",
-		}, nil)
-	default:
-		return true
+func resolveDevinDirForProtect(home string) string {
+	if runtime.GOOS == "windows" {
+		if isRealProtectHome(home) {
+			if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+				return filepath.Join(appData, "devin")
+			}
+		}
+		return filepath.Join(home, "AppData", "Roaming", "devin")
 	}
+	return filepath.Join(home, ".config", "devin")
+}
+
+func filterAntigravityHookGroup(item any) (cleaned any, keepItem, removedGate bool) {
+	m, okM := item.(map[string]any)
+	if !okM {
+		return item, true, false
+	}
+	inner, okI := m["hooks"].([]any)
+	if !okI {
+		if cmd, okC := m["command"].(string); okC && isNektarGateHookCommand(cmd) {
+			return nil, false, true
+		}
+		return item, true, false
+	}
+	var keptInner []any
+	removed := false
+	for _, h := range inner {
+		if hm, okH := h.(map[string]any); okH {
+			if cmd, okC := hm["command"].(string); okC && isNektarGateHookCommand(cmd) {
+				removed = true
+				continue
+			}
+		}
+		keptInner = append(keptInner, h)
+	}
+	if len(keptInner) == 0 {
+		return nil, false, removed
+	}
+	cp := maps.Clone(m)
+	cp["hooks"] = keptInner
+	return cp, true, removed
+}
+
+func mergeAntigravityGateHookFile(path, cmdStr string, remove bool) (bool, error) {
+	doc := make(map[string]any)
+	var origBytes []byte
+	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Antigravity hooks.json
+		origBytes = raw
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("parse %s: %w", path, err)
+		}
+	} else if remove {
+		return false, nil
+	}
+	nektarMap, _ := doc["nektar"].(map[string]any)
+	if nektarMap == nil {
+		if remove {
+			return false, nil
+		}
+		nektarMap = map[string]any{"enabled": true}
+	}
+	var kept []any
+	hadExisting := false
+	if existing, ok := nektarMap["PreToolUse"].([]any); ok {
+		for _, item := range existing {
+			cleaned, keepItem, removed := filterAntigravityHookGroup(item)
+			if removed {
+				hadExisting = true
+			}
+			if keepItem {
+				kept = append(kept, cleaned)
+			}
+		}
+	}
+	if remove {
+		if !hadExisting {
+			return false, nil
+		}
+		if len(kept) == 0 {
+			delete(nektarMap, "PreToolUse")
+		} else {
+			nektarMap["PreToolUse"] = kept
+		}
+	} else {
+		gateEntry := map[string]any{
+			"matcher": "*",
+			"hooks":   []any{map[string]any{"type": "command", "command": cmdStr, "timeout": 10}},
+		}
+		nektarMap["PreToolUse"] = append([]any{gateEntry}, kept...)
+	}
+	doc["nektar"] = nektarMap
+	return writeJSONConfigIfChanged(path, doc, origBytes)
+}
+
+// mergeDevinGateHookFile writes Devin's hooks.v1.json schema (top-level PreToolUse array).
+func mergeDevinGateHookFile(path, cmdStr string, remove bool) (bool, error) {
+	doc := make(map[string]any)
+	var origBytes []byte
+	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Devin hooks.v1.json
+		origBytes = raw
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("parse %s: %w", path, err)
+		}
+	} else if remove {
+		return false, nil
+	}
+	var kept []any
+	hadExisting := false
+	if existing, ok := doc["PreToolUse"].([]any); ok {
+		for _, item := range existing {
+			cleaned, keepItem, removed := filterAntigravityHookGroup(item)
+			if removed {
+				hadExisting = true
+			}
+			if keepItem {
+				kept = append(kept, cleaned)
+			}
+		}
+	}
+	if remove {
+		if !hadExisting {
+			return false, nil
+		}
+		if len(kept) == 0 {
+			delete(doc, "PreToolUse")
+		} else {
+			doc["PreToolUse"] = kept
+		}
+	} else {
+		gateEntry := map[string]any{
+			"matcher": ".*",
+			"hooks":   []any{map[string]any{"type": "command", "command": cmdStr}},
+		}
+		doc["PreToolUse"] = append([]any{gateEntry}, kept...)
+	}
+	return writeJSONConfigIfChanged(path, doc, origBytes)
+}
+
+func filterWindsurfHookEntries(raw any) (kept []any, hadGate bool) {
+	existing, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	for _, item := range existing {
+		if m, okM := item.(map[string]any); okM {
+			sc, _ := m["script"].(string)
+			cm, _ := m["command"].(string)
+			if isNektarGateHookCommand(sc) || isNektarGateHookCommand(cm) {
+				hadGate = true
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	return kept, hadGate
+}
+
+// mergeWindsurfGateHookFile writes Windsurf Cascade Hooks (`pre_run_command`, `pre_write_code`, `pre_mcp_tool_use`).
+func mergeWindsurfGateHookFile(path, cmdStr string, remove bool) (bool, error) {
+	doc := make(map[string]any)
+	var origBytes []byte
+	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Windsurf hooks.json
+		origBytes = raw
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("parse %s: %w", path, err)
+		}
+	} else if remove {
+		return false, nil
+	}
+	hooksMap, _ := doc["hooks"].(map[string]any)
+	if hooksMap == nil {
+		if remove {
+			return false, nil
+		}
+		hooksMap = make(map[string]any)
+	}
+	hadAny := false
+	for _, evKey := range []string{"pre_run_command", "pre_write_code", "pre_mcp_tool_use"} {
+		kept, hadGate := filterWindsurfHookEntries(hooksMap[evKey])
+		hadAny = hadAny || hadGate
+		switch {
+		case remove && len(kept) == 0:
+			delete(hooksMap, evKey)
+		case remove:
+			hooksMap[evKey] = kept
+		default:
+			entry := map[string]any{"name": "nektar-gate", "command": cmdStr, "script": cmdStr, "enabled": true}
+			hooksMap[evKey] = append([]any{entry}, kept...)
+		}
+	}
+	if remove && !hadAny {
+		return false, nil
+	}
+	if len(hooksMap) == 0 {
+		delete(doc, "hooks")
+	} else {
+		doc["hooks"] = hooksMap
+	}
+	return writeJSONConfigIfChanged(path, doc, origBytes)
 }

@@ -295,7 +295,10 @@ func (a *syncP2PAdapter) ApplyIncomingEnvelope(ctx context.Context, senderPub, f
 			a.w.applySyncedPolicy(ctx, env.PolicyName, env.PolicyRules)
 		}
 	case "shard_delta":
-		_, conf := a.w.applySyncedShardDelta(ctx, env)
+		_, conf, rErr := a.w.applySyncedShardDelta(ctx, env)
+		if rErr != nil {
+			return rErr
+		}
 		if conf != nil {
 			return errors.New(conf.Reason)
 		}

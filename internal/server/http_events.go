@@ -28,22 +28,28 @@ func (a *App) publishAdjudicationEvent(in judge.AdjudicateInput, res *judge.Adju
 	}
 	agent := ""
 	toolClass := ""
+	isGateCall := false
 	if len(in.ContextAttrs) > 0 {
 		agent = strings.TrimSpace(in.ContextAttrs["gate_harness"])
 		toolClass = strings.TrimSpace(in.ContextAttrs["gate_tool_class"])
+		isGateCall = agent != "" || toolClass != ""
 	}
 	if agent == "" {
 		agent = "judge"
 	}
+	verdictLower := strings.ToLower(string(res.Verdict))
+	nowUnix := time.Now().Unix()
 	payload := map[string]any{
 		"agent":        agent,
 		"shard":        res.Shard,
+		"ruleSpace":    res.Shard,
 		"verdict":      string(res.Verdict),
+		"decision":     string(res.Verdict),
 		"toolClass":    toolClass,
 		"derivedTier":  res.DerivedTier,
 		"denialSource": res.DenialSource,
 		"escalationId": res.EscalationID,
-		"atUnix":       time.Now().Unix(),
+		"atUnix":       nowUnix,
 	}
 	if res.ReceiptToken != "" {
 		tok := res.ReceiptToken
@@ -52,7 +58,10 @@ func (a *App) publishAdjudicationEvent(in judge.AdjudicateInput, res *judge.Adju
 		}
 		payload["receipt"] = tok
 	}
-	bus.Publish("adjudication:"+res.Shard, strings.ToLower(string(res.Verdict)), payload)
+	bus.Publish("adjudication:"+res.Shard, verdictLower, payload)
+	if isGateCall {
+		bus.Publish("gate", verdictLower, payload)
+	}
 }
 
 func (a *App) handleJudgeEventsSSE(w http.ResponseWriter, r *http.Request) {

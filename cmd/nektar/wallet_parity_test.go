@@ -145,6 +145,12 @@ func TestWalletCLIFullParityAndLiveDaemonRouting(t *testing.T) {
 		{"kill-switch", "on", "--data-dir", bobDir, "--network", "memory"},
 		{"kill-switch", "status", "--data-dir", bobDir, "--network", "memory"},
 		{"kill-switch", "off", "--data-dir", bobDir, "--network", "memory"},
+		{"connections", "--probe=false", "--data-dir", bobDir, "--network", "memory"},
+		{"context-key", "project/nektar", "--data-dir", bobDir, "--network", "memory"},
+		{"connect", "--disconnect", "--data-dir", bobDir, "--network", "memory"},
+		{"handle", "claim", "bob", "--skip-register", "--data-dir", bobDir, "--network", "memory"},
+		{"handle", "show", "--data-dir", bobDir, "--network", "memory"},
+		{"address", "--handle", "--data-dir", bobDir, "--network", "memory"},
 	} {
 		out := captureOutput(t, func() {
 			if err := cmdWallet(argv); err != nil {

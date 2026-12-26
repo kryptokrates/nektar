@@ -58,7 +58,7 @@ func (a *App) buildMux() http.Handler {
 	a.registerMetricsRoutes(mux)
 	a.registerHeadlessRootRoute(mux)
 
-	return a.withSecurityHeaders(a.withMaxBodyGuard(a.withProtocolVersionGuard(a.withBrowserOriginGuard(mux))))
+	return a.withSecurityHeaders(a.withMaxBodyGuard(a.withProtocolVersionGuard(a.withBrowserOriginGuard(sysutil.WithHeldAnswersETag(mux)))))
 }
 
 func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
@@ -309,6 +309,7 @@ func (a *App) registerMemoryRESTRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /v1/freshness/watch", a.withOperatorAuth(http.HandlerFunc(a.handleFreshnessWatchDel)))
 	mux.Handle("GET /v1/verify/{token}", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.HandleFunc("OPTIONS /v1/verify/{token}", a.handleVerifyReceipt)
+	mux.Handle("/v1/memory/", a.withAuth(http.HandlerFunc(a.handleCompanionMemoryProxy)))
 }
 
 func (a *App) registerHubPolicyAndAutonomyRoutes(mux *http.ServeMux) {

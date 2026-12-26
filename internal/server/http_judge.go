@@ -57,6 +57,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	a.externalAdjudicateBatchHandler = adjBatchHandler
 	mux.Handle("POST /v1/adjudicate", a.withAdjudicateAuth(adjHandler))
 	mux.Handle("POST /v1/adjudicate/batch", a.withAdjudicateAuth(adjBatchHandler))
+	mux.HandleFunc("POST /v1/gate/fast", a.handleFastLoopbackGate)
 
 	// Output-as-a-Compiler standalone Glass Wall renderer
 	mux.Handle("POST /v1/render", a.withAuth(http.HandlerFunc(a.handleRenderCompile)))

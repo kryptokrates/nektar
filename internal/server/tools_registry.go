@@ -330,6 +330,9 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		"security": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return callTypedTool(ctx, raw, tb.ExecSecurityMECE)
 		},
+		"handle": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return callTypedTool(ctx, raw, tb.ExecHandle)
+		},
 		"store": tb.callStoreTool,
 	}
 }

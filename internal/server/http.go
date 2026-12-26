@@ -28,6 +28,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/server/fastlane"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 
 	"github.com/kryptokrates/nektar-core/spendguard"
@@ -104,6 +105,7 @@ type App struct {
 	closed    bool
 
 	auth104                        *auth104.Server
+	fastVault                      *fastlane.TicketVault
 	externalAdjudicateHandler      http.Handler
 	externalAdjudicateBatchHandler http.Handler
 	tunnelMu                       sync.Mutex
@@ -210,6 +212,7 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		sponsor:       newSponsorBreaker(),
 		tel:           tel,
 		metricsCache:  newTTLCache[string, []byte](4),
+		fastVault:     fastlane.NewTicketVault(),
 		verifyRateIPs: make(map[string][]int64),
 		verifySem:     make(chan struct{}, max(runtime.GOMAXPROCS(0), 4)),
 		faucetIPs:     make(map[string][]int64),

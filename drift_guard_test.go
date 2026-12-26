@@ -212,6 +212,18 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"Unified Console",
 		"Shared Brain",
 		"Shared Agent Brain",
+		"Agent Brain",
+		"Working Memory",
+		"Locked Vault",
+		"Access Zone",
+		"Access Zones",
+		"Handoff Key",
+		"Handoff Keys",
+		"Memory-Pack",
+		"Memory-Packs",
+		"Proof Card",
+		"Proof Cards",
+		"code-drift",
 		"Brain & Rules",
 		"Brain + Rules",
 		"Brain-Pack",
@@ -233,6 +245,40 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		for _, bad := range activeForbidden {
 			if strings.Contains(text, bad) {
 				t.Errorf("%s contains retired/broken pattern %q", filepath.ToSlash(rel), bad)
+			}
+		}
+	}
+
+	// Enforce arXiv:2506.13246v1 vocabulary across all active docs, website pages, skills, AND docs/specs/*.md.
+	vocabTargets := append([]string(nil), activeTargets...)
+	if specDocs, gErr := filepath.Glob("docs/specs/*.md"); gErr == nil {
+		vocabTargets = append(vocabTargets, specDocs...)
+	}
+	paperVocabularyForbidden := []string{
+		"Shared Brain",
+		"Shared Agent Brain",
+		"Agent Brain",
+		"Working Memory",
+		"Locked Vault",
+		"Access Zone",
+		"Access Zones",
+		"Handoff Key",
+		"Handoff Keys",
+		"Memory-Pack",
+		"Memory-Packs",
+		"Proof Card",
+		"Proof Cards",
+		"code-drift",
+	}
+	for _, rel := range vocabTargets {
+		raw, rErr := os.ReadFile(rel)
+		if rErr != nil {
+			t.Fatalf("read %s: %v", rel, rErr)
+		}
+		text := string(raw)
+		for _, bad := range paperVocabularyForbidden {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s contains pre-arXiv:2506.13246v1 drifted vocabulary %q", filepath.ToSlash(rel), bad)
 			}
 		}
 	}
@@ -279,6 +325,19 @@ func TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints(t *testing.T) {
 		"Brain Space",
 		"Brain-Pack",
 		"Nektar Brain",
+		"Shared Brain",
+		"Agent Brain",
+		"Working Memory",
+		"Locked Vault",
+		"Access Zone",
+		"Access Zones",
+		"Handoff Key",
+		"Handoff Keys",
+		"Memory-Pack",
+		"Memory-Packs",
+		"Proof Card",
+		"Proof Cards",
+		"code-drift",
 		"assert_fact",
 		"commit_rule",
 		`ledger(action="instance_dag")`,

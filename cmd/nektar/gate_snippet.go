@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/pkg/proofgate"
 )
@@ -136,4 +137,33 @@ func cmdGateProxy(args []string) error {
 		return err
 	}
 	return nil
+}
+
+func cmdGateACP(args []string) error {
+	cfg, err := cli.ParseACPGateFlags(args, os.Stderr)
+	if err != nil {
+		return err
+	}
+	effCred := strings.TrimSpace(cfg.CredentialPath)
+	if effCred == "" {
+		effCred = resolveDefaultGateCredentialPath(detectGateHarness(cfg.ClientFlag, gateHookPayload{}))
+	}
+	worker := &gateStreamWorker{
+		clientFlag:     cfg.ClientFlag,
+		mode:           cfg.Mode,
+		modeExplicit:   cfg.ModeExplicit,
+		effCred:        effCred,
+		effID:          strings.TrimSpace(cfg.IdentityPath),
+		serverOverride: strings.TrimSpace(cfg.ServerURL),
+		ledgerOverride: strings.TrimSpace(cfg.Space),
+		hc:             &http.Client{Timeout: 15 * time.Second},
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return cli.RunGateACP(ctx, cfg, os.Stdin, os.Stdout, os.Stderr, func(_ context.Context, _ cli.ACPGateConfig, preToolJSON []byte) cli.ACPGateDecision {
+		dec := worker.evaluateRaw(preToolJSON)
+		allow := dec.Action == "allow"
+		recordGateTrigger(cfg.ClientFlag, allow, dec.Message, dec.Receipt)
+		return cli.ACPGateDecision{Allow: allow, Message: dec.Message, Receipt: dec.Receipt}
+	})
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -9,6 +10,16 @@ import (
 
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
+
+func decodeAndWriteWallet[In any](w http.ResponseWriter, r *http.Request, limit int64, strict bool, fn func(context.Context, In) (any, error)) {
+	var in In
+	if err := json.NewDecoder(io.LimitReader(r.Body, limit)).Decode(&in); err != nil && strict {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	out, err := fn(r.Context(), in)
+	writeWalletResult(w, out, err, http.StatusBadRequest)
+}
 
 func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {
 	out, err := a.toolbox.ExecWalletSync(r.Context())
@@ -23,82 +34,105 @@ func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (a *App) handleWalletConnect(w http.ResponseWriter, r *http.Request) {
+	decodeAndWriteWallet(w, r, 8192, true, func(ctx context.Context, in WalletBridgeInput) (any, error) {
+		return a.toolbox.ExecWalletConnect(ctx, in.URL, in.Disconnect)
+	})
+}
+
+func (a *App) handleWalletTopUp(w http.ResponseWriter, r *http.Request) {
+	decodeAndWriteWallet(w, r, 8192, true, func(ctx context.Context, in WalletBridgeInput) (any, error) {
+		return a.toolbox.ExecWalletTopUp(ctx, in.URL, in.Sats, in.Description)
+	})
+}
+
+func (a *App) handleWalletWithdraw(w http.ResponseWriter, r *http.Request) {
+	decodeAndWriteWallet(w, r, 8192, true, func(ctx context.Context, in WalletBridgeInput) (any, error) {
+		return a.toolbox.ExecWalletWithdraw(ctx, in.URL, in.Sats, in.Description)
+	})
+}
+
 func (a *App) handleWalletImport(w http.ResponseWriter, r *http.Request) {
-	var in WalletImportInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	out, err := a.toolbox.ExecWalletImport(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	decodeAndWriteWallet(w, r, 8<<20, true, func(ctx context.Context, in WalletImportInput) (any, error) {
+		return a.toolbox.ExecWalletImport(ctx, in)
+	})
 }
 
 func (a *App) handleWalletSend(w http.ResponseWriter, r *http.Request) {
-	var in WalletSendInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	out, err := a.toolbox.ExecWalletSend(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	decodeAndWriteWallet(w, r, 16384, true, func(ctx context.Context, in WalletSendInput) (any, error) {
+		return a.toolbox.ExecWalletSend(ctx, in)
+	})
 }
 
 func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
-	var in WalletSweepInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	res, err := a.toolbox.ExecWalletSweep(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	decodeAndWriteWallet(w, r, 16384, true, func(ctx context.Context, in WalletSweepInput) (any, error) {
+		return a.toolbox.ExecWalletSweep(ctx, in)
+	})
 }
 
 func (a *App) handleWalletConsolidate(w http.ResponseWriter, r *http.Request) {
-	var in nwallet.ConsolidateArgs
-	_ = json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in)
-	res, err := a.toolbox.ExecWalletConsolidate(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	decodeAndWriteWallet(w, r, 8192, false, func(ctx context.Context, in nwallet.ConsolidateArgs) (any, error) {
+		return a.toolbox.ExecWalletConsolidate(ctx, in)
+	})
 }
 
 func (a *App) handleWalletFuel(w http.ResponseWriter, r *http.Request) {
-	var in struct {
+	type fuelIn struct {
 		Target int    `json:"target"`
 		Sats   uint64 `json:"sats"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in)
-	out, err := a.toolbox.ExecWalletFuel(r.Context(), in.Target, in.Sats)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	decodeAndWriteWallet(w, r, 8192, false, func(ctx context.Context, in fuelIn) (any, error) {
+		return a.toolbox.ExecWalletFuel(ctx, in.Target, in.Sats)
+	})
 }
 
-func resolveSendTarget(to, toAddress, toIdentityKey string) (addr, idKey string) {
+func resolveSendTarget(to, toAddress, toIdentityKey string) (addr, idKey, handleAcct string) {
 	if toAddress != "" || toIdentityKey != "" {
-		return strings.TrimSpace(toAddress), strings.TrimSpace(toIdentityKey)
+		return strings.TrimSpace(toAddress), strings.TrimSpace(toIdentityKey), ""
 	}
 	t := strings.TrimSpace(to)
+	if after, ok := strings.CutPrefix(t, "bitcoin:"); ok {
+		rawAddr, _, _ := strings.Cut(after, "?")
+		return strings.TrimSpace(rawAddr), "", ""
+	}
 	if len(t) == 66 && (strings.HasPrefix(t, "02") || strings.HasPrefix(t, "03")) {
 		if _, err := hex.DecodeString(t); err == nil {
-			return "", t
+			return "", t, ""
 		}
 	}
-	return t, ""
+	if acct, ok := normalizeBFingerTarget(t); ok {
+		return "", "", acct
+	}
+	return t, "", ""
+}
+
+func normalizeBFingerTarget(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", false
+	}
+	if strings.HasPrefix(s, "@") {
+		rest := strings.TrimSpace(strings.TrimPrefix(s, "@"))
+		if rest == "" {
+			return "", false
+		}
+		if strings.Contains(rest, "@") {
+			return strings.ToLower(rest), true
+		}
+		return strings.ToLower(rest) + "@nektar.run", true
+	}
+	if strings.Contains(s, "@") {
+		return strings.ToLower(s), true
+	}
+	if len(s) > 32 || (len(s) > 24 && !strings.ContainsAny(s, "._-")) {
+		return "", false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isLowAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if !isLowAlphaNum && (i == 0 || (c != '.' && c != '_' && c != '-')) {
+			return "", false
+		}
+	}
+	return s + "@nektar.run", true
 }

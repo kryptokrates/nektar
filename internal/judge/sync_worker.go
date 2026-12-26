@@ -18,6 +18,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/sysutil"
+	"github.com/kryptokrates/nektar/internal/judge/auditring"
 )
 
 const (
@@ -88,8 +89,10 @@ type SyncWorker struct {
 	lastPullAt      int64
 	lastError       string
 	conflicts       []SyncConflict
-	rejectedCommits map[string]string // "shard|headCommit" -> reason (prevents repeated conflict spam on permanently invalid legacy shards)
-	syncingShards   map[string]int    // per-shard echo guard so importing shard X NEVER suppresses local edits to shard Y!
+	rejectedCommits map[string]string       // "shard|headCommit" -> reason (prevents repeated conflict spam on permanently invalid legacy shards)
+	poison          auditring.PoisonTracker // consecutive poison-frame strike tracker (quarantined after 5 strikes)
+	quietHeadSeq    map[string]uint64       // hubURL -> last observed Hub HeadSeq on quiet-flow polls (Paper 015 §10)
+	syncingShards   map[string]int     // per-shard echo guard so importing shard X NEVER suppresses local edits to shard Y!
 	syncingPolicy   atomic.Int32      // policy-only echo guard so applying policy NEVER suppresses local shard edits!
 	parentCtx       context.Context
 	loopCancel      context.CancelFunc
@@ -148,6 +151,7 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 		defaultHub:      defaultHubs,
 		onEvent:         onEvent,
 		rejectedCommits: make(map[string]string),
+		quietHeadSeq:    make(map[string]uint64),
 		syncingShards:   make(map[string]int),
 		dirtyCh:         make(chan string, 128),
 		policyDirtyCh:   make(chan struct{}, 8),
@@ -486,6 +490,8 @@ func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowRes
 	w.cfg = grp
 	w.conflicts = nil
 	clear(w.rejectedCommits)
+	w.poison.Reset()
+	clear(w.quietHeadSeq)
 	w.lastError = ""
 	rawCfg, err := w.snapshotConfigLocked()
 	w.mu.Unlock()

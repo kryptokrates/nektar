@@ -135,23 +135,9 @@ func walletImport(args []string) error {
 	if in.Packet == nil && in.BEEFHex == "" && in.TxID == "" {
 		return errors.New("usage: nektar wallet import --packet <file|json> | --beef <hex|@file> [--prefix <b64> --suffix <b64> --sender <pub>] | --txid <txid>")
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, lErr := callLiveWallet(info, http.MethodPost, "/v1/wallet/import", in)
-		if lErr != nil {
-			return lErr
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletImport(opCtx, in)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/import", body: in, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletImport(ctx, in)
+	})
 }
 
 func maybeWritePaymentPacketFile(out any, packetOutPath string) error {
@@ -232,153 +218,69 @@ func walletSweep(args []string) error {
 		return errors.New("usage: nektar wallet sweep --to <address|handle@domain|pubkey> [--dry-run] [--revoke-carriers]")
 	}
 	req := server.WalletSweepInput{
-		To:              strings.TrimSpace(*to),
-		DryRun:          *dryRun,
-		IncludeCarriers: *includeCarriers,
-		RevokeCarriers:  *revokeCarriers,
-		MaxPerTx:        *maxPerTx,
+		To: strings.TrimSpace(*to), DryRun: *dryRun, IncludeCarriers: *includeCarriers,
+		RevokeCarriers: *revokeCarriers, MaxPerTx: *maxPerTx,
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/sweep", req)
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	res, err := tb.ExecWalletSweep(opCtx, req)
-	if err != nil {
-		return err
-	}
-	return printJSON(res)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/sweep", body: req, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletSweep(ctx, req)
+	})
 }
 
 func walletConsolidate(args []string) error {
 	fs := flag.NewFlagSet("wallet consolidate", flag.ContinueOnError)
-	below := fs.Uint64("below", 10_000, "Merge spendable UTXOs smaller than this satoshi amount")
-	maxIn := fs.Int("max", 100, "Maximum inputs per consolidation tx")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	below, maxIn := fs.Uint64("below", 10_000, "Merge UTXOs below sats"), fs.Int("max", 100, "Max inputs")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
 	req := nwallet.ConsolidateArgs{BelowSats: *below, MaxInputs: *maxIn}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/consolidate", req)
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	res, err := tb.ExecWalletConsolidate(opCtx, req)
-	if err != nil {
-		return err
-	}
-	return printJSON(res)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/consolidate", body: req, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletConsolidate(ctx, req)
+	})
 }
 
 func walletFuel(args []string) error {
 	fs := flag.NewFlagSet("wallet fuel", flag.ContinueOnError)
-	target := fs.Int("target", 24, "Target number of spendable fuel UTXOs")
-	sats := fs.Uint64("sats", 2000, "Satoshis per fuel UTXO")
-	warmPostage := fs.Bool("warm-postage", true, "Also pre-mint nk/bb carrier postage trees when daemon is active")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	target, sats := fs.Int("target", 24, "Target fuel UTXOs"), fs.Uint64("sats", 2000, "Sats per fuel UTXO")
+	warmPostage := fs.Bool("warm-postage", true, "Pre-mint carrier postage trees")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/fuel", map[string]any{
-			"target":      *target,
-			"sats":        *sats,
-			"warmPostage": *warmPostage,
-		})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletFuel(opCtx, *target, *sats)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	body := map[string]any{"target": *target, "sats": *sats, "warmPostage": *warmPostage}
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/fuel", body: body, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletFuel(ctx, *target, *sats)
+	})
 }
 
 func walletPayments(args []string) error {
 	fs := flag.NewFlagSet("wallet payments", flag.ContinueOnError)
 	limit := fs.Int("limit", 50, "Max payment records")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodGet, fmt.Sprintf("/v1/wallet/payments?limit=%d", *limit), nil)
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletPayments(opCtx, *limit)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: fmt.Sprintf("/v1/wallet/payments?limit=%d", *limit), strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletPayments(ctx, *limit)
+	})
 }
 
 func walletLowAlert(args []string) error {
 	fs := flag.NewFlagSet("wallet low-alert", flag.ContinueOnError)
 	sats := fs.Uint64("sats", 0, "Low-balance alert threshold in satoshis (0 disables)")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/low-alert", map[string]any{"sats": *sats})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletSetLowAlert(opCtx, *sats)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/low-alert", body: map[string]any{"sats": *sats}, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletSetLowAlert(ctx, *sats)
+	})
 }
 
 func walletSpendGuard(args []string) error {
 	fs := flag.NewFlagSet("wallet spendguard", flag.ContinueOnError)
-	maxDay := fs.Uint64("max-day", 0, "Maximum daily spend cap in satoshis")
-	maxFee := fs.Uint64("max-fee", 0, "Maximum per-transaction fee cap in satoshis")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	maxDay, maxFee := fs.Uint64("max-day", 0, "Max daily spend sats"), fs.Uint64("max-fee", 0, "Max per-tx fee sats")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
@@ -386,23 +288,9 @@ func walletSpendGuard(args []string) error {
 		return walletStatus(args)
 	}
 	req := server.UpdateSpendGuardInput{MaxPerDaySats: *maxDay, MaxFeePerTxSats: *maxFee}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/spendguard", req)
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecUpdateSpendGuard(opCtx, req)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/spendguard", body: req, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecUpdateSpendGuard(ctx, req)
+	})
 }
 
 func walletKillSwitch(args []string) error {
@@ -529,4 +417,81 @@ func walletRecovery(args []string) error {
 	default:
 		return fmt.Errorf("unknown wallet recovery subcommand %q (use split|combine)", sub)
 	}
+}
+
+func walletConnections(args []string) error {
+	fs := flag.NewFlagSet("wallet connections", flag.ContinueOnError)
+	probe := fs.Bool("probe", true, "Probe local BSV Desktop (:3321) and bheaderd (:8090)")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
+	if _, err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	q := ""
+	if *probe {
+		q = "?probe=1"
+	}
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: "/v1/wallet/connections" + q, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletConnections(ctx, *probe)
+	})
+}
+
+func walletConnect(args []string) error {
+	fs := flag.NewFlagSet("wallet connect", flag.ContinueOnError)
+	urlFlag := fs.String("url", "", "BRC-100 wallet URL")
+	disconnect := fs.Bool("disconnect", false, "Clear linked external BRC-100 wallet")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
+	pos, err := parseInterspersedFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	target := strings.TrimSpace(*urlFlag)
+	if target == "" && len(pos) > 0 {
+		target = strings.TrimSpace(pos[0])
+	}
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/connections", body: server.WalletBridgeInput{URL: target, Disconnect: *disconnect}, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletConnect(ctx, target, *disconnect)
+	})
+}
+
+func walletTopUp(args []string) error    { return walletBridgeMove("topup", "/v1/wallet/topup", args) }
+func walletWithdraw(args []string) error { return walletBridgeMove("withdraw", "/v1/wallet/withdraw", args) }
+
+func walletBridgeMove(verb, route string, args []string) error {
+	fs := flag.NewFlagSet("wallet "+verb, flag.ContinueOnError)
+	sats := fs.Uint64("sats", 0, "Amount in satoshis")
+	urlFlag, desc := fs.String("url", "", "BRC-100 URL override"), fs.String("desc", "", "Description")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
+	if _, err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	if *sats == 0 {
+		return fmt.Errorf("usage: nektar wallet %s --sats <n> [--url <url>]", verb)
+	}
+	req := server.WalletBridgeInput{URL: strings.TrimSpace(*urlFlag), Sats: *sats, Description: strings.TrimSpace(*desc)}
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: route, body: req, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		if verb == "topup" {
+			return tb.ExecWalletTopUp(ctx, req.URL, req.Sats, req.Description)
+		}
+		return tb.ExecWalletWithdraw(ctx, req.URL, req.Sats, req.Description)
+	})
+}
+
+func walletContextKey(args []string) error {
+	fs := flag.NewFlagSet("wallet context-key", flag.ContinueOnError)
+	space := fs.String("space", "", "Space name (default: personal)")
+	dataDir, netName := fs.String("data-dir", "", "Data dir"), fs.String("network", "", "Network")
+	pos, err := parseInterspersedFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	sp := strings.TrimSpace(*space)
+	if sp == "" && len(pos) > 0 {
+		sp = strings.TrimSpace(pos[0])
+	}
+	if sp == "" {
+		sp = "personal"
+	}
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: "/v1/wallet/context-key?space=" + sp, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletContextKey(ctx, sp)
+	})
 }

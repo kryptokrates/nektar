@@ -23,7 +23,14 @@ type MCPNetworkInput struct {
 }
 
 type MCPNodeInput struct {
-	Action            string              `json:"action,omitempty" jsonschema:"status|wallet|fund|sync|utxos|baskets|actions|ledger|payments|lowAlert|import|send|sweep|consolidate|fuel|doctor|approvals|switchNetwork|updateSpendGuard|decideApproval"`
+	Action            string              `json:"action,omitempty" jsonschema:"status|wallet|handle|connections|connectWallet|topup|withdraw|contextKey|fund|sync|utxos|baskets|actions|ledger|payments|lowAlert|import|send|sweep|consolidate|fuel|doctor|approvals|switchNetwork|updateSpendGuard|decideApproval"`
+	Handle            string              `json:"handle,omitempty" jsonschema:"bfinger handle (<name> or <name>@nektar.run) for action=handle"`
+	HandleAction      string              `json:"handleAction,omitempty" jsonschema:"show|claim|resolve for action=handle"`
+	Domain            string              `json:"domain,omitempty" jsonschema:"Handle domain (default nektar.run)"`
+	WalletURL         string              `json:"walletUrl,omitempty" jsonschema:"External BRC-100 wallet URL (desktop / json+http://127.0.0.1:3321 / wirewallet / auth+https://)"`
+	Disconnect        bool                `json:"disconnect,omitempty" jsonschema:"Disconnect linked external BRC-100 wallet"`
+	Probe             bool                `json:"probe,omitempty" jsonschema:"Probe local BSV Desktop (:3321) and bheaderd (:8090)"`
+	Space             string              `json:"space,omitempty" jsonschema:"Space name for unlinkable bcommon/contextkey derivation"`
 	Faucet            bool                `json:"faucet,omitempty" jsonschema:"Testnet faucet drip"`
 	Sync              bool                `json:"sync,omitempty" jsonschema:"Sync wallet UTXOs"`
 	HubURL            string              `json:"hubUrl,omitempty" jsonschema:"Optional Hub URL for faucet"`
@@ -110,14 +117,26 @@ func (tb *Toolbox) ExecNodeMECE(ctx context.Context, in MCPNodeInput) (any, erro
 			return nil, err
 		}
 		return tb.BuildWalletSnapshot(ctx, true), nil
+	case "handle":
+		if err := tb.requireOperatorCallerAuth(ctx); err != nil {
+			return nil, err
+		}
+		return tb.ExecHandle(ctx, HandleToolInput{Action: in.HandleAction, Handle: in.Handle, Domain: in.Domain})
+	case "connections":
+		if in.Disconnect || strings.TrimSpace(in.WalletURL) != "" {
+			return tb.ExecWalletConnect(ctx, in.WalletURL, in.Disconnect)
+		}
+		return tb.ExecWalletConnections(ctx, in.Probe)
+	case "connectwallet":
+		return tb.ExecWalletConnect(ctx, in.WalletURL, in.Disconnect)
+	case "topup":
+		return tb.ExecWalletTopUp(ctx, in.WalletURL, in.Sats, in.Description)
+	case "withdraw":
+		return tb.ExecWalletWithdraw(ctx, in.WalletURL, in.Sats, in.Description)
+	case "contextkey":
+		return tb.ExecWalletContextKey(ctx, in.Space)
 	case "fund":
-		return tb.ExecFund(ctx, FundToolInput{
-			Faucet:     in.Faucet,
-			Sync:       in.Sync,
-			HubURL:     in.HubURL,
-			ImportTxID: firstNonEmpty(in.ImportTxID, in.TxID),
-			ImportBEEF: firstNonEmpty(in.ImportBEEF, in.BEEFHex),
-		})
+		return tb.ExecFund(ctx, FundToolInput{Faucet: in.Faucet, Sync: in.Sync, HubURL: in.HubURL, ImportTxID: firstNonEmpty(in.ImportTxID, in.TxID), ImportBEEF: firstNonEmpty(in.ImportBEEF, in.BEEFHex)})
 	case "sync":
 		return tb.ExecWalletSync(ctx)
 	case "utxos":
@@ -127,47 +146,23 @@ func (tb *Toolbox) ExecNodeMECE(ctx context.Context, in MCPNodeInput) (any, erro
 	case "actions":
 		return tb.ExecWalletActions(ctx, in.Limit)
 	case "ledger":
-		return tb.ExecWalletLedger(ctx, nwallet.LedgerFilter{
-			SinceUnix:   in.SinceUnix,
-			UntilUnix:   in.UntilUnix,
-			Direction:   in.Direction,
-			FiatRateUSD: in.FiatRateUSD,
-			Limit:       in.Limit,
-		})
+		return tb.ExecWalletLedger(ctx, nwallet.LedgerFilter{SinceUnix: in.SinceUnix, UntilUnix: in.UntilUnix, Direction: in.Direction, FiatRateUSD: in.FiatRateUSD, Limit: in.Limit})
 	case "payments":
 		return tb.ExecWalletPayments(ctx, in.Limit)
 	case "lowalert":
 		return tb.ExecWalletSetLowAlert(ctx, in.Sats)
 	case "import", "internalize":
 		return tb.ExecWalletImport(ctx, WalletImportInput{
-			TxID:              firstNonEmpty(in.TxID, in.ImportTxID),
-			BEEFHex:           firstNonEmpty(in.BEEFHex, in.ImportBEEF),
-			OutputIndex:       in.OutputIndex,
-			DerivationPrefix:  in.DerivationPrefix,
-			DerivationSuffix:  in.DerivationSuffix,
-			SenderIdentityKey: in.SenderIdentityKey,
-			Description:       in.Description,
-			Packet:            in.PaymentPacket,
+			TxID: firstNonEmpty(in.TxID, in.ImportTxID), BEEFHex: firstNonEmpty(in.BEEFHex, in.ImportBEEF),
+			OutputIndex: in.OutputIndex, DerivationPrefix: in.DerivationPrefix, DerivationSuffix: in.DerivationSuffix,
+			SenderIdentityKey: in.SenderIdentityKey, Description: in.Description, Packet: in.PaymentPacket,
 		})
 	case "send":
-		return tb.ExecWalletSend(ctx, WalletSendInput{
-			To:          in.To,
-			Sats:        in.Sats,
-			Description: in.Description,
-		})
+		return tb.ExecWalletSend(ctx, WalletSendInput{To: in.To, Sats: in.Sats, Description: in.Description})
 	case "sweep":
-		return tb.ExecWalletSweep(ctx, WalletSweepInput{
-			To:              in.To,
-			DryRun:          in.DryRun,
-			IncludeCarriers: in.IncludeCarriers,
-			RevokeCarriers:  in.RevokeCarriers,
-			MaxPerTx:        in.MaxInputs,
-		})
+		return tb.ExecWalletSweep(ctx, WalletSweepInput{To: in.To, DryRun: in.DryRun, IncludeCarriers: in.IncludeCarriers, RevokeCarriers: in.RevokeCarriers, MaxPerTx: in.MaxInputs})
 	case "consolidate":
-		return tb.ExecWalletConsolidate(ctx, nwallet.ConsolidateArgs{
-			BelowSats: in.BelowSats,
-			MaxInputs: in.MaxInputs,
-		})
+		return tb.ExecWalletConsolidate(ctx, nwallet.ConsolidateArgs{BelowSats: in.BelowSats, MaxInputs: in.MaxInputs})
 	case "fuel":
 		return tb.ExecWalletFuel(ctx, in.Target, in.Sats)
 	case "doctor":
@@ -175,20 +170,11 @@ func (tb *Toolbox) ExecNodeMECE(ctx context.Context, in MCPNodeInput) (any, erro
 	case "approvals":
 		return tb.ExecListApprovals(ctx)
 	case "switchnetwork":
-		return tb.ExecSwitchNetwork(ctx, SwitchNetworkInput{
-			Network: in.Network,
-		})
+		return tb.ExecSwitchNetwork(ctx, SwitchNetworkInput{Network: in.Network})
 	case "updatespendguard":
-		return tb.ExecUpdateSpendGuard(ctx, UpdateSpendGuardInput{
-			MaxPerDaySats:   in.MaxPerDaySats,
-			MaxFeePerTxSats: in.MaxFeePerTxSats,
-		})
+		return tb.ExecUpdateSpendGuard(ctx, UpdateSpendGuardInput{MaxPerDaySats: in.MaxPerDaySats, MaxFeePerTxSats: in.MaxFeePerTxSats})
 	case "decideapproval":
-		return tb.ExecDecideApproval(ctx, DecideApprovalInput{
-			ApprovalID:    in.ApprovalID,
-			Approve:       in.Approve,
-			SetKillSwitch: in.SetKillSwitch,
-		})
+		return tb.ExecDecideApproval(ctx, DecideApprovalInput{ApprovalID: in.ApprovalID, Approve: in.Approve, SetKillSwitch: in.SetKillSwitch})
 	default:
 		return nil, fmt.Errorf("node: unknown action %q", in.Action)
 	}

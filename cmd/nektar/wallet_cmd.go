@@ -31,6 +31,18 @@ func cmdWallet(args []string) error {
 		return nil
 	case "status":
 		return walletStatus(rest)
+	case "handle":
+		return cmdHandle(rest)
+	case "connections":
+		return walletConnections(rest)
+	case "connect":
+		return walletConnect(rest)
+	case "topup":
+		return walletTopUp(rest)
+	case "withdraw":
+		return walletWithdraw(rest)
+	case "context-key", "contextkey":
+		return walletContextKey(rest)
 	case "address":
 		return walletAddress(rest)
 	case "baskets":
@@ -74,30 +86,36 @@ func cmdWallet(args []string) error {
 }
 
 func printWalletUsage() {
-	fmt.Println(`nektar wallet — Pure-Go BRC-100 wallet, UTXO management & network profile
+	fmt.Println(`nektar wallet — Embedded BRC-100 wallet, @nektar.run handles & BSV Desktop bridge
 
-Subcommands:
-  nektar wallet status                                           Show confirmed/unproven/internalized/reserved balance, UTXOs by basket & fee rate
-  nektar wallet address [--qr] [--identity]                      Show P2PKH funding address, BRC-100 identity pubkey & optional terminal QR
+Basic Commands:
+  nektar wallet status                                           Show available balance, @nektar.run handle & payment summary
+  nektar wallet handle <show|claim <name>|resolve <name>>        Claim, inspect, or resolve a @nektar.run (bfinger) handle
+  nektar wallet address [--qr] [--handle] [--identity]           Show payment address, @nektar.run handle, or identity key & terminal QR
+  nektar wallet fund [--qr] [--faucet]                           Show payment QR or request free Testnet sats
+  nektar wallet send --to <name@nektar.run|addr|key> --sats <n>  Send sats to a @nektar.run handle, Bitcoin address, or identity key
+  nektar wallet import --packet <file> | --txid <txid>           Claim a received .payment.json file, AtomicBEEF, or mined txid
+  nektar wallet connect [desktop|url] [--disconnect]             Connect BSV Desktop (json+http://127.0.0.1:3321) or external BRC-100 app
+  nektar wallet topup --sats <n> [--url <url>]                   Add funds from your connected BSV Desktop / BRC-100 app
+  nektar wallet withdraw --sats <n> [--url <url>]                Withdraw sats directly back to your connected BSV Desktop / BRC-100 app
+  nektar wallet ledger [--format csv|json] [--since YYYY-MM-DD]  Export CSV or JSON transaction & Space anchor history
+
+Advanced & Custody Commands:
+  nektar wallet connections [--probe]                            Inspect LightBSV wirewallet endpoint, bheaderd & BRC-43 protocol metadata
+  nektar wallet context-key [space]                              Derive unlinkable per-Space BRC-43 public key (bcommon/contextkey)
   nektar wallet baskets                                          List stateful BRC-100 asset baskets (anchors, vaults, escrows, carriers)
-  nektar wallet utxos [--basket all|default|reserve|fuel]        List wallet UTXOs by basket, keyKind (brc29|fund|custom) and maturity
+  nektar wallet utxos [--basket all|default|reserve|fuel]        List raw UTXOs by basket, keyKind (brc29|fund|custom) and maturity
   nektar wallet actions [--limit 20]                             List recent BRC-100 actions and settlement status
-  nektar wallet ledger [--format csv|json] [--since YYYY-MM-DD]  Export accounting/tax CSV or JSON ledger joined with Space anchors
-  nektar wallet payments [--limit 50]                            Show settled payment summary and active low-balance alert threshold
-  nektar wallet low-alert --sats <n>                             Set low-balance alert threshold in satoshis (0 disables)
+  nektar wallet payments [--limit 50]                            Show settled payment telemetry and low-balance alert threshold
+  nektar wallet sync                                             Sync SPV proofs, external deposits & stale holds
+  nektar wallet sweep --to <dest> [--dry-run]                    Sweep all spendable funds with dry-run fee & chunk preview
+  nektar wallet consolidate [--below 10000] [--max 100]          Merge small fragmented coins into clean reserve outputs
+  nektar wallet fuel [--target 24] [--sats 2000]                 Pre-warm exact-denomination parallel fuel coins
   nektar wallet spendguard [--max-day <sats>] [--max-fee <sats>] Inspect or update SpendGuard daily & per-tx fee limits
-  nektar wallet kill-switch [on|off|status]                      Inspect or toggle SpendGuard emergency broadcast kill switch
-  nektar wallet sync                                             Sync external deposits, collect proofs, compact BEEFs & clean stale holds
-  nektar wallet fund [--qr] [--faucet]                           Show funding address / QR or request a Testnet faucet drip
-  nektar wallet import --packet <file|json> | --beef <hex|@file> [--prefix <b64> --suffix <b64> --sender <pub> --vout <n>] | --txid <txid>
-                                                                 Internalize a BRC-29 payment packet / remittance, BEEF, or mined txid
-  nektar wallet send --to <addr|handle|identityPub> --sats <n> [--packet-out <file.json>]
-                                                                 Send sats (P2PKH or BRC-29) and optionally save a BRC-29 payment packet
-  nektar wallet sweep --to <addr|handle|identityPub> [--dry-run] Sweep 100% of spendable funds (default+reserve+fuel, fund+BRC-29 keys)
-  nektar wallet consolidate [--below 10000] [--max 100]          Merge fragmented small UTXOs into clean reserve outputs
-  nektar wallet fuel [--target 64] [--sats 2000]                 Pre-warm exact-denomination fuel UTXOs for high-load bursts
-  nektar wallet recovery split|combine [--threshold 2 --shares 3] Shamir GF(256) k-of-n root seed threshold recovery (offline only)
-  nektar wallet network <main|test>                              Switch active BSV network profile (main :18420 <-> test :18430)`)
+  nektar wallet kill-switch [on|off|status]                      Inspect or toggle emergency outbound broadcast pause
+  nektar wallet low-alert --sats <n>                             Set low-balance reminder threshold in satoshis (0 disables)
+  nektar wallet network <main|test>                              Switch active BSV network profile (main :18420 <-> test :18430)
+  nektar wallet recovery split|combine [--threshold 2 --shares 3] Shamir 2-of-3 root-seed threshold backup (offline only)`)
 }
 
 func openOfflineWalletToolbox(ctx context.Context, netName, dataDir string) (*server.Toolbox, context.Context, func(), error) {
@@ -154,43 +172,64 @@ func callLiveWallet(info *server.DaemonInfo, method, path string, body any) (any
 	return out, nil
 }
 
-func walletStatus(args []string) error {
-	fs := flag.NewFlagSet("wallet status", flag.ContinueOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
-	if _, err := parseInterspersedFlags(fs, args); err != nil {
-		return err
-	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		if out, err := callLiveWallet(info, http.MethodGet, "/v1/wallet", nil); err == nil {
+type walletLiveCall struct {
+	method string
+	path   string
+	body   any
+	strict bool
+}
+
+func runWalletOp(dataDir, netName string, live walletLiveCall, offlineFn func(*server.Toolbox, context.Context) (any, error)) error {
+	if info, ok := detectDaemon(dataDir, netName); ok {
+		out, err := callLiveWallet(info, live.method, live.path, live.body)
+		if err == nil {
 			return printJSON(out)
 		}
+		if live.strict {
+			return err
+		}
 	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
+	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), netName, dataDir)
 	if err != nil {
 		return err
 	}
 	defer closeFn()
-	return printJSON(tb.BuildWalletSnapshot(opCtx, false))
+	out, err := offlineFn(tb, opCtx)
+	if err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func walletStatus(args []string) error {
+	fs := flag.NewFlagSet("wallet status", flag.ContinueOnError)
+	dataDir, netName := fs.String("data-dir", "", "Data directory override"), fs.String("network", "", "Network override")
+	if _, err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: "/v1/wallet"}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.BuildWalletSnapshot(ctx, false), nil
+	})
 }
 
 func walletAddress(args []string) error {
 	fs := flag.NewFlagSet("wallet address", flag.ContinueOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	dataDir, netName := fs.String("data-dir", "", "Data directory override"), fs.String("network", "", "Network override")
 	showQR := fs.Bool("qr", false, "Render scannable terminal QR code")
-	identityQR := fs.Bool("identity", false, "Render BRC-100 Identity Public Key QR instead of P2PKH funding URI")
+	handleQR := fs.Bool("handle", false, "Target claimed @nektar.run bfinger handle")
+	identityQR := fs.Bool("identity", false, "Target BRC-100 Identity Public Key")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
 
-	var netOut, addr, idPub string
+	var netOut, addr, idPub, handleAcct string
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
 		if out, err := callLiveWallet(info, http.MethodGet, "/v1/wallet", nil); err == nil {
 			if m, ok := out.(map[string]any); ok {
 				netOut, _ = m["network"].(string)
 				addr, _ = m["fundAddress"].(string)
 				idPub, _ = m["identityPub"].(string)
+				handleAcct, _ = m["handleAcct"].(string)
 			}
 		}
 	}
@@ -204,133 +243,72 @@ func walletAddress(args []string) error {
 		netOut, _ = snap["network"].(string)
 		addr, _ = snap["fundAddress"].(string)
 		idPub, _ = snap["identityPub"].(string)
+		handleAcct, _ = snap["handleAcct"].(string)
+	}
+	if *handleQR && handleAcct == "" {
+		return fmt.Errorf("no @nektar.run handle claimed yet (claim one with: nektar wallet handle claim <name>)")
 	}
 	uri := "bitcoin:" + addr
 	if *showQR {
-		payload := uri
-		heading := fmt.Sprintf("BSV %s Funding Address", strings.ToUpper(netOut))
-		if *identityQR && idPub != "" {
-			payload = idPub
-			heading = fmt.Sprintf("BSV %s BRC-100 Identity Key", strings.ToUpper(netOut))
+		payload, heading := uri, fmt.Sprintf("BSV %s Funding Address", strings.ToUpper(netOut))
+		switch {
+		case *handleQR:
+			payload, heading = handleAcct, fmt.Sprintf("Nektar %s Handle (@nektar.run)", strings.ToUpper(netOut))
+		case *identityQR && idPub != "":
+			payload, heading = idPub, fmt.Sprintf("BSV %s BRC-100 Identity Key", strings.ToUpper(netOut))
 		}
 		qr, err := sysutil.RenderTerminalQR(payload)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("\n%s\n", heading)
-		fmt.Print(qr)
-		fmt.Printf("Address  : %s\n", addr)
-		fmt.Printf("URI      : %s\n", uri)
-		fmt.Printf("Identity : %s\n", idPub)
+		fmt.Printf("\n%s\n%sHandle   : %s\nAddress  : %s\nURI      : %s\nIdentity : %s\n", heading, qr, handleAcct, addr, uri, idPub)
 		return nil
 	}
-	return printJSON(map[string]any{
-		"network":     netOut,
-		"fundAddress": addr,
-		"identityPub": idPub,
-		"uri":         uri,
-	})
+	return printJSON(map[string]any{"network": netOut, "handle": handleAcct, "fundAddress": addr, "identityPub": idPub, "uri": uri})
 }
 
 func walletBaskets(args []string) error {
 	fs := flag.NewFlagSet("wallet baskets", flag.ContinueOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	dataDir, netName := fs.String("data-dir", "", "Data directory override"), fs.String("network", "", "Network override")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodGet, "/v1/wallet/baskets", nil)
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletBaskets(opCtx)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: "/v1/wallet/baskets", strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletBaskets(ctx)
+	})
 }
 
 func walletUTXOs(args []string) error {
 	fs := flag.NewFlagSet("wallet utxos", flag.ContinueOnError)
-	basket := fs.String("basket", "all", "Basket filter: all|default|reserve|fuel|<custom>")
-	limit := fs.Int("limit", 100, "Max UTXOs to display")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	basket, limit := fs.String("basket", "all", "Basket filter"), fs.Int("limit", 100, "Max UTXOs")
+	dataDir, netName := fs.String("data-dir", "", "Data directory override"), fs.String("network", "", "Network override")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		if out, err := callLiveWallet(info, http.MethodGet, fmt.Sprintf("/v1/wallet/utxos?basket=%s&limit=%d", *basket, *limit), nil); err == nil {
-			return printJSON(out)
-		}
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletUTXOs(opCtx, *basket, *limit)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: fmt.Sprintf("/v1/wallet/utxos?basket=%s&limit=%d", *basket, *limit)}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletUTXOs(ctx, *basket, *limit)
+	})
 }
 
 func walletActions(args []string) error {
 	fs := flag.NewFlagSet("wallet actions", flag.ContinueOnError)
 	limit := fs.Int("limit", 20, "Max actions to display")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	dataDir, netName := fs.String("data-dir", "", "Data directory override"), fs.String("network", "", "Network override")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		if out, err := callLiveWallet(info, http.MethodGet, fmt.Sprintf("/v1/wallet/actions?limit=%d", *limit), nil); err == nil {
-			return printJSON(out)
-		}
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletActions(opCtx, *limit)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodGet, path: fmt.Sprintf("/v1/wallet/actions?limit=%d", *limit)}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletActions(ctx, *limit)
+	})
 }
 
 func walletSync(args []string) error {
 	fs := flag.NewFlagSet("wallet sync", flag.ContinueOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
+	dataDir, netName := fs.String("data-dir", "", "Data directory override"), fs.String("network", "", "Network override")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/sync", map[string]any{})
-		if err != nil {
-			return fmt.Errorf("live daemon sync failed (refusing concurrent local wallet open): %w", err)
-		}
-		return printJSON(out)
-	}
-	tb, opCtx, closeFn, err := openOfflineWalletToolbox(context.Background(), *netName, *dataDir)
-	if err != nil {
-		return err
-	}
-	defer closeFn()
-	out, err := tb.ExecWalletSync(opCtx)
-	if err != nil {
-		return err
-	}
-	return printJSON(out)
+	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/sync", body: map[string]any{}, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
+		return tb.ExecWalletSync(ctx)
+	})
 }

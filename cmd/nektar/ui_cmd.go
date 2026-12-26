@@ -244,7 +244,18 @@ func loadLocalAppGateDecisions() []localapp.GateDecision {
 				if e.Allow {
 					dec = "ALLOWED"
 				}
-				out = append(out, localapp.GateDecision{AtUnix: e.AtUnix, Agent: e.Agent, Decision: dec, RuleSpace: e.Space, ToolClass: e.ToolClass, Why: e.Reason, Receipt: e.Receipt})
+				out = append(out, localapp.GateDecision{
+					AtUnix:    e.AtUnix,
+					Agent:     e.Agent,
+					Decision:  dec,
+					RuleSpace: e.Space,
+					ToolClass: e.ToolClass,
+					Prefix:    e.Prefix,
+					Seq:       e.Seq,
+					HDP:       e.HDP,
+					Why:       e.Reason,
+					Receipt:   e.Receipt,
+				})
 			}
 			return out
 		}

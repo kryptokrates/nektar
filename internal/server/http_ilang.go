@@ -36,6 +36,7 @@ func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
 	a.registerOfferMountRoutes(mux)
 	a.registerTypeaheadRoutes(mux)
 	mux.Handle("POST /v1/lawbook/{shard}/sync-ilang", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSyncVerifiedILang)))
+	mux.Handle("POST /v1/lawbook/sync-remember-batch", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSyncRememberBatch)))
 }
 
 // handleExplainRules provides deterministic 1:1 plain-language back-translation of compiled
@@ -487,6 +488,10 @@ func (a *App) handleRevokeOwnerCustomRule(w http.ResponseWriter, r *http.Request
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if sg, ok := a.rulesStudioHandler().DeleteSavedAllowGrant(r.Context(), req.RuleID); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "grant": sg})
 		return
 	}
 	rec, err := a.mem.RevokeOwnerCustomRule(r.Context(), req.RuleID)

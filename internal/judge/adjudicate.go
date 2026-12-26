@@ -59,6 +59,7 @@ type AdjudicateInput struct {
 	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
 	AuthenticatedDockClient   string                   `json:"-"` // server-verified docked client token ID (claude|cursor|codex|gemini|hermes)
 	ZeroRetention             bool                     `json:"-"` // server-enforced for external paid BRC-105 callers: detached Seq=0 verdict, zero plaintext SQLite persistence
+	ReadOnlyFastGate          bool                     `json:"-"` // loopback read-only PreToolUse fast gate: RAM-signed nektarr1.* + 100ms group-committed __access__ audit
 	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
 	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
 	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
@@ -402,6 +403,15 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	}
 
 	derivedTier := computeAdjudicationDerivedTierWithSnapshot(snap, snap.FactRecords, snap.EvalRuleRecords, finalStep)
+	if fastRes, okFast, fErr := s.tryFinalizeFastReadOnlyGate(ctx, fastReadOnlyGateSpec{
+		in: in, shard: shard, normQuery: normQuery, issuerPubHex: p.issuerPubHex, polRoot: polRoot,
+		derivDigest: derivDigest, atAnchor: p.atAnchor, derivedTier: derivedTier, verdict: verdict,
+		finalStep: finalStep, evalRes: evalRes, kr: kr, polPrinc: polPrinc, clk: p.clk,
+		ilangVerdict: ilangVerdict, ilangForged: ilangForged, ilangEscalated: ilangEscalated,
+		opApprovedOnce: operatorApprovedOnce, approvalReq: approvalRequired, usesEnv: usesEnv,
+	}); okFast {
+		return fastRes, fErr
+	}
 	authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
 	s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != protocol.VerdictDenied)
 	s.recordRuntimeChainObservation(ctx, verdict != protocol.VerdictDenied, in.ContextAttrs, p.clk.timeMS/1000)

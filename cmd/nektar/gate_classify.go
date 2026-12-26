@@ -2,8 +2,55 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 )
+
+func defaultOutOfWorkspaceCredPath(agentName string) string {
+	home, err := os.UserHomeDir()
+	name := strings.TrimSpace(agentName)
+	if name == "" {
+		name = "agent"
+	}
+	if err != nil || home == "" {
+		return filepath.Join(".config", "nektar", "creds", name+".cred.json")
+	}
+	return filepath.Join(home, ".config", "nektar", "creds", name+".cred.json")
+}
+
+func unwrapShellArgvCommand(parts []string) string {
+	if len(parts) >= 3 {
+		bin := strings.ToLower(filepath.Base(strings.ReplaceAll(parts[0], `\`, "/")))
+		bin = strings.TrimSuffix(bin, ".exe")
+		flag1 := strings.ToLower(strings.TrimSpace(parts[1]))
+		switch bin {
+		case "bash", "sh", "zsh", "dash", "ksh":
+			if flag1 == "-c" || flag1 == "-lc" || flag1 == "-ic" {
+				return strings.TrimSpace(strings.Join(parts[2:], " "))
+			}
+		case "cmd":
+			if flag1 == "/c" || flag1 == "/k" {
+				return strings.TrimSpace(strings.Join(parts[2:], " "))
+			}
+		case "powershell", "pwsh":
+			if flag1 == "-command" || flag1 == "-c" {
+				return strings.TrimSpace(strings.Join(parts[2:], " "))
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+func isSafeDotenvTemplateTarget(resolvedTarget string) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(strings.TrimSpace(resolvedTarget), `\`, "/")))
+	switch base {
+	case ".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults":
+		return true
+	default:
+		return false
+	}
+}
 
 func isMCPToolPayload(lowerTool string, p gateHookPayload) bool {
 	if strings.HasPrefix(lowerTool, "mcp__") ||

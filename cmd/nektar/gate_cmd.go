@@ -36,18 +36,6 @@ type cliExitError struct {
 
 func (e cliExitError) Error() string { return e.Msg }
 
-func defaultOutOfWorkspaceCredPath(agentName string) string {
-	home, err := os.UserHomeDir()
-	name := strings.TrimSpace(agentName)
-	if name == "" {
-		name = "agent"
-	}
-	if err != nil || home == "" {
-		return filepath.Join(".config", "nektar", "creds", name+".cred.json")
-	}
-	return filepath.Join(home, ".config", "nektar", "creds", name+".cred.json")
-}
-
 func cmdGate(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -55,23 +43,34 @@ func cmdGate(args []string) error {
 			return cmdGateSnippet(args[1:])
 		case "proxy":
 			return cmdGateProxy(args[1:])
+		case "acp":
+			return cmdGateACP(args[1:])
 		}
 	}
 	return runGatePreToolUse(args, os.Stdin, os.Stdout, os.Stderr)
 }
 
+type gateAntigravityToolCall struct {
+	ID   string         `json:"id,omitempty"`
+	Name string         `json:"name"`
+	Args map[string]any `json:"args,omitempty"`
+}
+
 type gateHookPayload struct {
-	HookEventName string         `json:"hook_event_name"`
-	ToolName      string         `json:"tool_name"`
-	MCPServer     string         `json:"mcp_server,omitempty"`
-	ToolInput     map[string]any `json:"tool_input"`
-	Args          map[string]any `json:"args,omitempty"`        // Hermes pre_tool_call form
-	ILangMode     string         `json:"ilang_mode,omitempty"`  // Optional tighten-only iLang v5.0 mode (M1..M8)
-	ILangJudge    string         `json:"ilang_judge,omitempty"` // Optional raw 4-line ::JUDGE{v5.0} block recomputed server-side
-	Command       string         `json:"command"`               // Cursor beforeShellExecution flat form
-	FilePath      string         `json:"file_path"`
-	Path          string         `json:"path"`
-	CWD           string         `json:"cwd,omitempty"`
+	HookEventName    string                   `json:"hook_event_name"`
+	HookEventNameAlt string                   `json:"hookEventName,omitempty"` // Antigravity camelCase hook payload
+	ToolName         string                   `json:"tool_name"`
+	MCPServer        string                   `json:"mcp_server,omitempty"`
+	ServerName       string                   `json:"server_name,omitempty"` // Cursor beforeMCPExecution
+	ToolInput        map[string]any           `json:"tool_input"`
+	ToolCall         *gateAntigravityToolCall `json:"toolCall,omitempty"`   // Antigravity PreToolUse toolCall wrapper
+	Args             map[string]any           `json:"args,omitempty"`       // Hermes pre_tool_call form
+	ILangMode        string                   `json:"ilang_mode,omitempty"` // Optional tighten-only iLang v5.0 mode (M1..M8)
+	ILangJudge       string                   `json:"ilang_judge,omitempty"`
+	Command          string                   `json:"command"` // Cursor beforeShellExecution flat form
+	FilePath         string                   `json:"file_path"`
+	Path             string                   `json:"path"`
+	CWD              string                   `json:"cwd,omitempty"`
 }
 
 type normalizedGateAction struct {
@@ -106,11 +105,17 @@ func detectGateHarness(clientFlag string, p gateHookPayload) string {
 		}
 		return c
 	}
-	switch p.HookEventName {
+	if p.ToolCall != nil {
+		return "antigravity"
+	}
+	evName := firstNonEmptyStr(p.HookEventName, p.HookEventNameAlt)
+	switch evName {
 	case "pre_tool_call":
 		return "hermes"
-	case "beforeShellExecution", "preToolUse":
+	case "beforeShellExecution", "beforeMCPExecution", "preToolUse":
 		return "cursor"
+	case "pre_run_command", "pre_write_code", "pre_mcp_tool_use":
+		return "windsurf"
 	case "BeforeTool":
 		return "gemini"
 	case "PreToolUse":
@@ -240,48 +245,25 @@ func extractShellCommandKey(m map[string]any, keys ...string) string {
 	return ""
 }
 
-func unwrapShellArgvCommand(parts []string) string {
-	if len(parts) >= 3 {
-		bin := strings.ToLower(filepath.Base(strings.ReplaceAll(parts[0], `\`, "/")))
-		bin = strings.TrimSuffix(bin, ".exe")
-		flag1 := strings.ToLower(strings.TrimSpace(parts[1]))
-		switch bin {
-		case "bash", "sh", "zsh", "dash", "ksh":
-			if flag1 == "-c" || flag1 == "-lc" || flag1 == "-ic" {
-				return strings.TrimSpace(strings.Join(parts[2:], " "))
-			}
-		case "cmd":
-			if flag1 == "/c" || flag1 == "/k" {
-				return strings.TrimSpace(strings.Join(parts[2:], " "))
-			}
-		case "powershell", "pwsh":
-			if flag1 == "-command" || flag1 == "-c" {
-				return strings.TrimSpace(strings.Join(parts[2:], " "))
-			}
-		}
-	}
-	return strings.TrimSpace(strings.Join(parts, " "))
-}
-
-func isSafeDotenvTemplateTarget(resolvedTarget string) bool {
-	base := strings.ToLower(filepath.Base(strings.ReplaceAll(strings.TrimSpace(resolvedTarget), `\`, "/")))
-	switch base {
-	case ".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults":
-		return true
-	default:
-		return false
-	}
-}
-
 func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAction {
 	harness := detectGateHarness(clientFlag, p)
-	eventName := strings.TrimSpace(p.HookEventName)
+	eventName := firstNonEmptyStr(p.HookEventName, p.HookEventNameAlt)
 	toolIn := p.ToolInput
+	if len(toolIn) == 0 && p.ToolCall != nil && len(p.ToolCall.Args) > 0 {
+		toolIn = p.ToolCall.Args
+	}
 	if len(toolIn) == 0 && len(p.Args) > 0 {
 		toolIn = p.Args
 	}
+	toolIn = stripGateModelCommentaryKeys(toolIn)
 	rawTool := strings.TrimSpace(p.ToolName)
-	if rawTool == "" && (p.Command != "" || eventName == "beforeShellExecution") {
+	if rawTool == "" && p.ToolCall != nil {
+		rawTool = strings.TrimSpace(p.ToolCall.Name)
+	}
+	if p.MCPServer == "" && p.ServerName != "" {
+		p.MCPServer = p.ServerName
+	}
+	if rawTool == "" && (p.Command != "" || eventName == "beforeShellExecution" || eventName == "pre_run_command") {
 		rawTool = "Shell"
 	}
 	lowerTool := strings.ToLower(rawTool)
@@ -290,7 +272,7 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 	rawTarget := ""
 	var extraTargets []string
 	switch lowerTool {
-	case "bash", "shell", "local_shell", "exec_command", "container.exec", "run_shell_command", "exec", "terminal", "execute_code":
+	case "bash", "shell", "local_shell", "exec_command", "container.exec", "run_shell_command", "run_command", "exec", "terminal", "execute_code":
 		toolClass = "shell"
 		target = strings.TrimSpace(p.Command)
 		if target == "" {
@@ -320,10 +302,10 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		if isSafeDotenvTemplateTarget(target) {
 			target = strings.ReplaceAll(target, ".env.", "dotenv.")
 		}
-	case "read", "read_file", "view_file", "grep", "glob", "search_files":
+	case "read", "read_file", "view_file", "grep", "grep_search", "glob", "find_by_name", "search_files":
 		toolClass = "file_read"
 		rawP := firstNonEmptyStr(
-			extractStringKey(toolIn, "file_path", "path", "Path", "AbsolutePath", "target_file", "filename"),
+			extractStringKey(toolIn, "file_path", "path", "Path", "AbsolutePath", "SearchPath", "SearchDirectory", "target_file", "filename"),
 			p.FilePath, p.Path,
 		)
 		rawTarget = cleanGatePathNoSymlinks(rawP)
@@ -331,7 +313,7 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		if isSafeDotenvTemplateTarget(target) {
 			target = strings.ReplaceAll(target, ".env.", "dotenv.")
 		}
-	case "webfetch", "web_fetch", "websearch", "web_search", "web_extract", "http", "fetch", "curl", "browser_navigate", "browser_exec", "browser_cdp":
+	case "webfetch", "web_fetch", "websearch", "web_search", "search_web", "read_url_content", "web_extract", "http", "fetch", "curl", "browser_navigate", "browser_exec", "browser_cdp":
 		toolClass = "network"
 		target = extractStringKey(toolIn, "url", "uri", "endpoint", "query")
 		if target == "" {
@@ -400,6 +382,26 @@ func firstNonEmptyStr(vals ...string) string {
 	return sysutil.FirstNonEmpty(vals...)
 }
 
+func stripGateModelCommentaryKeys(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return in
+	}
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		switch k {
+		case "description", "explanation", "title", "toolSummary":
+			continue
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func canonicalGateActionID(toolClass, target string) string {
+	return "act-" + core.ToHex(core.SHA256([]byte(toolClass+"\x00"+target)))[:12]
+}
+
 func emitGateDecision(harness string, allow bool, reason, receiptTok string, stdout, stderr io.Writer) error {
 	recordGateTrigger(harness, allow, reason, receiptTok)
 	fullReason := strings.TrimSpace(reason)
@@ -436,7 +438,8 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 		})
 		_, _ = fmt.Fprintf(stderr, "NEKTAR GATE BLOCKED: %s\n", fullReason)
 		return cliExitError{Code: 2, Msg: fullReason, Silent: true}
-	case "gemini":
+	case "gemini", "antigravity":
+		// Antigravity hooks.json parses stdout strictly with protojson (`decision: "allow"|"deny"`, optional `reason`) with exit 0.
 		if allow {
 			_ = json.NewEncoder(stdout).Encode(map[string]any{"decision": "allow"})
 			return nil
@@ -446,6 +449,23 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 			"reason":   fullReason,
 		})
 		return nil
+	case "devin":
+		if allow {
+			_ = json.NewEncoder(stdout).Encode(map[string]any{"decision": "allow"})
+			return nil
+		}
+		_ = json.NewEncoder(stdout).Encode(map[string]any{
+			"decision": "block",
+			"reason":   "Blocked by Nektar Rules: " + fullReason,
+		})
+		_, _ = fmt.Fprintf(stderr, "NEKTAR GATE BLOCKED: %s\n", fullReason)
+		return cliExitError{Code: 2, Msg: fullReason, Silent: true}
+	case "windsurf":
+		if allow {
+			return nil
+		}
+		_, _ = fmt.Fprintf(stderr, "Blocked by Nektar Rules: %s\n", fullReason)
+		return cliExitError{Code: 2, Msg: fullReason, Silent: true}
 	default: // "claude", "codex", and generic PreToolUse harnesses
 		if allow {
 			_ = json.NewEncoder(stdout).Encode(map[string]any{
@@ -510,17 +530,30 @@ func queryGateJudge(
 	if judgeBlock == "" && ilangcore.IsRestrictiveMode(act.ILangMode) {
 		judgeBlock = ilangcore.SynthesizeRestrictiveAbortJudgeBlock(act.ILangMode, "gate_harness_restrictive_abort")
 	}
+	queryFacts := []string{
+		fmt.Sprintf(`req_tool(%s, %s, %s)`, qP, qC, qT),
+		fmt.Sprintf(`req_verb(%s, %s, %s)`, qP, qV, qT),
+	}
+	var cr string
+	if bundle.KeyRing != nil {
+		cr = bundle.KeyRing.ClearanceRoot
+	}
+	if fastBody, okFast := cli.TryFastLoopbackGateJudge(ctx, cli.FastGateAttempt{
+		CredPath: bundle.LoadedCredPath, PrincipalPubHex: bundle.PrincipalPubHex, ClearanceRoot: cr,
+		TargetServer: targetServer, TargetShard: targetShard, QueryAtom: queryAtom, ProhibAtom: prohibAtom,
+		JudgeBlock: judgeBlock, QueryFacts: queryFacts, ContextAttrs: ctxAttrs,
+	}); okFast {
+		o := parseGateJudgeResponse(fastBody, act)
+		return o.verdict, o.receiptToken, o.errMsg, o.approvedOnce, o.approvalRequired
+	}
 	payloadMap := map[string]any{
 		"shard":                targetShard,
 		"queryAtom":            queryAtom,
 		"prohibitionQueryAtom": prohibAtom,
-		"queryFacts": []string{
-			fmt.Sprintf(`req_tool(%s, %s, %s)`, qP, qC, qT),
-			fmt.Sprintf(`req_verb(%s, %s, %s)`, qP, qV, qT),
-		},
-		"keyRing":      bundle.KeyRing,
-		"contextAttrs": ctxAttrs,
-		"exportBundle": false,
+		"queryFacts":           queryFacts,
+		"keyRing":              bundle.KeyRing,
+		"contextAttrs":         ctxAttrs,
+		"exportBundle":         false,
 	}
 	if judgeBlock != "" {
 		payloadMap["ilangJudgeBlock"] = judgeBlock
@@ -543,6 +576,12 @@ func queryGateJudge(
 		}
 		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr), false, false
 	}
+	cli.SaveLoopbackGateTicketFromHeader(bundle.LoadedCredPath, bundle.PrincipalPubHex, cr, targetServer, resp.Header.Get(cli.HeaderGateTicket))
+	o := parseGateJudgeResponse(body, act)
+	return o.verdict, o.receiptToken, o.errMsg, o.approvedOnce, o.approvalRequired
+}
+
+func parseGateJudgeResponse(body []byte, act normalizedGateAction) gateJudgeOutcome {
 	var adj struct {
 		Verdict              string                    `json:"verdict"`
 		ReceiptToken         string                    `json:"receiptToken"`
@@ -553,20 +592,20 @@ func queryGateJudge(
 		Proof                *reasoning.DerivationStep `json:"proof"`
 	}
 	if err := json.Unmarshal(body, &adj); err != nil {
-		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err), false, false
+		return gateJudgeOutcome{errMsg: fmt.Sprintf("invalid Judge response (fail-closed): %v", err), effAct: act}
 	}
 	if adj.ILangEscalated && adj.EscalationID != "" {
-		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID), false, false
+		return gateJudgeOutcome{verdict: adj.Verdict, receiptToken: adj.ReceiptToken, errMsg: fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID), effAct: act}
 	}
 	if strings.EqualFold(adj.Verdict, "DENIED") && !adj.ApprovalRequired {
 		if srcFrag := extractLawSourceFragmentRef(adj.Proof); srcFrag != "" {
-			return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("DENIED by Rule from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), false, false
+			return gateJudgeOutcome{verdict: adj.Verdict, receiptToken: adj.ReceiptToken, errMsg: fmt.Sprintf("DENIED by Rule from fragment %s for %s(%q)", srcFrag, act.ToolClass, act.Target), effAct: act}
 		}
 	}
 	if strings.EqualFold(adj.Verdict, "UNPROVABLE") && adj.OperatorApprovedOnce && adj.EscalationID != "" {
-		return adj.Verdict, adj.ReceiptToken, adj.EscalationID, true, false
+		return gateJudgeOutcome{verdict: adj.Verdict, receiptToken: adj.ReceiptToken, errMsg: adj.EscalationID, approvedOnce: true, effAct: act}
 	}
-	return adj.Verdict, adj.ReceiptToken, "", false, adj.ApprovalRequired
+	return gateJudgeOutcome{verdict: adj.Verdict, receiptToken: adj.ReceiptToken, approvalRequired: adj.ApprovalRequired, effAct: act}
 }
 
 func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -650,7 +689,13 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 		return emitGateDecision(act.Harness, false, "no Judge server URL configured (fail-closed)", "", stdout, stderr)
 	}
 	targetShard := firstNonEmptyStr(*ledgerOverride, bundle.Shard, "default")
-	ensureLocalGateDaemonPrewarmed(ctx, targetServer)
+	var cr string
+	if bundle.KeyRing != nil {
+		cr = bundle.KeyRing.ClearanceRoot
+	}
+	if !cli.HasWarmLoopbackGateTicket(targetServer, bundle.LoadedCredPath, bundle.PrincipalPubHex, cr) {
+		ensureLocalGateDaemonPrewarmed(ctx, targetServer)
+	}
 
 	hc := &http.Client{Timeout: 15 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())

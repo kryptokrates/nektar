@@ -8,11 +8,11 @@ updated: 2026-12-26
 
 # Client Surfaces: MCP, CLI, Control Panel, Hooks & UX Gates
 
-*Contract for every human and AI interface entering Nektar. Glossary: [`00` §5](00-product-thesis.md#5-canonical-glossary); blueprint: [`01`](01-system-blueprint.md).*
+*Human and AI interface contract. Glossary: [`00` §5](00-product-thesis.md#5-canonical-glossary); blueprint: [`01`](01-system-blueprint.md).*
 
 ## 1. Goal & Persona Moment Routing
 
-Expose one calm, wallet-free **Memory & Rules** surface across IDEs, 24/7 assistants, Control Panel, and CLI — without crypto noise or prompt bloat.
+Expose one wallet-free **Memory & Rules** surface across IDEs, 24/7 assistants, Control Panel, and CLI — without crypto noise or prompt bloat.
 
 | Surface | User Moment | Must Answer Immediately | Must Quarantine / Omit |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Expose one calm, wallet-free **Memory & Rules** surface across IDEs, 24/7 assist
 | Tool | Role | Defaults & Safety Caps |
 |---|---|---|
 | `remember` | Save note / `::EXCLUDE` | `space="personal"`, `zone="context"`, `branch="main"`; binds `cwd`; siphons `> [!LOCK]` to **Vault**. |
-| `recall` | Search Spaces | Empty `space` searches allowed Spaces; `<2 ms` **Drift check** on (`SkipDriftCheck=false`); `anchoredOnly=false` reads drafts. |
+| `recall` | Search Spaces | Empty `space` searches allowed Spaces; `<2 ms` **Contextual Drift** check on (`SkipDriftCheck=false`); `anchoredOnly=false` reads drafts. |
 | `groundedAnswer` | Verify cited claims | Requires `claims[].citations[]` (`space`, `seq`); emits offline receipt. |
 | `spaces` | Manage Spaces, UI & projections | `list`, `fragments`, `lineage`, `explore`, `read`, `log`, `branches`, `branch`, `diff`, `merge`, `tag`, `tags`, `graph`, `backlinks`, `sessions`, `promote_session`, `pin_authority`, `ingest`, `materialize` (`Unseal=false`), `rpc` (A2UI v1.0 + MCP Apps UI). |
 | `hygiene` | Health, `undo`, dead-ends & sync | Default `summary`; `ruled_out_candidates`, `verify_workspace`, 5m `undo`/`list_undo`, `confirm`/`refute`/`forget`, `consolidate`, `doors`, `clients`, `audit` (`<=100`), `sync`. |
@@ -45,7 +45,7 @@ Expose one calm, wallet-free **Memory & Rules** surface across IDEs, 24/7 assist
 
 ## 4. Hard Invariants
 
-- **I1 — Fail-Closed MCP Profile & Docked Zone Ceiling:** Unknown MCP profiles expose read-only tools only; docked clients never access `vault` (`80`) or unsealed projections.
+- **I1 — Fail-Closed MCP Profile & Docked Access-Level Ceiling:** Unknown MCP profiles expose read-only tools only; docked clients never access `vault` (`80`) or unsealed projections.
   - Chokepoints: `nektar/internal/server` (`NewMCPServerForClient`), `nektar-memory/internal/server` (`NewMCPServerForClient`).
   - Evidence: `TestStdioBridgeUnifiedCompanionMultiplexing`, `TestRunStdioBridgeReconnectKeepsDockedClientClearance`, `TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints`.
 - **I2 — Boiled-Down Wallet-Free Default CLI:** Default `nektar --help` hides off-thesis (`vault`, `automaton`) and operator/wallet commands.

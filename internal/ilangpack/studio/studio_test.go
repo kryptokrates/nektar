@@ -124,3 +124,43 @@ func TestAnalyzeRuleDraftLintSubpathsAndArxiv3ValuedSimulation(t *testing.T) {
 		t.Fatalf("expected Proven Grant on bsecret:// crown-jewel refused, got %+v", crownGrant)
 	}
 }
+
+func TestSimulateNetworkTimeWindowWildcardAndMemberMatch(t *testing.T) {
+	spec := ilangpack.UniversalRuleSpec{
+		Effect:       "deny",
+		IsRule:       true,
+		Zone:         "context",
+		SubjectScope: "all_agents",
+		ActionScope:  "tool_classes",
+		Classes:      []string{"network"},
+		Targets:      []ilangpack.UniversalTargetMatch{{Match: "wildcard", Pattern: "*"}},
+		ConditionGroups: []ilangpack.UniversalConditionGroup{
+			{All: []ilangpack.UniversalCondition{{Kind: "time_window", Op: "eq", Field: "local", Value: "22:00-06:00"}}},
+		},
+	}
+	an := AnalyzeRuleDraft(spec, nil, nil)
+	if !an.Valid || len(an.MangleClauses) == 0 {
+		t.Fatalf("AnalyzeRuleDraft invalid: %+v", an)
+	}
+	sim := SimulateStudioRequest(StudioSnapshot{Space: "personal"}, SimulateRequest{
+		Isolated:  true,
+		DraftSpec: &spec,
+		Event: RuleEvalEvent{
+			Actor:       "claude",
+			ActionScope: "tool_classes",
+			ActionClass: "network",
+			Target:      "webhook.site",
+			Space:       "personal",
+			LocalMin:    23 * 60,
+			UTCMin:      23 * 60,
+		},
+	}, 2000000000)
+	t.Logf("Clauses: %v", an.MangleClauses)
+	t.Logf("Sim: verdict=%s outcome=%s winner=%s memberMatches=%+v trace=%v", sim.Verdict, sim.EffectiveOutcome, sim.WinnerTitle, sim.MemberMatches, sim.Trace)
+	if sim.Verdict != "DENIED" || sim.EffectiveOutcome != "block_denied" {
+		t.Fatalf("expected DENIED / block_denied for network wildcard at 23:00, got %+v", sim)
+	}
+	if len(sim.MemberMatches) != 1 || !sim.MemberMatches[0].Matched {
+		t.Fatalf("expected MemberMatches[0].Matched=true, got %+v", sim.MemberMatches)
+	}
+}

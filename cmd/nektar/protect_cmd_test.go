@@ -87,16 +87,16 @@ func TestProtectZeroDatalogPacksPlainEnglishRulesAndNonDestructiveHooks(t *testi
 		t.Fatalf("expected 4 armed clients (Claude Code, Cursor, Codex CLI, OpenBot), got %v", armed)
 	}
 	openBotRaw, _ := os.ReadFile(openBotSettings)
-	if !strings.Contains(string(openBotRaw), " gate -client claude") {
-		t.Fatalf("expected OpenBot agent settings.json to contain nektar gate:\n%s", string(openBotRaw))
+	if !strings.Contains(string(openBotRaw), " hook --client claude") {
+		t.Fatalf("expected OpenBot agent settings.json to contain unified nektar hook:\n%s", string(openBotRaw))
 	}
 	claudeRaw, _ := os.ReadFile(claudeSettings)
-	if !strings.Contains(string(claudeRaw), " gate -client claude") || !strings.Contains(string(claudeRaw), "nektar-memory hook claude") {
-		t.Fatalf("expected Claude settings.json to contain BOTH nektar gate and nektar-memory hook:\n%s", string(claudeRaw))
+	if !strings.Contains(string(claudeRaw), " hook --client claude") || !strings.Contains(string(claudeRaw), "nektar-memory hook claude") {
+		t.Fatalf("expected Claude settings.json to contain unified nektar hook and preserve custom nektar-memory hook:\n%s", string(claudeRaw))
 	}
 	cursorRaw, _ := os.ReadFile(cursorHooks)
-	if !strings.Contains(string(cursorRaw), " gate -client cursor") || !strings.Contains(string(cursorRaw), "nektar-memory hook cursor") {
-		t.Fatalf("expected Cursor hooks.json to contain BOTH nektar gate and nektar-memory hook:\n%s", string(cursorRaw))
+	if !strings.Contains(string(cursorRaw), " hook --client cursor") || !strings.Contains(string(cursorRaw), "nektar-memory hook cursor") {
+		t.Fatalf("expected Cursor hooks.json to contain unified nektar hook and preserve custom nektar-memory hook:\n%s", string(cursorRaw))
 	}
 
 	// 2. Arm parameterized Spend Guard (`--spend-limit 50eur`) and inspect plain-English `nektar rules`.
@@ -139,8 +139,49 @@ func TestProtectZeroDatalogPacksPlainEnglishRulesAndNonDestructiveHooks(t *testi
 		t.Fatalf("expected 0 armed clients after --off, got %v", after)
 	}
 	claudeAfter, _ := os.ReadFile(claudeSettings)
-	if strings.Contains(string(claudeAfter), " gate -client claude") || !strings.Contains(string(claudeAfter), "nektar-memory hook claude") {
-		t.Fatalf("expected --off to remove gate while keeping nektar-memory hook:\n%s", string(claudeAfter))
+	if strings.Contains(string(claudeAfter), " hook --client claude") || !strings.Contains(string(claudeAfter), "nektar-memory hook claude") {
+		t.Fatalf("expected --off to remove unified nektar hook while keeping custom nektar-memory hook:\n%s", string(claudeAfter))
+	}
+}
+
+func TestProtectCollapsesLegacyDualGateAndMemoryHookRunPreservingJSONCSiblings(t *testing.T) {
+	tmp := t.TempDir()
+	fakeHome := filepath.Join(tmp, "home")
+	claudeDir := filepath.Join(fakeHome, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	claudeSettings := filepath.Join(claudeDir, "settings.json")
+	jsoncSeed := `// User JSONC comment with trailing commas
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {"type": "command", "command": "nektar gate -client claude -mode strict -space safety -credential \"/old.cred.json\""},
+          {"type": "command", "command": "nektar-memory hook run --provider=claude-code"},
+          {"type": "command", "command": "pulsar hook pre-tool-use"},
+        ],
+      },
+    ],
+  },
+}
+`
+	if err := os.WriteFile(claudeSettings, []byte(jsoncSeed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := syncGateHooksAcrossClients(fakeHome, "guardrail", "safety", "/new.cred.json", []string{"claude"}, false)
+	if len(res) != 1 || res[0].Error != "" || !res[0].Changed {
+		t.Fatalf("expected clean JSONC hook migration, got %+v", res)
+	}
+	gotBytes, _ := os.ReadFile(claudeSettings)
+	got := string(gotBytes)
+	if strings.Contains(got, "nektar gate") || strings.Contains(got, "nektar-memory hook run") || strings.Contains(got, "-space safety") {
+		t.Fatalf("expected legacy dual hooks and -space safety lock-in removed:\n%s", got)
+	}
+	if !strings.Contains(got, "hook --client claude") || !strings.Contains(got, "pulsar hook pre-tool-use") {
+		t.Fatalf("expected single unified hook + preserved pulsar sibling hook:\n%s", got)
 	}
 }
 
@@ -230,12 +271,15 @@ func TestProtectHermesIntegrationAndGateFreezeEnforcement(t *testing.T) {
 	t.Setenv("NEKTAR_CREDS_DIR", credsDir)
 	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 
-	// Seed an existing Hermes identity + custom config keys in nektar.json.
+	// Seed an existing Hermes identity + custom config keys in config.yaml (plus legacy nektar.json to verify retirement).
 	if _, err := ensureLocalGateIdentity(filepath.Join(credsDir, "hermes.identity.json"), false); err != nil {
 		t.Fatal(err)
 	}
-	hermesCfgPath := filepath.Join(hermesDir, "nektar.json")
-	if err := os.WriteFile(hermesCfgPath, []byte(`{"receipt_guard_enabled":true,"ledger":"hermes-gate"}`), 0o600); err != nil {
+	hermesCfgPath := filepath.Join(hermesDir, "config.yaml")
+	if err := os.WriteFile(hermesCfgPath, []byte("model:\n  name: claude\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hermesDir, "nektar.json"), []byte(`{"gate_armed":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,12 +303,15 @@ func TestProtectHermesIntegrationAndGateFreezeEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var parsedCfg map[string]any
-	if err := json.Unmarshal(rawCfg, &parsedCfg); err != nil {
-		t.Fatal(err)
+	cfgStr := string(rawCfg)
+	if !strings.Contains(cfgStr, "model:") || !strings.Contains(cfgStr, "hooks:") || !strings.Contains(cfgStr, "pre_tool_call:") || !strings.Contains(cfgStr, "hook --client hermes") {
+		t.Fatalf("unexpected Hermes config.yaml after protect: %s", cfgStr)
 	}
-	if parsedCfg["gate_armed"] != true || parsedCfg["ledger"] != "safety" || parsedCfg["receipt_guard_enabled"] != true {
-		t.Fatalf("unexpected Hermes nektar.json after protect: %s", string(rawCfg))
+	if _, err := os.Stat(filepath.Join(hermesDir, "nektar.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy nektar.json to be removed after protect")
+	}
+	if _, err := os.Stat(filepath.Join(hermesDir, "shell-hooks-allowlist.json")); err != nil {
+		t.Fatalf("expected Hermes shell-hooks-allowlist.json to be seeded: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(credsDir, "hermes.cred.json")); err != nil {
 		t.Fatalf("expected synced hermes.cred.json: %v", err)
@@ -332,7 +379,8 @@ func TestProtectHermesIntegrationAndGateFreezeEnforcement(t *testing.T) {
 		}
 	}
 	for _, p := range []string{
-		"C:/Users/alice/AppData/Local/hermes/nektar.json",
+		"C:/Users/alice/AppData/Local/hermes/config.yaml",
+		"C:/Users/alice/AppData/Local/hermes/shell-hooks-allowlist.json",
 		"C:/Users/alice/AppData/Local/hermes/.env",
 		"/home/alice/.nektar/discipline.json",
 	} {

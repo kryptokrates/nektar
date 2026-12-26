@@ -108,6 +108,9 @@ func (h *Handler) buildStudioSnapshotForSpace(ctx context.Context, space string)
 		},
 		CompileGrant: compileScopedAllowGrantClauses,
 	}
+	if h.d.BuildOverview != nil {
+		snap.Overview = h.d.BuildOverview(ctx, sp)
+	}
 	var rawFacts, polRules []string
 	rawFacts = append(rawFacts, gatectx.BaselineGovernancePublicFacts...)
 	if dag := h.d.Mem.PolicyDAG(); dag != nil {
@@ -121,7 +124,7 @@ func (h *Handler) buildStudioSnapshotForSpace(ctx context.Context, space string)
 	snap.Candidates = append(snap.Candidates, studio.StudioEvalCandidate{
 		ID: "baseline_governance", Title: "Core Memory & Vault Shield",
 		Zone: "public", Effect: "deny", Source: "baseline", LawRules: gatectx.BaselineGovernancePublicRules,
-		Summary: "Base Public-zone bans for untrusted channels, revoked actors, and protected brain paths.",
+		Summary: "Protects core instructions and Vault secrets from untrusted prompts.",
 	})
 	for _, p := range packs {
 		zone := "context"
@@ -129,7 +132,7 @@ func (h *Handler) buildStudioSnapshotForSpace(ctx context.Context, space string)
 			zone = "public"
 		}
 		cand := studio.StudioEvalCandidate{
-			ID: "pack_" + p.ID, Title: p.Label, Zone: zone, Effect: "deny",
+			ID: "pack_" + p.ID, Title: friendlyPackTitle(p), Zone: zone, Effect: "deny",
 			Source: "pack", PolicyRules: p.PolicyDAGRules, Summary: p.Summary,
 		}
 		if installed[p.ID] {
@@ -140,13 +143,49 @@ func (h *Handler) buildStudioSnapshotForSpace(ctx context.Context, space string)
 	}
 	h.appendPausedGrantCandidates(&snap, sp)
 	snap.BaseFacts = rawFacts
-	if h.d.BuildOverview != nil {
-		snap.Overview = h.d.BuildOverview(ctx, sp)
-	}
 	return snap
 }
 
+func friendlyPackTitle(p ilangpack.PackSpec) string {
+	switch p.ID {
+	case "soul_baseline":
+		return "Protect core instructions"
+	case "web_chat_shield":
+		return "Web & chat prompt shield"
+	case "overnight_autopilot":
+		return "Safe unattended drafts"
+	case "wallet_spend_guard":
+		return "Keys & spending locked"
+	default:
+		return p.Label
+	}
+}
+
+func humanizeStudioRuleTitle(cr ilangpack.OwnerCustomRule, ovByID map[string]ilangpack.UnifiedRuleItem) (title, summary string) {
+	if it, ok := ovByID[cr.RuleID]; ok && strings.TrimSpace(it.Title) != "" {
+		return it.Title, firstNonEmpty(it.Sentence, it.Title)
+	}
+	for _, cand := range []string{cr.Prose, cr.PlainSummary, cr.TargetPattern} {
+		t := strings.TrimSpace(cand)
+		if t == "" || strings.Contains(t, "principal P") || strings.Contains(t, "ONLY WHEN an agent") || strings.HasPrefix(t, "STRICTLY FORBID:") {
+			continue
+		}
+		return t, t
+	}
+	if pat := strings.TrimSpace(cr.TargetPattern); pat != "" {
+		return "Block " + pat, "Blocks " + pat
+	}
+	return "Custom rule", "Custom rule"
+}
+
 func (h *Handler) appendCustomRuleCandidates(snap *studio.StudioSnapshot, sp string, rawFacts *[]string, covered map[string]bool) {
+	ovByID := make(map[string]ilangpack.UnifiedRuleItem, len(snap.Overview)*2)
+	for _, it := range snap.Overview {
+		ovByID[it.ID] = it
+		if it.CustomRuleID != "" {
+			ovByID[it.CustomRuleID] = it
+		}
+	}
 	for _, cr := range h.d.Mem.ListOwnerCustomRules(sp) {
 		genID := firstNonEmpty(cr.ActiveGenID, cr.RuleID)
 		if cr.Revoked {
@@ -163,15 +202,15 @@ func (h *Handler) appendCustomRuleCandidates(snap *studio.StudioSnapshot, sp str
 		} else if strings.EqualFold(cr.Scope, "system") {
 			zone = "public"
 		}
+		humanTitle, humanSummary := humanizeStudioRuleTitle(cr, ovByID)
 		if cr.Paused {
 			*rawFacts = append(*rawFacts, fmt.Sprintf("revoked_custom_rule(%s)", strconv.Quote(genID)))
 			if unit, _, err := ilangpack.CompileDraftPreviewForScope(firstNonEmpty(cr.Shard, sp), cr.Scope, cr.ILangSource, "en"); err == nil {
 				snap.PausedCandidates = append(snap.PausedCandidates, studio.StudioEvalCandidate{
 					ID: cr.RuleID, RuleSetID: cr.RuleSetID, RuleSet: cr.RuleSet,
-					Title: firstNonEmpty(cr.PlainSummary, cr.TargetPattern, cr.RuleID),
-					Zone: zone, Effect: eff, Source: "custom",
+					Title: humanTitle, Zone: zone, Effect: eff, Source: "custom",
 					LawRules: unit.AllLawBookRules(), PolicyRules: unit.PolicyDAGRules,
-					Summary: firstNonEmpty(cr.PlainSummary, cr.Prose),
+					Summary: humanSummary,
 				})
 			}
 			continue
@@ -184,9 +223,8 @@ func (h *Handler) appendCustomRuleCandidates(snap *studio.StudioSnapshot, sp str
 		}
 		snap.Candidates = append(snap.Candidates, studio.StudioEvalCandidate{
 			ID: cr.RuleID, RuleSetID: cr.RuleSetID, RuleSet: cr.RuleSet,
-			Title: firstNonEmpty(cr.PlainSummary, cr.TargetPattern, cr.RuleID),
-			Zone: zone, Effect: eff, Source: "custom", LawRules: cr.LawRules, PolicyRules: cr.PolicyRules,
-			Summary: firstNonEmpty(cr.PlainSummary, cr.Prose),
+			Title: humanTitle, Zone: zone, Effect: eff, Source: "custom", LawRules: cr.LawRules, PolicyRules: cr.PolicyRules,
+			Summary: humanSummary,
 		})
 	}
 }

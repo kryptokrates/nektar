@@ -164,6 +164,8 @@ func runHTTPMCPProbe(ctx context.Context, mcpURL string, hdrs map[string]string)
 	callName, callArgs := "", ""
 	for _, tl := range listFrame.Result.Tools {
 		switch tl.Name {
+		case "nektar":
+			hasCore, callName, callArgs = true, "nektar", `{"do":"rules","text":"status"}`
 		case "spaces":
 			hasCore, callName, callArgs = true, "spaces", `{"action":"list"}`
 		case "rules":

@@ -116,8 +116,10 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		}
 		selfExe, _ := os.Executable()
 		if comp := ensureMemoryCompanionDaemon(ctx, selfExe, info, bgOpts, false); comp != nil && comp.Running {
+			reconcileInstalledClientsBackground(info.DataDir)
 			return "Memory & Rules engines running", nil
 		}
+		reconcileInstalledClientsBackground(info.DataDir)
 		return "Rules engine running", nil
 	}
 	cfg.StopEngines = func(ctx context.Context) (string, error) {
@@ -137,6 +139,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		setupArgs := []string{"setup", "--json"}
 		clean := strings.TrimSpace(agentID)
 		if clean != "" {
+			cli.SetAgentOptOut(resolveMemoryDataDir(opts.DataDir, effNet), clean, false)
 			setupArgs = append(setupArgs, clean)
 		}
 		if _, err := runSelfCLICaptured(ctx, setupArgs...); err != nil {
@@ -145,9 +148,25 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		selfExe, _ := os.Executable()
 		connprobe.PinInstalledClientExecutables("", selfExe, findLocalMemoryCompanionBinary(selfExe), clean)
 		if clean != "" {
-			return "Connected and verified " + clean, nil
+			return "Connected " + clean, nil
 		}
-		return "Connected and verified installed AI agents", nil
+		return "Connected installed AI agents", nil
+	}
+	cfg.DisconnectAgent = func(ctx context.Context, agentID string) (string, error) {
+		clean := strings.ToLower(strings.TrimSpace(agentID))
+		if clean == "" {
+			return "", errors.New("agentId is required to disconnect")
+		}
+		cli.SetAgentOptOut(resolveMemoryDataDir(opts.DataDir, effNet), clean, true)
+		selfExe, _ := os.Executable()
+		if compBin := findLocalMemoryCompanionBinary(selfExe); compBin != "" {
+			uCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			_ = exec.CommandContext(uCtx, compBin, "dock", "-uninstall", clean).Run() //nolint:gosec // verified co-installed companion
+			cancel()
+		}
+		_, credPath := resolveLocalGateIdentityAndCredPaths()
+		syncGateHooksAcrossClients("", "guardrail", defaultProtectShard, credPath, []string{clean}, true)
+		return "Disconnected " + clean, nil
 	}
 	runRuleCheck := func(ctx context.Context, space, tool, input string) (localapp.RuleTestResult, error) {
 		out, err := runSelfCLICaptured(ctx, cli.BuildTestRuleArgsWithTool(input, tool, space, effNet, opts.DataDir)...)
@@ -444,4 +463,32 @@ func cmdAgentsList(args []string) error {
 	}
 	fmt.Print(formatConsoleText(cli.FormatAgentsSummary(rows, armed)))
 	return nil
+}
+
+func reconcileInstalledClientsBackground(dataDir string) {
+	if os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" || os.Getenv("NEKTAR_NO_AUTO_CONNECT") == "1" || isTempDirPath(dataDir) {
+		return
+	}
+	selfExe, err := os.Executable()
+	if err != nil || strings.TrimSpace(selfExe) == "" || strings.Contains(strings.ToLower(filepath.Base(selfExe)), ".test") {
+		return
+	}
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" {
+		dir = defaultDataDirForNetwork("main")
+	}
+	go func() {
+		optOuts := cli.ReadAgentOptOuts(dir)
+		compBin := findLocalMemoryCompanionBinary(selfExe)
+		_, credPath := resolveLocalGateIdentityAndCredPaths()
+		for _, sp := range connprobe.AllClientSpecs() {
+			if !sp.TopTier || optOuts[sp.ID] || connprobe.ResolveHostAppPath("", sp.ID) == "" {
+				continue
+			}
+			connprobe.EnsureAndPinClients("", selfExe, compBin, sp.ID, true)
+			if _, sErr := os.Stat(credPath); sErr == nil {
+				syncGateHooksAcrossClients("", "guardrail", defaultProtectShard, credPath, []string{sp.ID}, false)
+			}
+		}
+	}()
 }

@@ -54,6 +54,9 @@ type StdioBridgeOptions struct {
 	CompanionMemoryToken string
 	// ClientLabel seeds X-Nektar-Client when running as `nektar mcp --client <name>` before or if initialize lacks clientInfo.
 	ClientLabel string
+	// SingleToolMode exposes only the unified `nektar` MCP tool (`< 450` tokens) in `tools/list`
+	// while keeping all 9 legacy tool names callable in `tools/call`.
+	SingleToolMode bool
 }
 
 // DaemonFingerprint computes a stable identity fingerprint over PID, Version, StartedAt, and URL.
@@ -178,6 +181,8 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 	}
 
 	switch strings.TrimSpace(toolName) {
+	case "nektar":
+		return classifyUnifiedNektarFrame(line)
 	case "verify":
 		return true, "", false
 	case "adjudicate":
@@ -393,6 +398,32 @@ type bridgeFrame struct {
 
 func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) error {
 	compMux := s.currentCompMux()
+	if fr.method == "tools/call" && strings.EqualFold(fr.toolName, "nektar") {
+		tr, trErr := TranslateUnifiedToolCallLine(fr.line)
+		if trErr != nil {
+			if fr.hasID {
+				writeJSONRPCBridgeError(s.safeOut, fr.reqID, -32602, trErr.Error())
+			}
+			return nil
+		}
+		fr.toolName = tr.TargetTool
+		fr.line = tr.RewrittenLine
+		if tr.TargetBackend == "companion" {
+			if compMux != nil && compMux.handleToolCall(ctx, s.safeOut, companionCallFrame{
+				reqID:    fr.reqID,
+				hasID:    fr.hasID,
+				toolName: fr.toolName,
+				line:     fr.line,
+				hdr:      fr.hdr,
+			}) {
+				return nil
+			}
+			if fr.hasID {
+				writeJSONRPCBridgeError(s.safeOut, fr.reqID, -32000, "nektar-memory companion is not running; start it with 'nektar up'")
+			}
+			return nil
+		}
+	}
 	if fr.method == "tools/call" && compMux.handleToolCall(ctx, s.safeOut, companionCallFrame{
 		reqID:    fr.reqID,
 		hasID:    fr.hasID,
@@ -415,10 +446,25 @@ func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) er
 	status := resp.StatusCode
 	_ = resp.Body.Close()
 	compMux = s.currentCompMux()
-	if fr.method == "tools/list" && status >= 200 && status < 300 && compMux != nil {
-		if merged, ok := compMux.mergeToolsList(ctx, ct, body, fr.hdr); ok {
-			_, _ = fmt.Fprintln(s.safeOut, string(merged))
-			return nil
+	if status >= 200 && status < 300 {
+		if fr.method == "tools/list" {
+			if s.opts.SingleToolMode {
+				if single, ok := RewriteToolsListToSingleTool(ct, body); ok {
+					_, _ = fmt.Fprintln(s.safeOut, string(single))
+					return nil
+				}
+			}
+			if compMux != nil {
+				if merged, ok := compMux.mergeToolsList(ctx, ct, body, fr.hdr); ok {
+					_, _ = fmt.Fprintln(s.safeOut, string(merged))
+					return nil
+				}
+			}
+		} else if fr.method == "initialize" && s.opts.SingleToolMode {
+			if rewritten, ok := RewriteInitializeForSingleTool(ct, body); ok {
+				_, _ = fmt.Fprintln(s.safeOut, string(rewritten))
+				return nil
+			}
 		}
 	}
 	writeBridgeHTTPResponse(s.safeOut, fr.reqID, fr.hasID, status, ct, body)

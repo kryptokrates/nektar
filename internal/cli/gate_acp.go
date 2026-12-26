@@ -18,15 +18,20 @@ import (
 
 // ACPGateConfig holds parsed CLI flags for `nektar gate acp`.
 type ACPGateConfig struct {
-	Provider       string
-	ClientFlag     string
-	Mode           string
-	ModeExplicit   bool
-	CredentialPath string
-	IdentityPath   string
-	ServerURL      string
-	Space          string
-	Command        []string
+	Provider          string
+	ClientFlag        string
+	Mode              string
+	ModeExplicit      bool
+	CredentialPath    string
+	IdentityPath      string
+	ServerURL         string
+	Space             string
+	Command           []string
+	AutoAttachMCP     bool
+	NektarExe         string
+	UseNativeFallback bool
+	PrefetchContextFn func(cwd, promptText string) string
+	PrepareFallbackFn func(clientID string)
 }
 
 // ACPGateDecision is returned by the deterministic Judge evaluator for one ACP permission request.
@@ -71,6 +76,9 @@ func ParseACPGateFlags(args []string, stderr io.Writer) (ACPGateConfig, error) {
 		if !ok {
 			return ACPGateConfig{}, fmt.Errorf("unknown or non-ACP provider %q (pass -- <binary> [args...])", cfg.Provider)
 		}
+		if resolved, found := resolveAgentExecutable(nil, bin); found {
+			bin = resolved
+		}
 		cfg.Command = append([]string{bin}, defArgs...)
 	}
 	if len(cfg.Command) == 0 {
@@ -87,9 +95,19 @@ func ParseACPGateFlags(args []string, stderr io.Writer) (ACPGateConfig, error) {
 }
 
 func inferACPClientFromCommand(bin string) string {
-	low := strings.ToLower(strings.TrimSpace(bin))
+	norm := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(bin)), `\`, "/")
+	if idx := strings.LastIndexByte(norm, '/'); idx >= 0 {
+		norm = norm[idx+1:]
+	}
+	for _, ext := range []string{".exe", ".cmd", ".bat"} {
+		norm = strings.TrimSuffix(norm, ext)
+	}
 	for _, sp := range clientcat.All() {
-		if sp.ACPBinary != "" && (low == sp.ACPBinary || strings.HasSuffix(low, "/"+sp.ACPBinary) || strings.HasSuffix(low, `\`+sp.ACPBinary) || strings.HasPrefix(low, sp.ACPBinary+".")) {
+		if sp.ACPBinary == "" {
+			continue
+		}
+		acpBase := strings.ToLower(sp.ACPBinary)
+		if norm == acpBase || norm == acpBase+"-acp" || norm == sp.ID+"-acp" {
 			return sp.ID
 		}
 	}
@@ -102,6 +120,16 @@ func inferACPClientFromCommand(bin string) string {
 func RunGateACP(ctx context.Context, cfg ACPGateConfig, clientIn io.Reader, clientOut, stderr io.Writer, eval ACPGateEvaluator) error {
 	if len(cfg.Command) == 0 {
 		return errors.New("gate acp: missing provider command")
+	}
+	if cfg.UseNativeFallback {
+		if cfg.PrepareFallbackFn != nil {
+			cfg.PrepareFallbackFn(cfg.ClientFlag)
+		}
+		fbCmd := exec.CommandContext(ctx, cfg.Command[0], cfg.Command[1:]...) //nolint:gosec // verified installed native coding CLI fallback
+		fbCmd.Stdin = clientIn
+		fbCmd.Stdout = clientOut
+		fbCmd.Stderr = stderr
+		return fbCmd.Run()
 	}
 	if eval == nil {
 		return errors.New("gate acp: nil evaluator")
@@ -150,6 +178,7 @@ type acpBridgeSession struct {
 	agentIn    io.Writer
 	clientOutM sync.Mutex
 	clientOut  io.Writer
+	attachSt   acpAutoAttachState
 
 	denialsMu      sync.Mutex
 	pendingDenials []string
@@ -212,7 +241,8 @@ func (s *acpBridgeSession) pumpClientToAgent(ctx context.Context, r io.Reader) {
 		if len(line) == 0 {
 			continue
 		}
-		out := s.maybePrependDenialsToPrompt(line)
+		out := EnrichACPClientFrame(line, s.cfg.NektarExe, s.cfg.ClientFlag, s.cfg.AutoAttachMCP, s.cfg.PrefetchContextFn, &s.attachSt)
+		out = s.maybePrependDenialsToPrompt(out)
 		if s.writeToAgent(out) != nil {
 			return
 		}

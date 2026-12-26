@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/connprobe"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/pkg/proofgate"
 )
@@ -48,14 +50,23 @@ func cmdGateSnippet(args []string) error {
 			},
 		}
 	case "hermes":
+		hookCmd := fmt.Sprintf("nektar hook --client hermes -mode %s -credential %q", strings.ToLower(strings.TrimSpace(*mode)), *credPath)
 		cfg = map[string]any{
-			"shell_hooks": []map[string]any{{
-				"events":      []string{"pre_tool_call"},
-				"command":     cmdStr,
-				"fail_closed": true,
-				"timeout":     10,
-			}},
-			"plugin": "hermes plugins install ./nektar-hermes && hermes plugins enable nektar",
+			"hooks": map[string]any{
+				"pre_tool_call": []map[string]any{{
+					"command":     hookCmd,
+					"fail_closed": strings.EqualFold(strings.TrimSpace(*mode), "strict"),
+					"timeout":     10,
+				}},
+				"pre_llm_call": []map[string]any{{
+					"command": hookCmd,
+					"timeout": 5,
+				}},
+				"post_tool_call": []map[string]any{{
+					"command": hookCmd,
+					"timeout": 10,
+				}},
+			},
 		}
 	case "claude", "codex":
 		cfg = map[string]any{
@@ -161,6 +172,60 @@ func cmdGateACP(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return cli.RunGateACP(ctx, cfg, os.Stdin, os.Stdout, os.Stderr, func(_ context.Context, _ cli.ACPGateConfig, preToolJSON []byte) cli.ACPGateDecision {
+		dec := worker.evaluateRaw(preToolJSON)
+		allow := dec.Action == "allow"
+		recordGateTrigger(cfg.ClientFlag, allow, dec.Message, dec.Receipt)
+		return cli.ACPGateDecision{Allow: allow, Message: dec.Message, Receipt: dec.Receipt}
+	})
+}
+
+func cmdACP(args []string) error {
+	cfg, listOnly, err := cli.ParseTopLevelACPFlags(args, os.Stderr, nil)
+	if err != nil {
+		return err
+	}
+	if listOnly {
+		_, _ = fmt.Print(cli.FormatACPProviderList(cli.DiscoverACPProviders(nil)))
+		return nil
+	}
+	selfExe, _ := os.Executable()
+	cfg.NektarExe = selfExe
+	cfg.PrefetchContextFn = func(cwd, promptText string) string {
+		compURL, compTok := resolveLiveCompanionURLAndToken()
+		return cli.PrefetchACPContextHTTP(compURL, compTok, cfg.ClientFlag, cwd, promptText)
+	}
+	cfg.PrepareFallbackFn = func(clientID string) {
+		if selfExe != "" {
+			connprobe.EnsureAndPinClients("", selfExe, findLocalMemoryCompanionBinary(selfExe), clientID, true)
+		}
+		_, credPath := resolveLocalGateIdentityAndCredPaths()
+		syncGateHooksAcrossClients("", "guardrail", defaultProtectShard, credPath, []string{clientID}, false)
+	}
+
+	effCred := strings.TrimSpace(cfg.CredentialPath)
+	if effCred == "" {
+		effCred = resolveDefaultGateCredentialPath(detectGateHarness(cfg.ClientFlag, gateHookPayload{}))
+	}
+	worker := &gateStreamWorker{
+		clientFlag:     cfg.ClientFlag,
+		mode:           cfg.Mode,
+		modeExplicit:   cfg.ModeExplicit,
+		effCred:        effCred,
+		effID:          strings.TrimSpace(cfg.IdentityPath),
+		serverOverride: strings.TrimSpace(cfg.ServerURL),
+		ledgerOverride: strings.TrimSpace(cfg.Space),
+		hc:             &http.Client{Timeout: 15 * time.Second},
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return cli.RunGateACP(ctx, cfg, os.Stdin, os.Stdout, os.Stderr, func(_ context.Context, _ cli.ACPGateConfig, preToolJSON []byte) cli.ACPGateDecision {
+		if worker.ledgerOverride == "" {
+			var probe struct {
+				CWD string `json:"cwd"`
+			}
+			_ = json.Unmarshal(preToolJSON, &probe)
+			worker.ledgerOverride = resolveHookWorkspaceSpace(probe.CWD)
+		}
 		dec := worker.evaluateRaw(preToolJSON)
 		allow := dec.Action == "allow"
 		recordGateTrigger(cfg.ClientFlag, allow, dec.Message, dec.Receipt)

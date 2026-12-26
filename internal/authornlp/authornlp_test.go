@@ -18,7 +18,7 @@ func TestDiscoverInventoryConnectedAgentsOnly(t *testing.T) {
 		".gemini/config/hooks.json": `{"hooks":{"PreToolUse":[{"hooks":[{"command":"nektar gate -client claude"}]}]}}`,
 		".gemini/settings.json":     `{"hooks":{"BeforeTool":[{"hooks":[{"command":"nektar gate -client gemini"}]}]}}`,
 		".cursor/hooks.json":        `{"hooks":{"preToolUse":[{"command":"nektar gate -client cursor"}]}}`,
-		".hermes/nektar.json":       "\xef\xbb\xbf" + `{"gate_armed":true}`,
+		".hermes/config.yaml":       "\xef\xbb\xbf" + "hooks:\n  pre_tool_call:\n    - command: \"nektar hook --client hermes\"\n      timeout: 10\n",
 	} {
 		p := filepath.Join(home, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

@@ -1,8 +1,15 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -66,5 +73,136 @@ func TestMCPToolSchemaCustomizationBudget(t *testing.T) {
 	}
 	if totalTokens > maxJudgeToolsTokens {
 		t.Fatalf("Rules MCP tools consumed %d Antigravity customization tokens (max %d; 9-tool total budget <= 7,500 / 20,000)", totalTokens, maxJudgeToolsTokens)
+	}
+}
+
+func TestUnifiedOneToolMCPDispatchAndLegacyCompat(t *testing.T) {
+	tool := UnifiedNektarMCPTool()
+	oneToolTokens := estimateAntigravityToolTokens(t, tool)
+	if oneToolTokens > 650 {
+		t.Fatalf("unified 1-tool `nektar` schema consumed %d Antigravity tokens (must stay <= 650 tokens)", oneToolTokens)
+	}
+
+	var mu sync.Mutex
+	var judgeCalls, compCalls []string
+	judgeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"network":"main"}`))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		var env struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(body, &env)
+		w.Header().Set("Content-Type", "application/json")
+		switch env.Method {
+		case "initialize":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{"listChanged":true}},"instructions":"legacy9"}}`))
+		case "tools/list":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"tools":[{"name":"rules"},{"name":"adjudicate"},{"name":"verify"}]}}`))
+		case "tools/call":
+			act, _ := env.Params.Arguments["action"].(string)
+			mu.Lock()
+			judgeCalls = append(judgeCalls, env.Params.Name+":"+act)
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"content":[{"type":"text","text":"judge-ok:` + env.Params.Name + `"}]}}`))
+		}
+	}))
+	defer judgeSrv.Close()
+
+	compSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var env struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(body, &env)
+		w.Header().Set("Content-Type", "application/json")
+		switch env.Method {
+		case "tools/list":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"spaces"},{"name":"hygiene"}]}}`))
+		case "tools/call":
+			act, _ := env.Params.Arguments["action"].(string)
+			mu.Lock()
+			compCalls = append(compCalls, env.Params.Name+":"+act)
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"content":[{"type":"text","text":"comp-ok:` + env.Params.Name + `"}]}}`))
+		}
+	}))
+	defer compSrv.Close()
+
+	inLines := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"antigravity","version":"1.0"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"remember","text":"Fixed auth timeout","space":"project/nektar","zone":"context"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"recall","text":"auth timeout","space":"project/nektar"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"rules","text":"forbid_shell() :- input_tool(\"rm\").","space":"project/nektar","zone":"public"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"check","text":"allow_tool(\"git\")","space":"project/nektar"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"verify","text":"nektarr1.abc123"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"undo"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"remember","arguments":{"text":"legacy direct call"}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"adjudicate","arguments":{"space":"project/nektar","queryAtom":"allow_tool(\"go\")"}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{
+		DaemonURL:            judgeSrv.URL,
+		CompanionMemoryURL:   compSrv.URL,
+		CompanionMemoryToken: "tok",
+		SingleToolMode:       true,
+	}, strings.NewReader(inLines), &out)
+	if err != nil {
+		t.Fatalf("RunStdioBridgeWithOptions: %v", err)
+	}
+
+	frames := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(frames) != 10 {
+		t.Fatalf("expected 10 JSON-RPC response frames, got %d:\n%s", len(frames), out.String())
+	}
+	if !strings.Contains(frames[0], `do=\"recall\"`) {
+		t.Fatalf("expected SingleToolMode initialize instructions, got: %s", frames[0])
+	}
+	var listResp struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(frames[1]), &listResp); err != nil {
+		t.Fatalf("unmarshal tools/list: %v", err)
+	}
+	if len(listResp.Result.Tools) != 1 || listResp.Result.Tools[0].Name != "nektar" {
+		t.Fatalf("expected 1 single `nektar` tool in SingleToolMode, got %+v", listResp.Result.Tools)
+	}
+	wantComp := strings.Join([]string{"remember:", "recall:", "hygiene:undo", "remember:"}, ",")
+	if got := strings.Join(compCalls, ","); got != wantComp {
+		t.Fatalf("companion calls = %q, want %q", got, wantComp)
+	}
+	// Stateless `verify` runs in parallel with shard-scoped `lb:project/nektar` calls; verify
+	// causal shard order on `lb:project/nektar` AND exact multiset of Judge calls.
+	var lbOrder []string
+	for _, c := range judgeCalls {
+		if c != "verify:token" {
+			lbOrder = append(lbOrder, c)
+		}
+	}
+	if gotLB := strings.Join(lbOrder, ","); gotLB != "rules:add_rules,adjudicate:,adjudicate:" {
+		t.Fatalf("lb:project/nektar causal order = %q, want rules:add_rules,adjudicate:,adjudicate:", gotLB)
+	}
+	slices.Sort(judgeCalls)
+	if gotAll := strings.Join(judgeCalls, ","); gotAll != "adjudicate:,adjudicate:,rules:add_rules,verify:token" {
+		t.Fatalf("judge calls multiset = %q", gotAll)
 	}
 }

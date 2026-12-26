@@ -84,6 +84,8 @@ type Handlers struct {
 	Handle      CommandFunc
 	Ops         CommandFunc
 	MCP         CommandFunc
+	Hook        CommandFunc
+	ACP         CommandFunc
 	Service     CommandFunc
 	Version     CommandFunc
 }
@@ -285,10 +287,11 @@ All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar sy
   memory    ask · remember · undo · ingest · materialize · handoff · demo
   rules     list · test · protect · packs · triggers · assert · add · policy · adjudicate · gate · eval · clearance
   proofs    verify · share · adopt · retract · traces · ledger
-  agents    list · setup · doctor
+  agents    list · setup · acp · doctor
   system    serve · sync · doctor · backup · service · hub · wallet · store · handle · upgrade · version · compact-traces · completion
 
 Rules, Proofs & Agent Workflows:
+  acp         Launch an ACP-managed coding session (`+"`nektar acp [agent]`"+`, --list) with auto-attached MCP & Memory
   protect     Arm deterministic Rules (soul protection, rm -rf/force-push/secret blocks & caps)
   rules       Inspect active Rules in plain English (--packs to browse, --raw for Mangle)
   demo        Run the 60-second live Memory + Rules demo

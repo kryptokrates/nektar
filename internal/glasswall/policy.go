@@ -65,6 +65,18 @@ func NormalizeAgentID(raw string) string {
 		return "gemini"
 	case "antigravity", "agy":
 		return "antigravity"
+	case "devin":
+		return "devin"
+	case "windsurf", "cascade":
+		return "windsurf"
+	case "copilot", "copilot-cli", "github-copilot":
+		return "copilot"
+	case "vscode", "vscode-copilot":
+		return "vscode"
+	case "opencode", "goose", "kiro", "cline":
+		return s
+	case "kiro-cli":
+		return "kiro"
 	case "hermes", "hermes-agent", "hermesagent":
 		return "hermes"
 	case "openclaw", "open-claw", "open_claw", "openbot", "open-bot", "open_bot":
@@ -80,7 +92,7 @@ func NormalizeAgentID(raw string) string {
 // daytime IDEs -> guardrail; 24/7 bots, untrusted channels, and unknown agents -> strict.
 func DefaultModeForAgent(raw string) string {
 	switch NormalizeAgentID(raw) {
-	case "claude", "cursor", "codex", "gemini", "antigravity":
+	case "claude", "cursor", "codex", "gemini", "antigravity", "devin", "windsurf", "copilot", "vscode", "opencode", "goose", "kiro", "cline":
 		return ModeGuardrail
 	default:
 		return ModeStrict
@@ -90,7 +102,7 @@ func DefaultModeForAgent(raw string) string {
 // ZoneLabel returns the plain-English glasswall zone label for an agent ID.
 func ZoneLabel(raw string) string {
 	switch NormalizeAgentID(raw) {
-	case "claude", "cursor", "codex", "gemini", "antigravity":
+	case "claude", "cursor", "codex", "gemini", "antigravity", "devin", "windsurf", "copilot", "vscode", "opencode", "goose", "kiro", "cline":
 		return "Daytime IDE"
 	default:
 		return "24/7 Bot / Untrusted"

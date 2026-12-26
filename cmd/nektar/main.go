@@ -74,6 +74,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"clearance":   cmdClearance,
 	"adjudicate":  cmdAdjudicate,
 	"gate":        cmdGate,
+	"acp":         cmdACP,
 	"ledger":      cmdLedger,
 	"eval":        cmdEval,
 	"wallet":      cmdWallet,
@@ -92,6 +93,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 // (stdio `nektar mcp`, systemd/Docker `nektar service`, CI `nektar version`).
 var runtimeEntrypoints = map[string]func([]string) error{
 	"mcp":     cmdMCP,
+	"hook":    cmdHookUnified,
 	"service": cmdService,
 	"version": cmdVersion,
 }
@@ -134,6 +136,7 @@ func buildCLIHandlers() cli.Handlers {
 		Clearance:       cmdClearance,
 		Adjudicate:      cmdAdjudicate,
 		Gate:            cmdGate,
+		ACP:             cmdACP,
 		Ledger:          cmdLedger,
 		Eval:            cmdEval,
 		Retract:         cmdRetract,
@@ -148,6 +151,7 @@ func buildCLIHandlers() cli.Handlers {
 		Handle:          cmdHandle,
 		Ops:             cmdOps,
 		MCP:             cmdMCP,
+		Hook:            cmdHookUnified,
 		Service:         cmdService,
 		Version:         cmdVersion,
 	}

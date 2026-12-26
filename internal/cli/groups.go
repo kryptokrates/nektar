@@ -240,6 +240,7 @@ func buildAgentsGroup(h Handlers) *cobra.Command {
 	grp.AddCommand(
 		legacyLeaf("list", "List detected AI agents, Memory hooks, and Rules protection status", h.AgentsList),
 		legacyLeaf("setup", "Connect & protect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw", h.Setup),
+		legacyLeaf("acp", "Launch an ACP-managed coding session with auto-attached 1-tool MCP & Memory", h.ACP),
 		legacyLeaf("doctor", "Verify live agent hooks and health checks", h.Doctor),
 	)
 	return grp
@@ -316,6 +317,7 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 		{"clearance", "Mint a scoped, expiring Clearance KeyRing", h.Clearance},
 		{"adjudicate", "Evaluate an action and export .receipt.json", h.Adjudicate},
 		{"gate", "PreToolUse harness hook or proof-gated HTTP proxy", h.Gate},
+		{"acp", "Launch an ACP-managed coding session with auto-attached 1-tool MCP & Memory", h.ACP},
 		{"ledger", "Inspect Rules history or export signed JSON snapshot", h.Ledger},
 		{"eval", "Run offline memory-poisoning & exfiltration eval suite", h.Eval},
 		{"retract", "Inspect or retract an anchored artifact", h.Retract},
@@ -330,6 +332,7 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 		{"handle", "Human identity (<name>@nektar.run)", h.Handle},
 		{"ops", "Maintenance: backup | service | seed | version | upgrade | compact-traces", h.Ops},
 		{"mcp", "Stdio MCP server entrypoint", h.MCP},
+		{"hook", "Unified Memory & Rules lifecycle hook entrypoint", h.Hook},
 		{"service", "OS daemon service supervision", h.Service},
 		{"version", "Print build version", h.Version},
 	}

@@ -46,7 +46,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		"setup", "up", "down", "ask", "remember", "verify", "status",
 	}
 	wantExtended := []string{
-		"protect", "rules", "demo", "handoff", "share", "adopt", "undo",
+		"acp", "protect", "rules", "demo", "handoff", "share", "adopt", "undo",
 		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger", "eval",
 		"retract", "wallet", "sync", "ingest", "materialize", "store", "trace", "doctor", "hub", "handle", "ops", "freshness",
 	}
@@ -160,14 +160,14 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	}
 
 	// 3. Machine-invoked runtime entrypoints remain resolvable; deleted legacy commands must NOT resolve.
-	for _, rtCmd := range []string{"mcp", "serve", "service", "version"} {
+	for _, rtCmd := range []string{"mcp", "hook", "serve", "service", "version"} {
 		if _, ok := resolveCLICommand(rtCmd); !ok {
 			t.Errorf("expected runtime entrypoint %q to resolve", rtCmd)
 		}
 	}
 	for _, removed := range []string{
 		"ui", "init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
-		"dock", "hook", "agenthooks", "wrap", "import", "market",
+		"dock", "agenthooks", "wrap", "import", "market",
 		"recall", "prove", "mem", "vault", "automaton",
 	} {
 		if _, ok := resolveCLICommand(removed); ok {

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar/internal/cli"
 )
 
 type gateHookClientResult struct {
@@ -150,7 +150,7 @@ func gateHookTargetsForHome(home string) []gateHookTarget {
 			id:         "hermes",
 			label:      "Hermes Agent",
 			detectDir:  hermesDir,
-			configPath: filepath.Join(hermesDir, "nektar.json"),
+			configPath: filepath.Join(hermesDir, "config.yaml"),
 			kind:       "hermes",
 			clientFlag: "hermes",
 		},
@@ -205,20 +205,11 @@ func resolveNektarGateExecutable() string {
 }
 
 func buildGateHookCommand(exeCmd, clientFlag, mode, shard, credPath string) string {
-	return fmt.Sprintf("%s gate -client %s -mode %s -space %s -credential %q",
-		exeCmd, clientFlag, mode, shard, filepath.ToSlash(credPath))
+	return cli.BuildUnifiedGateHookCommand(exeCmd, clientFlag, mode, shard, defaultProtectShard, credPath)
 }
 
 func isNektarGateHookCommand(cmd string) bool {
-	norm := strings.ToLower(strings.TrimSpace(cmd))
-	if norm == "" || strings.Contains(norm, "nektar-memory") {
-		return false
-	}
-	return strings.Contains(norm, "nektar gate ") ||
-		strings.HasSuffix(norm, "nektar gate") ||
-		strings.Contains(norm, "nektar.exe gate ") ||
-		strings.Contains(norm, `nektar" gate `) ||
-		strings.Contains(norm, `nektar.exe" gate `)
+	return cli.IsNektarGateHookCommand(cmd)
 }
 
 func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTargets []string, remove bool) []gateHookClientResult {
@@ -258,19 +249,19 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 		var err error
 		switch tgt.kind {
 		case "cursor":
-			changed, err = mergeCursorGateHookFile(tgt.configPath, cmdStr, remove)
+			changed, err = cli.MergeCursorGateHookFile(tgt.configPath, cmdStr, remove)
 		case "gemini":
-			changed, err = mergeMatcherGateHookFile(tgt.configPath, "BeforeTool", cmdStr, remove)
+			changed, err = cli.MergeMatcherGateHookFile(tgt.configPath, "BeforeTool", cmdStr, remove)
 		case "antigravity":
-			changed, err = mergeAntigravityGateHookFile(tgt.configPath, cmdStr, remove)
+			changed, err = cli.MergeAntigravityGateHookFile(tgt.configPath, cmdStr, remove)
 		case "devin":
-			changed, err = mergeDevinGateHookFile(tgt.configPath, cmdStr, remove)
+			changed, err = cli.MergeDevinGateHookFile(tgt.configPath, cmdStr, remove)
 		case "windsurf":
-			changed, err = mergeWindsurfGateHookFile(tgt.configPath, cmdStr, remove)
+			changed, err = cli.MergeWindsurfGateHookFile(tgt.configPath, cmdStr, remove)
 		case "hermes":
-			changed, err = mergeHermesGateConfigFile(home, tgt.configPath, mode, shard, effCredPath, remove)
+			changed, err = mergeHermesGateConfigFile(home, tgt.configPath, cmdStr, mode, remove)
 		default:
-			changed, err = mergeMatcherGateHookFile(tgt.configPath, "PreToolUse", cmdStr, remove)
+			changed, err = cli.MergeMatcherGateHookFile(tgt.configPath, "PreToolUse", cmdStr, remove)
 		}
 		if changed && err == nil && tgt.id == "codex" {
 			refreshCodexHookTrustViaCompanion(home)
@@ -305,12 +296,12 @@ func detectArmedGateClients(home string) []string {
 			continue
 		}
 		if tgt.kind == "hermes" {
-			if isHermesGateArmedInJSONBytes(raw) {
+			if cli.IsHermesGateArmedInConfigBytes(raw) {
 				armed = append(armed, tgt.label)
 			}
 			continue
 		}
-		if isGateArmedInJSONBytes(raw) {
+		if cli.IsGateArmedInJSONBytes(raw) {
 			if tgt.id == "openbot" {
 				openBotCount++
 				continue
@@ -324,25 +315,6 @@ func detectArmedGateClients(home string) []string {
 		armed = append(armed, fmt.Sprintf("OpenBot (%d agents)", openBotCount))
 	}
 	return armed
-}
-
-func isHermesGateArmedInJSONBytes(raw []byte) bool {
-	var doc map[string]any
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) != nil {
-		return false
-	}
-	if disarmed, ok := doc["gate_disarmed"].(bool); ok && disarmed {
-		return false
-	}
-	switch v := doc["gate_armed"].(type) {
-	case bool:
-		return v
-	case string:
-		s := strings.ToLower(strings.TrimSpace(v))
-		return s == "true" || s == "1" || s == "yes"
-	default:
-		return false
-	}
 }
 
 func findRealHomeNektarBinary() string {
@@ -378,264 +350,35 @@ func resolveHermesNektarBinaryForConfig(home string) string {
 	return ""
 }
 
-func mergeHermesGateConfigFile(home, cfgPath, mode, shard, credPath string, remove bool) (bool, error) {
-	changed, err := mergeSingleHermesNektarJSON(home, cfgPath, mode, shard, credPath, remove)
+func mergeHermesGateConfigFile(home, cfgPath, cmdStr, mode string, remove bool) (bool, error) {
+	failClosed := strings.EqualFold(strings.TrimSpace(mode), "strict")
+	exePath := resolveHermesNektarBinaryForConfig(home)
+	hermesDir := filepath.Dir(cfgPath)
+	changed, err := cli.MergeHermesGateHookYAML(cfgPath, cmdStr, failClosed, remove)
 	if err != nil {
 		return changed, err
 	}
-	// Also keep any existing named Hermes profile nektar.json files (`<hermesDir>/profiles/*/nektar.json`) synchronized.
-	profilesDir := filepath.Join(filepath.Dir(cfgPath), "profiles")
+	_ = cli.SyncHermesHooksAllowlistFile(hermesDir, exePath, cmdStr, remove)
+	_ = os.Remove(filepath.Join(hermesDir, "nektar.json"))
+	// Also keep any existing named Hermes profile config.yaml files (`<hermesDir>/profiles/*/config.yaml`) synchronized.
+	profilesDir := filepath.Join(hermesDir, "profiles")
 	if entries, rErr := os.ReadDir(profilesDir); rErr == nil {
 		for _, ent := range entries {
 			if !ent.IsDir() {
 				continue
 			}
-			profCfg := filepath.Join(profilesDir, ent.Name(), "nektar.json")
+			profDir := filepath.Join(profilesDir, ent.Name())
+			_ = os.Remove(filepath.Join(profDir, "nektar.json"))
+			profCfg := filepath.Join(profDir, "config.yaml")
 			if _, sErr := os.Stat(profCfg); sErr == nil {
-				if pCh, pErr := mergeSingleHermesNektarJSON(home, profCfg, mode, shard, credPath, remove); pErr == nil && pCh {
+				if pCh, pErr := cli.MergeHermesGateHookYAML(profCfg, cmdStr, failClosed, remove); pErr == nil && pCh {
+					_ = cli.SyncHermesHooksAllowlistFile(profDir, exePath, cmdStr, remove)
 					changed = true
 				}
 			}
 		}
 	}
 	return changed, nil
-}
-
-func mergeSingleHermesNektarJSON(home, path, mode, shard, credPath string, remove bool) (bool, error) {
-	doc := make(map[string]any)
-	var origBytes []byte
-	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Hermes nektar.json path
-		origBytes = raw
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return false, fmt.Errorf("parse %s: %w", path, err)
-		}
-	} else if remove {
-		return false, nil
-	}
-
-	if remove {
-		armed, hasArmed := doc["gate_armed"].(bool)
-		disarmed, hasDisarmed := doc["gate_disarmed"].(bool)
-		if hasArmed && !armed && hasDisarmed && disarmed {
-			return false, nil
-		}
-		doc["gate_armed"] = false
-		doc["gate_disarmed"] = true
-		return writeJSONConfigIfChanged(path, doc, origBytes)
-	}
-	delete(doc, "gate_disarmed")
-
-	if binPath := resolveHermesNektarBinaryForConfig(home); binPath != "" {
-		doc["nektar_bin"] = binPath
-	}
-	targetCred := credPath
-	if hermesCred := filepath.Join(filepath.Dir(credPath), "hermes.cred.json"); hermesCred != "" {
-		if _, err := os.Stat(hermesCred); err == nil {
-			targetCred = hermesCred
-		}
-	}
-	if strings.TrimSpace(targetCred) != "" {
-		doc["credential"] = targetCred
-	}
-	if _, hasURL := doc["server_url"]; !hasURL {
-		doc["server_url"] = "http://127.0.0.1:18420"
-	}
-	doc["ledger"] = shard
-	doc["mode"] = mode
-	if curTimeout, ok := doc["timeout_s"].(float64); !ok || curTimeout < 18 {
-		doc["timeout_s"] = 18
-	}
-	doc["gate_armed"] = true
-	return writeJSONConfigIfChanged(path, doc, origBytes)
-}
-
-func isGateArmedInJSONBytes(raw []byte) bool {
-	var doc map[string]any
-	if json.Unmarshal(raw, &doc) != nil {
-		return false
-	}
-	hooksMap, ok := doc["hooks"].(map[string]any)
-	if !ok {
-		hooksMap, ok = doc["nektar"].(map[string]any)
-		if !ok {
-			// Devin hooks.v1.json puts PreToolUse directly at the root object.
-			hooksMap = doc
-		}
-	}
-	for _, evKey := range []string{"PreToolUse", "BeforeTool", "preToolUse", "beforeShellExecution", "beforeMCPExecution", "pre_run_command", "pre_write_code", "pre_mcp_tool_use"} {
-		arr, ok := hooksMap[evKey].([]any)
-		if !ok {
-			continue
-		}
-		for _, item := range arr {
-			m, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			if cmd, ok := m["command"].(string); ok && isNektarGateHookCommand(cmd) {
-				return true
-			}
-			if sc, ok := m["script"].(string); ok && isNektarGateHookCommand(sc) {
-				return true
-			}
-			if inner, ok := m["hooks"].([]any); ok {
-				for _, h := range inner {
-					if hm, ok := h.(map[string]any); ok {
-						if cmd, ok := hm["command"].(string); ok && isNektarGateHookCommand(cmd) {
-							return true
-						}
-					}
-				}
-			}
-		}
-	}
-	return false
-}
-
-func mergeMatcherGateHookFile(path, eventKey, cmdStr string, remove bool) (bool, error) {
-	doc := make(map[string]any)
-	var origBytes []byte
-	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user IDE config path
-		origBytes = raw
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return false, fmt.Errorf("parse %s: %w", path, err)
-		}
-	} else if remove {
-		return false, nil
-	}
-
-	hooksMap, _ := doc["hooks"].(map[string]any)
-	if hooksMap == nil {
-		if remove {
-			return false, nil
-		}
-		hooksMap = make(map[string]any)
-	}
-
-	var kept []any
-	hadExisting := false
-	if existing, ok := hooksMap[eventKey].([]any); ok {
-		for _, item := range existing {
-			m, ok := item.(map[string]any)
-			if !ok {
-				kept = append(kept, item)
-				continue
-			}
-			inner, ok := m["hooks"].([]any)
-			if !ok {
-				if cmd, okC := m["command"].(string); okC && isNektarGateHookCommand(cmd) {
-					hadExisting = true
-					continue
-				}
-				kept = append(kept, item)
-				continue
-			}
-			var keptInner []any
-			for _, h := range inner {
-				hm, okH := h.(map[string]any)
-				if okH {
-					if cmd, okC := hm["command"].(string); okC && isNektarGateHookCommand(cmd) {
-						hadExisting = true
-						continue
-					}
-				}
-				keptInner = append(keptInner, h)
-			}
-			if len(keptInner) > 0 {
-				cp := make(map[string]any, len(m))
-				for k, v := range m {
-					cp[k] = v
-				}
-				cp["hooks"] = keptInner
-				kept = append(kept, cp)
-			}
-		}
-	}
-
-	if remove {
-		if !hadExisting {
-			return false, nil
-		}
-		if len(kept) == 0 {
-			delete(hooksMap, eventKey)
-		} else {
-			hooksMap[eventKey] = kept
-		}
-	} else {
-		gateEntry := map[string]any{
-			"matcher": ".*",
-			"hooks": []any{
-				map[string]any{
-					"type":    "command",
-					"command": cmdStr,
-				},
-			},
-		}
-		hooksMap[eventKey] = append([]any{gateEntry}, kept...)
-	}
-	if len(hooksMap) == 0 {
-		delete(doc, "hooks")
-	} else {
-		doc["hooks"] = hooksMap
-	}
-	return writeJSONConfigIfChanged(path, doc, origBytes)
-}
-
-func mergeCursorGateHookFile(path, cmdStr string, remove bool) (bool, error) {
-	doc := make(map[string]any)
-	var origBytes []byte
-	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Cursor hooks.json
-		origBytes = raw
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return false, fmt.Errorf("parse %s: %w", path, err)
-		}
-	} else if remove {
-		return false, nil
-	}
-	if _, ok := doc["version"]; !ok && !remove {
-		doc["version"] = 1
-	}
-	hooksMap, _ := doc["hooks"].(map[string]any)
-	if hooksMap == nil {
-		if remove {
-			return false, nil
-		}
-		hooksMap = make(map[string]any)
-	}
-
-	hadAny := false
-	for _, evKey := range []string{"preToolUse", "beforeShellExecution", "beforeMCPExecution"} {
-		var kept []any
-		if existing, ok := hooksMap[evKey].([]any); ok {
-			for _, item := range existing {
-				if m, okM := item.(map[string]any); okM {
-					if cmd, okC := m["command"].(string); okC && isNektarGateHookCommand(cmd) {
-						hadAny = true
-						continue
-					}
-				}
-				kept = append(kept, item)
-			}
-		}
-		if remove {
-			if len(kept) == 0 {
-				delete(hooksMap, evKey)
-			} else {
-				hooksMap[evKey] = kept
-			}
-		} else {
-			hooksMap[evKey] = append([]any{map[string]any{"command": cmdStr, "failClosed": true}}, kept...)
-		}
-	}
-	if remove && !hadAny {
-		return false, nil
-	}
-	if len(hooksMap) == 0 {
-		delete(doc, "hooks")
-	} else {
-		doc["hooks"] = hooksMap
-	}
-	return writeJSONConfigIfChanged(path, doc, origBytes)
 }
 
 func refreshCodexHookTrustViaCompanion(home string) {
@@ -656,28 +399,4 @@ func refreshCodexHookTrustViaCompanion(home string) {
 	}
 	cmd.Env = env
 	_ = cmd.Run()
-}
-
-func writeJSONConfigIfChanged(path string, doc map[string]any, origBytes []byte) (bool, error) {
-	encoded, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return false, err
-	}
-	encoded = append(encoded, '\n')
-	if string(origBytes) == string(encoded) {
-		return false, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return false, err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, encoded, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return false, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return false, err
-	}
-	return true, nil
 }

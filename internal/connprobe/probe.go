@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 var (
@@ -233,10 +235,6 @@ func executeLiveMCPAndNativeChecks(ctx context.Context, ec evalContext, sp Clien
 			}
 			rec.Checks = append(rec.Checks, VerificationCheck{ID: "mcp_roundtrip", Label: "MCP tool handshake", Ok: true, Detail: detail})
 		}
-	case sp.ID == "hermes" && hasHermesNektarPlugin(ec.home):
-		rec.MCPOk = true
-		rec.MCPToolCallOk = true
-		rec.Checks = append(rec.Checks, VerificationCheck{ID: "mcp_roundtrip", Label: "Hermes native plugin", Ok: true, Detail: "Native Nektar plugin installed in Hermes"})
 	default:
 		rec.Issues = appendIssue(rec.Issues, "No Nektar MCP launch command configured")
 		rec.Checks = append(rec.Checks, VerificationCheck{ID: "mcp_roundtrip", Label: "MCP tool handshake", Ok: false, Detail: "Missing command in MCP configuration"})
@@ -311,7 +309,7 @@ func inspectClientMCPConfig(home string, sp ClientSpec, cfgPaths []string) mcpCo
 	case "codex":
 		return inspectCodexTOML(cfgPaths[0])
 	case "hermes":
-		return inspectHermesConfigs(home, cfgPaths)
+		return inspectHermesConfigs(cfgPaths)
 	case "goose":
 		return inspectSimpleYAMLServer(cfgPaths[0], "extensions:", "nektar:")
 	case "continue":
@@ -361,7 +359,7 @@ func inspectJSONMCP(home string, sp ClientSpec, cfgPath string) mcpConfigInspect
 		return mcpConfigInspection{}
 	}
 	var root map[string]any
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &root) != nil {
+	if json.Unmarshal(sysutil.StripJSONC(raw), &root) != nil {
 		return mcpConfigInspection{issues: []string{"Invalid JSON in " + filepath.Base(cfgPath)}}
 	}
 	sec, _ := root[sp.RootKey].(map[string]any)
@@ -440,17 +438,7 @@ func inspectCodexTOML(cfgPath string) mcpConfigInspection {
 	return ins
 }
 
-func hasHermesNektarPlugin(home string) bool {
-	for _, hd := range resolveHermesDirs(home) {
-		if fileExists(filepath.Join(hd, "plugins", "nektar", "__init__.py")) ||
-			fileExists(filepath.Join(hd, "plugins", "nektar-memory", "__init__.py")) {
-			return true
-		}
-	}
-	return false
-}
-
-func inspectHermesConfigs(home string, cfgPaths []string) mcpConfigInspection {
+func inspectHermesConfigs(cfgPaths []string) mcpConfigInspection {
 	var best mcpConfigInspection
 	var issues []string
 	for _, p := range cfgPaths {
@@ -467,9 +455,6 @@ func inspectHermesConfigs(home string, cfgPaths []string) mcpConfigInspection {
 				best = cur
 			}
 		}
-	}
-	if !best.docked && hasHermesNektarPlugin(home) {
-		best.docked = true
 	}
 	best.issues = issues
 	return best
@@ -668,6 +653,8 @@ func awaitMCPToolsList(sc *bufio.Scanner) (count int, callName, callArgs string,
 		hasCore := false
 		for _, tl := range m.Result.Tools {
 			switch tl.Name {
+			case "nektar":
+				hasCore, callName, callArgs = true, "nektar", `{"do":"rules","text":"status"}`
 			case "spaces":
 				hasCore, callName, callArgs = true, "spaces", `{"action":"list"}`
 			case "rules":

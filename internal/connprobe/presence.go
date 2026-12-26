@@ -161,31 +161,8 @@ func ClassifySessionState(lastSeenAt, calls, nowMs int64) string {
 	return "inactive"
 }
 
-func inspectHermesBoundSpaceOrCred(home string) (space, credPath string) {
-	for _, hd := range resolveHermesDirs(home) {
-		raw, err := os.ReadFile(filepath.Join(hd, "nektar.json")) //nolint:gosec // local hermes nektar.json
-		if err != nil {
-			continue
-		}
-		var doc struct {
-			Credential string `json:"credential"`
-			Space      string `json:"space"`
-			Shard      string `json:"shard"`
-		}
-		if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) != nil {
-			continue
-		}
-		if s := firstNonEmpty(doc.Space, doc.Shard); s != "" {
-			return s, ""
-		}
-		if c := strings.TrimSpace(doc.Credential); c != "" && credPath == "" {
-			credPath = c
-		}
-	}
-	return "", credPath
-}
-
-func collectClientCredCandidates(home, clientID, explicitCredPath string) (directSpace string, candidates []string) {
+func collectClientCredCandidates(home, clientID, explicitCredPath string) []string {
+	var candidates []string
 	if p := strings.TrimSpace(explicitCredPath); p != "" {
 		candidates = append(candidates, p)
 	}
@@ -195,29 +172,15 @@ func collectClientCredCandidates(home, clientID, explicitCredPath string) (direc
 	}
 	id := strings.ToLower(strings.TrimSpace(clientID))
 	if h == "" || id == "" {
-		return "", candidates
+		return candidates
 	}
-	candidates = append(candidates, filepath.Join(h, ".config", "nektar", "creds", id+".cred.json"))
-	if id != "hermes" {
-		return "", candidates
-	}
-	sp, hermesCred := inspectHermesBoundSpaceOrCred(h)
-	if sp != "" {
-		return sp, nil
-	}
-	if hermesCred != "" {
-		candidates = append([]string{hermesCred}, candidates...)
-	}
-	return "", candidates
+	return append(candidates, filepath.Join(h, ".config", "nektar", "creds", id+".cred.json"))
 }
 
 // ReadBoundCredentialSpace inspects a client's out-of-workspace BRC-104 credential (~/.config/nektar/creds/<id>.cred.json)
 // or explicit credential path to surface cross-space Rules locks (e.g. antigravity pinned to "safety").
 func ReadBoundCredentialSpace(home, clientID, explicitCredPath string) string {
-	directSpace, candidates := collectClientCredCandidates(home, clientID, explicitCredPath)
-	if directSpace != "" {
-		return directSpace
-	}
+	candidates := collectClientCredCandidates(home, clientID, explicitCredPath)
 	for _, p := range candidates {
 		raw, err := os.ReadFile(filepath.Clean(p)) //nolint:gosec // local operator credential path
 		if err != nil {

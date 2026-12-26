@@ -145,10 +145,10 @@ func buildMonitoredHookSpecs(opts DiscoverOptions) []hookSpec {
 	if h == "" {
 		return nil
 	}
-	hermesCfg := filepath.Join(h, ".hermes", "nektar.json")
+	hermesCfg := filepath.Join(h, ".hermes", "config.yaml")
 	hermesDir := filepath.Join(h, ".hermes")
 	if _, err := os.Stat(hermesCfg); err != nil && opts.LocalAppData != "" {
-		cand := filepath.Join(opts.LocalAppData, "hermes", "nektar.json")
+		cand := filepath.Join(opts.LocalAppData, "hermes", "config.yaml")
 		if _, cErr := os.Stat(cand); cErr == nil {
 			hermesDir = filepath.Join(opts.LocalAppData, "hermes")
 			hermesCfg = cand
@@ -179,15 +179,9 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 		low := strings.ToLower(string(raw))
 		hasNektarRef := strings.Contains(low, "nektar")
 		if sp.id == "hermes" {
-			var doc map[string]any
-			if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) == nil {
-				armed, _ := doc["gate_armed"].(bool)
-				disarmed, _ := doc["gate_disarmed"].(bool)
-				st.HooksArmed = appInstalled && armed && !disarmed
-				hasNektarRef = hasNektarRef || st.HooksArmed
-			}
+			st.HooksArmed = appInstalled && hasNektarRef && strings.Contains(low, "pre_tool_call") && (strings.Contains(low, "hook") || strings.Contains(low, "gate"))
 		} else {
-			st.HooksArmed = appInstalled && hasNektarRef && strings.Contains(low, "gate")
+			st.HooksArmed = appInstalled && hasNektarRef && (strings.Contains(low, "gate") || strings.Contains(low, "hook"))
 		}
 		st.MemoryConnected = appInstalled && (hasNektarRef || hasNektarCompanionConfig(sp.id, opts))
 	} else if appInstalled && hasNektarCompanionConfig(sp.id, opts) {

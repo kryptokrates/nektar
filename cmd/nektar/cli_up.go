@@ -315,6 +315,9 @@ func cmdUp(args []string) error {
 		_ = persistActiveNetworkProfile(info.Network, "")
 	}
 	compStatus := ensureMemoryCompanionDaemon(ctx, exePath, info, cfg.opts, cfg.noMemory)
+	if !testing.Testing() && strings.TrimSpace(cfg.opts.DataDir) == "" && os.Getenv("NEKTAR_ISOLATED_DAEMON") != "1" {
+		reconcileInstalledClientsBackground(info.DataDir)
+	}
 
 	fundAddr, balanceSats := fetchLiveWalletSummary(info)
 	if cfg.handle != "" {

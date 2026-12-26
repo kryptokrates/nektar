@@ -114,13 +114,10 @@ func TestRunRejectsUninstalledGhostConfigsAndVerifiesMultiLayerLiveMCP(t *testin
 		}
 	}
 	for _, hDir := range []string{filepath.Join(home, "AppData", "Local", "hermes"), filepath.Join(home, ".hermes")} {
-		if err := os.MkdirAll(filepath.Join(hDir, "plugins", "nektar"), 0o750); err != nil {
+		if err := os.MkdirAll(hDir, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(hDir, "plugins", "nektar", "__init__.py"), []byte("# plugin\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(hDir, "config.yaml"), []byte("mcp_servers:\n  nektar-memory:\n    command: \"nektar\"\n    args: [\"mcp\"]\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(hDir, "config.yaml"), []byte("mcp_servers:\n  nektar:\n    command: \"nektar\"\n    args: [\"mcp\"]\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

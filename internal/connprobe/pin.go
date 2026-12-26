@@ -1,7 +1,6 @@
 package connprobe
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func discoverOpenBotAgentDirs(home string) []string {
@@ -48,7 +49,7 @@ func cursorDisabledProjects(home string) []string {
 				continue
 			}
 			var list []string
-			if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &list) == nil && slices.Contains(list, "nektar") {
+			if json.Unmarshal(sysutil.StripJSONC(raw), &list) == nil && slices.Contains(list, "nektar") {
 				slug := filepath.Base(filepath.Dir(p))
 				if !seen[slug] {
 					seen[slug] = true
@@ -139,16 +140,23 @@ func probeHookCommandList(ctx context.Context, home, clientID string, cmds []str
 			rec.HookBinarySHA256 = computeBinarySHA256Short(resolvedExe)
 		}
 		credFlag := findFlagVal(args, "-credential")
+		isLegacyGate := len(args) > 0 && strings.EqualFold(args[0], "gate")
+		isUnifiedHook := len(args) > 0 && strings.EqualFold(args[0], "hook") && !strings.Contains(strings.ToLower(filepath.Base(resolvedExe)), "nektar-memory")
 		if spFlag := firstNonEmpty(findFlagVal(args, "-space"), findFlagVal(args, "-shard"), findFlagVal(args, "-ledger")); spFlag != "" {
 			rec.BoundRuleSpace = spFlag
-		} else if credFlag != "" && rec.BoundRuleSpace == "" {
+		} else if isLegacyGate && credFlag != "" && rec.BoundRuleSpace == "" {
 			rec.BoundRuleSpace = ReadBoundCredentialSpace(home, clientID, credFlag)
 		}
-		if !liveProbe || len(args) == 0 || !strings.EqualFold(args[0], "gate") || rec.GateTested {
+		if !liveProbe || (!isLegacyGate && !isUnifiedHook) || rec.GateTested {
 			continue
 		}
 		rec.GateTested = true
-		err := runGateSelfTestCmd(ctx, resolvedExe, findFlagVal(args, "-client"), credFlag)
+		subVerb := "gate"
+		if isUnifiedHook {
+			subVerb = "hook"
+		}
+		clientVal := firstNonEmpty(findFlagVal(args, "-client"), findFlagVal(args, "-provider"), clientID)
+		err := runHookOrGateSelfTestCmd(ctx, resolvedExe, subVerb, clientVal, credFlag)
 		if err != nil {
 			rec.GateOk = false
 			rec.Issues = appendIssue(rec.Issues, "Rules gate test failed: "+err.Error())
@@ -174,69 +182,10 @@ func codexHooksFeatureEnabled(home string) bool {
 	return strings.Contains(s, "codex_hooks = true") || strings.Contains(s, "hooks = true")
 }
 
-func inspectHermesHooks(ctx context.Context, home string, liveProbe bool, rec *ConnectionRecord) {
-	if hasHermesNektarPlugin(home) {
-		rec.HooksConfigured = true
-		rec.HooksOk = true
-	}
-	raw := readFirstHermesNektarJSON(home)
-	if len(raw) == 0 {
-		rec.HooksTested = liveProbe && rec.HooksConfigured
-		return
-	}
-	var doc map[string]any
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) != nil {
-		return
-	}
-	armed, _ := doc["gate_armed"].(bool)
-	disarmed, _ := doc["gate_disarmed"].(bool)
-	if !armed || disarmed {
-		rec.HooksTested = liveProbe && rec.HooksConfigured
-		return
-	}
-	rec.HooksConfigured = true
-	bin, _ := doc["nektar_bin"].(string)
-	if strings.TrimSpace(bin) == "" {
-		bin = "nektar"
-	}
-	if !binaryExists(bin) {
-		rec.HooksOk = false
-		rec.Issues = appendIssue(rec.Issues, fmt.Sprintf("Hermes gate binary not found: %s", bin))
-		if liveProbe {
-			rec.Checks = append(rec.Checks, VerificationCheck{ID: "rules_gate", Label: "Pre-tool Rules hook", Ok: false, Detail: "Hermes gate binary not found: " + bin})
-		}
-		return
-	}
-	rec.HooksOk = true
-	if !liveProbe {
-		return
-	}
-	rec.HooksTested = true
-	rec.GateTested = true
-	cred, _ := doc["credential"].(string)
-	if gErr := runGateSelfTestCmd(ctx, bin, "hermes", cred); gErr != nil {
-		rec.GateOk = false
-		rec.Issues = appendIssue(rec.Issues, "Hermes Rules gate test failed: "+gErr.Error())
-		rec.Checks = append(rec.Checks, VerificationCheck{ID: "rules_gate", Label: "Pre-tool Rules hook", Ok: false, Detail: gErr.Error()})
-		return
-	}
-	rec.GateOk = true
-	rec.Checks = append(rec.Checks, VerificationCheck{ID: "rules_gate", Label: "Pre-tool Rules hook", Ok: true, Detail: "Hermes pre_tool_call gate & BRC-104 credential verified"})
-}
-
-func readFirstHermesNektarJSON(home string) []byte {
-	for _, hd := range resolveHermesDirs(home) {
-		if b, err := os.ReadFile(filepath.Join(hd, "nektar.json")); err == nil { //nolint:gosec // user hermes nektar.json
-			return b
-		}
-	}
-	return nil
-}
-
-func runGateSelfTestCmd(ctx context.Context, exe, clientFlag, credPath string) error {
+func runHookOrGateSelfTestCmd(ctx context.Context, exe, subVerb, clientFlag, credPath string) error {
 	pCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	args := []string{"gate", "-self-test"}
+	args := []string{subVerb, "-self-test"}
 	if strings.TrimSpace(clientFlag) != "" {
 		args = append(args, "-client", strings.TrimSpace(clientFlag))
 	}
@@ -266,7 +215,7 @@ func extractNektarHookCommands(path string) []string {
 		return nil
 	}
 	var root any
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &root) != nil {
+	if json.Unmarshal(sysutil.StripJSONC(raw), &root) != nil {
 		return nil
 	}
 	var out []string
@@ -446,7 +395,7 @@ func loadOrInitJSONObject(cfgPath string, allowInit bool) (map[string]any, bool)
 		return map[string]any{}, true
 	}
 	var root map[string]any
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &root) != nil {
+	if json.Unmarshal(sysutil.StripJSONC(raw), &root) != nil {
 		return nil, false
 	}
 	return root, true
@@ -495,12 +444,29 @@ func repairExistingJSONMCPEntry(entry map[string]any, sp ClientSpec, nektarExe s
 	return changed
 }
 
+func isStaleTempNektarExe(curCmd, targetExe string) bool {
+	if strings.TrimSpace(curCmd) == "" || strings.TrimSpace(targetExe) == "" {
+		return false
+	}
+	tmpRoot := strings.ToLower(filepath.ToSlash(filepath.Clean(os.TempDir())))
+	if tmpRoot == "" || tmpRoot == "." || tmpRoot == "/" {
+		return false
+	}
+	curNorm := strings.ToLower(filepath.ToSlash(filepath.Clean(curCmd)))
+	tgtNorm := strings.ToLower(filepath.ToSlash(filepath.Clean(targetExe)))
+	if strings.HasPrefix(tgtNorm, tmpRoot+"/") {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(curNorm))
+	return strings.HasPrefix(curNorm, tmpRoot+"/") && strings.HasPrefix(base, "nektar")
+}
+
 func shouldRewriteNektarExe(curCmd, nektarExe string) bool {
 	curCmd = strings.TrimSpace(curCmd)
 	if curCmd == "" || curCmd == nektarExe || curCmd == filepath.ToSlash(nektarExe) {
 		return false
 	}
-	return isBareNektarBin(curCmd, "nektar") || isBareNektarBin(curCmd, "nektar-memory") || !binaryExists(curCmd)
+	return isBareNektarBin(curCmd, "nektar") || isBareNektarBin(curCmd, "nektar-memory") || isStaleTempNektarExe(curCmd, nektarExe) || !binaryExists(curCmd)
 }
 
 func writePrivateConfigFile(cfgPath string, data []byte) bool {
@@ -559,79 +525,10 @@ func ensureOrPinCodexMCP(cfgPath, nektarExe string, ensureMissing bool) bool {
 	return writePrivateConfigFile(cfgPath, []byte(orig[:idx]+replaced+orig[end:]))
 }
 
-func ensureOrPinHermesMCP(cfgPath, nektarExe string, ensureMissing bool) bool {
-	slashExe := filepath.ToSlash(nektarExe)
-	raw, err := os.ReadFile(cfgPath) //nolint:gosec // user hermes config.yaml
-	if err != nil {
-		if !ensureMissing {
-			return false
-		}
-		doc := fmt.Sprintf("mcp_servers:\n  nektar:\n    command: %s\n    args: [\"mcp\", \"--client\", \"hermes\"]\n", strconv.Quote(slashExe))
-		return writePrivateConfigFile(cfgPath, []byte(doc))
-	}
-	lines := strings.Split(string(raw), "\n")
-	foundServer, changed := rewriteHermesYAMLServerLines(lines, slashExe, nektarExe)
-	if !foundServer && ensureMissing && !strings.Contains(string(raw), "mcp_servers:") {
-		block := fmt.Sprintf("\nmcp_servers:\n  nektar:\n    command: %s\n    args: [\"mcp\", \"--client\", \"hermes\"]\n", strconv.Quote(slashExe))
-		return writePrivateConfigFile(cfgPath, append(raw, []byte(block)...))
-	}
-	if !changed {
-		return false
-	}
-	return writePrivateConfigFile(cfgPath, []byte(strings.Join(lines, "\n")))
-}
-
-func rewriteHermesYAMLServerLines(lines []string, slashExe, nektarExe string) (foundServer, changed bool) {
-	inServers, inChild, childIndent := false, false, 0
-	for i, ln := range lines {
-		clean := strings.TrimRight(ln, "\r")
-		trim := strings.TrimSpace(clean)
-		if trim == "" || strings.HasPrefix(trim, "#") {
-			continue
-		}
-		indent := len(clean) - len(strings.TrimLeft(clean, " "))
-		if indent == 0 {
-			inServers, inChild = trim == "mcp_servers:", false
-			continue
-		}
-		if !inServers {
-			continue
-		}
-		if !inChild || indent <= childIndent {
-			inChild = trim == "nektar:" || trim == "nektar-memory:"
-			if inChild {
-				foundServer, childIndent = true, indent
-			}
-			continue
-		}
-		if updated, ok := rewriteSingleHermesYAMLLine(ln, trim, indent, slashExe, nektarExe); ok {
-			lines[i] = updated
-			changed = true
-		}
-	}
-	return foundServer, changed
-}
-
-func rewriteSingleHermesYAMLLine(rawLine, trim string, indent int, slashExe, nektarExe string) (string, bool) {
-	suffix := ""
-	if strings.HasSuffix(rawLine, "\r") {
-		suffix = "\r"
-	}
-	if after, ok := strings.CutPrefix(trim, "command:"); ok {
-		cur := unquoteYAMLVal(after)
-		if shouldRewriteNektarExe(cur, nektarExe) && cur != slashExe {
-			return strings.Repeat(" ", indent) + "command: " + strconv.Quote(slashExe) + suffix, true
-		}
-	}
-	if after, ok := strings.CutPrefix(trim, "args:"); ok {
-		if curArgs := parseYAMLInlineList(after); len(curArgs) == 1 && curArgs[0] == "mcp" {
-			return strings.Repeat(" ", indent) + `args: ["mcp", "--client", "hermes"]` + suffix, true
-		}
-	}
-	return rawLine, false
-}
-
 func pinHookCommandsForClient(home, id, nektarExe, memoryExe string) bool {
+	if id == "hermes" {
+		return pinHermesYAMLHookCommands(home, nektarExe, memoryExe)
+	}
 	hookPath := resolveHookFileForClient(home, id)
 	if hookPath == "" {
 		return false
@@ -676,12 +573,12 @@ func rewriteBareHookExe(cmd, slashNektar, slashMem string) string {
 	if exe == "" {
 		return cmd
 	}
-	if slashMem != "" && isBareNektarBin(exe, "nektar-memory") && !filepath.IsAbs(exe) {
+	if slashMem != "" && (isBareNektarBin(exe, "nektar-memory") && !filepath.IsAbs(exe) || (strings.Contains(strings.ToLower(filepath.Base(exe)), "nektar-memory") && isStaleTempNektarExe(exe, slashMem))) {
 		if idx := strings.Index(cmd, exe); idx >= 0 {
 			return cmd[:idx] + formatHookExe(slashMem) + cmd[idx+len(exe):]
 		}
 	}
-	if slashNektar != "" && isBareNektarBin(exe, "nektar") && !filepath.IsAbs(exe) {
+	if slashNektar != "" && (isBareNektarBin(exe, "nektar") && !filepath.IsAbs(exe) || (!strings.Contains(strings.ToLower(filepath.Base(exe)), "nektar-memory") && isStaleTempNektarExe(exe, slashNektar))) {
 		if idx := strings.Index(cmd, exe); idx >= 0 {
 			return cmd[:idx] + formatHookExe(slashNektar) + cmd[idx+len(exe):]
 		}

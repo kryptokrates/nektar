@@ -82,24 +82,33 @@ func resolveLocalCredsDirForHome(homeOverride string) string {
 func readConfiguredHermesLedger() string {
 	var cands []string
 	if envHome := strings.TrimSpace(os.Getenv("HERMES_HOME")); envHome != "" {
-		cands = append(cands, filepath.Join(envHome, "nektar.json"))
+		cands = append(cands, filepath.Join(envHome, "config.yaml"))
 	}
 	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
-		cands = append(cands, filepath.Join(localApp, "hermes", "nektar.json"))
+		cands = append(cands, filepath.Join(localApp, "hermes", "config.yaml"))
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		cands = append(cands, filepath.Join(home, ".hermes", "nektar.json"))
+		cands = append(cands, filepath.Join(home, ".hermes", "config.yaml"))
 	}
 	for _, p := range cands {
-		raw, err := os.ReadFile(filepath.Clean(p)) //nolint:gosec // standard Hermes plugin config locations
+		raw, err := os.ReadFile(filepath.Clean(p)) //nolint:gosec // standard Hermes config.yaml locations
 		if err != nil {
 			continue
 		}
-		var cfg struct {
-			Ledger string `json:"ledger"`
-		}
-		if json.Unmarshal(raw, &cfg) == nil && strings.TrimSpace(cfg.Ledger) != "" {
-			return strings.TrimSpace(cfg.Ledger)
+		for _, ln := range strings.Split(string(raw), "\n") {
+			trim := strings.TrimSpace(ln)
+			if !strings.Contains(strings.ToLower(trim), "nektar") {
+				continue
+			}
+			for _, marker := range []string{"-space ", "--space ", "-shard ", "--shard "} {
+				if idx := strings.Index(trim, marker); idx >= 0 {
+					rest := strings.TrimSpace(trim[idx+len(marker):])
+					fields := strings.Fields(rest)
+					if len(fields) > 0 {
+						return strings.Trim(fields[0], `"'`)
+					}
+				}
+			}
 		}
 	}
 	return ""

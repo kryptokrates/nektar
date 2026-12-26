@@ -65,7 +65,7 @@ func provisionPerHarnessGateCreds(ctx context.Context, spec harnessCredProvision
 		Shard: spec.shard, MinEpoch: 1, MaxEpoch: defaultReconcileEpochHorizon,
 		AllowedTiers: []int{0, 25}, AllowedDomains: []string{"general", "default"},
 	}
-	for _, h := range []string{"claude", "cursor", "codex", "gemini", "hermes"} {
+	for _, h := range []string{"claude", "cursor", "codex", "gemini", "antigravity", "hermes"} {
 		mintSingleHarnessGateCred(ctx, spec, h, grant)
 	}
 }

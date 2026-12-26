@@ -1,40 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"io"
-	"net/http"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/sysutil"
+	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
-
-type canaryHubResult struct {
-	URL         string   `json:"url"`
-	ReadyOK     bool     `json:"readyOk"`
-	ManifestOK  bool     `json:"manifestOk"`
-	LookupOK    bool     `json:"lookupOk"`
-	TopicCount  int      `json:"topicCount"`
-	LatencyMs   int64    `json:"latencyMs"`
-	LookupP95Ms int64    `json:"lookupP95Ms"`
-	Errors      []string `json:"errors,omitempty"`
-}
-
-type canaryReport struct {
-	OK           bool              `json:"ok"`
-	CheckedAtUTC string            `json:"checkedAtUtc"`
-	Hubs         []canaryHubResult `json:"hubs"`
-	ParityOK     bool              `json:"parityOk"`
-	ParityNote   string            `json:"parityNote,omitempty"`
-}
 
 func cmdCanary(args []string) error {
 	fs := flag.NewFlagSet("canary", flag.ContinueOnError)
@@ -57,38 +33,7 @@ func cmdCanary(args []string) error {
 		return errors.New("canary: specify at least one Hub URL via --hubs")
 	}
 
-	client := sysutil.SafeHTTPClient(sysutil.SafeHTTPOpts{
-		Timeout:      time.Duration(max(*timeoutSec, 2)) * time.Second,
-		AllowPrivate: true,
-	})
-	rep := canaryReport{
-		OK:           true,
-		CheckedAtUTC: time.Now().UTC().Format(time.RFC3339),
-		ParityOK:     true,
-	}
-
-	for _, base := range urls {
-		res := probeCanaryHub(context.Background(), client, base, max(*probes, 1))
-		if !res.ReadyOK || !res.ManifestOK || !res.LookupOK {
-			rep.OK = false
-		}
-		rep.Hubs = append(rep.Hubs, res)
-	}
-
-	if len(rep.Hubs) >= 2 {
-		baseTopics := rep.Hubs[0].TopicCount
-		for _, h := range rep.Hubs[1:] {
-			diff := baseTopics - h.TopicCount
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff > 16 {
-				rep.ParityOK = false
-				rep.ParityNote = fmt.Sprintf("topic count divergence >16 between %s (%d) and %s (%d)",
-					rep.Hubs[0].URL, baseTopics, h.URL, h.TopicCount)
-			}
-		}
-	}
+	rep := cli.RunCanaryReport(context.Background(), urls, max(*probes, 1), time.Duration(max(*timeoutSec, 2))*time.Second)
 
 	if *asJSON {
 		if err := printJSON(rep); err != nil {
@@ -112,89 +57,6 @@ func cmdCanary(args []string) error {
 		return errors.New("canary health check failed")
 	}
 	return nil
-}
-
-func probeCanaryHub(ctx context.Context, client *http.Client, base string, probes int) canaryHubResult {
-	res := canaryHubResult{URL: base}
-	t0 := time.Now()
-
-	// 1. /readyz
-	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/readyz", nil); err == nil {
-		resp, rErr := client.Do(req)
-		if rErr != nil {
-			res.Errors = append(res.Errors, "readyz: "+rErr.Error())
-		} else {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<10))
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				res.ReadyOK = true
-			} else {
-				res.Errors = append(res.Errors, fmt.Sprintf("readyz HTTP %d", resp.StatusCode))
-			}
-		}
-	}
-	res.LatencyMs = time.Since(t0).Milliseconds()
-
-	// 2. /manifest.json & /listTopicManagers
-	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/manifest.json", nil); err == nil {
-		resp, rErr := client.Do(req)
-		if rErr != nil {
-			res.Errors = append(res.Errors, "manifest: "+rErr.Error())
-		} else {
-			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-			_ = resp.Body.Close()
-			var m map[string]any
-			if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &m) == nil {
-				res.ManifestOK = true
-			} else {
-				res.Errors = append(res.Errors, fmt.Sprintf("manifest HTTP %d", resp.StatusCode))
-			}
-		}
-	}
-	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/listTopicManagers", nil); err == nil {
-		resp, rErr := client.Do(req)
-		if rErr == nil {
-			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-			_ = resp.Body.Close()
-			var m map[string]any
-			if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &m) == nil {
-				res.TopicCount = len(m)
-			}
-		}
-	}
-
-	// 3. BRC-24 POST /lookup against ls_nektar
-	body := []byte(`{"service":"ls_nektar","query":{"kind":"offer","limit":5}}`)
-	var latencies []int64
-	okCount := 0
-	for range probes {
-		lt0 := time.Now()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/lookup", bytes.NewReader(body))
-		if err != nil {
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, rErr := client.Do(req)
-		latencies = append(latencies, time.Since(lt0).Milliseconds())
-		if rErr != nil {
-			res.Errors = append(res.Errors, "lookup: "+rErr.Error())
-			continue
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512<<10))
-		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			okCount++
-		} else {
-			res.Errors = append(res.Errors, fmt.Sprintf("lookup HTTP %d", resp.StatusCode))
-		}
-	}
-	res.LookupOK = okCount == probes
-	if len(latencies) > 0 {
-		slices.Sort(latencies)
-		p95Idx := min(int(float64(len(latencies)-1)*0.95), len(latencies)-1)
-		res.LookupP95Ms = latencies[p95Idx]
-	}
-	return res
 }
 
 // cmdSeed commits a starter welcome Memory note onto the local node.

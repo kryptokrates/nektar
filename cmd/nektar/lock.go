@@ -123,3 +123,30 @@ func readDaemonLockFallback(dataDir string) lockFileRecord {
 	}
 	return lockFileRecord{PID: dInfo.PID, Listen: dInfo.URL}
 }
+
+// readHeldInstanceLock checks whether another live process currently holds the OS kernel lock on
+// <dataDir>/instance.lock even when daemon.json is missing or the HTTP loop is unresponsive.
+func readHeldInstanceLock(dataDir string) (lockFileRecord, bool) {
+	if dataDir == "" || dataDir == ":memory:" {
+		return lockFileRecord{}, false
+	}
+	lockPath := filepath.Join(dataDir, "instance.lock")
+	f, err := os.OpenFile(lockPath, os.O_RDWR, 0o600) //nolint:gosec // local instance.lock
+	if err != nil {
+		return lockFileRecord{}, false
+	}
+	if err := lockFileExclusive(f); err == nil {
+		_ = unlockFileExclusive(f)
+		_ = f.Close()
+		return lockFileRecord{}, false
+	}
+	_ = f.Close()
+	var prev lockFileRecord
+	if raw, rErr := os.ReadFile(lockPath); rErr == nil { //nolint:gosec // local instance.lock
+		_ = json.Unmarshal(raw, &prev)
+	}
+	if prev.PID <= 0 {
+		prev = readDaemonLockFallback(dataDir)
+	}
+	return prev, prev.PID > 0
+}

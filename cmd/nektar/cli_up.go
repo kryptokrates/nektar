@@ -481,9 +481,20 @@ func cmdStop(args []string) error {
 		stopNektarService("nektar")
 	}
 
-	localapp.StopRunningInstance(resolveMemoryDataDir(*dataDir, *netName))
+	resolvedDir := resolveMemoryDataDir(*dataDir, *netName)
+	localapp.StopRunningInstance(resolvedDir)
 	info, ok := detectDaemon(*dataDir, *netName)
 	if !ok || info == nil {
+		if held, isHeld := readHeldInstanceLock(resolvedDir); isHeld {
+			info = &server.DaemonInfo{PID: held.PID, DataDir: resolvedDir, URL: held.Listen}
+			ok = true
+		}
+	}
+	if !ok || info == nil {
+		compPID := stopMemoryCompanionDaemon(resolvedDir)
+		if *verbose && compPID > 0 {
+			fmt.Printf("Stopped Memory companion (pid=%d)\n", compPID)
+		}
 		if !*uninstallSvc {
 			fmt.Println(formatConsoleText("○ nektar is already stopped"))
 		}

@@ -67,10 +67,24 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		SetMode: func(_ context.Context, mode localapp.RuleMode, arg string) (string, error) {
 			return applyLocalRuleMode(resolvedDir, mode, arg)
 		},
-		HubHost: buildLocalAppHubHost(opts, effNet, resolvedDir),
+		HubHost: buildUIHubHost(effNet, resolvedDir),
 	}
 	wireLocalAppActions(&cfg, opts, effNet)
 	return cfg
+}
+
+func buildUIHubHost(effNet, resolvedDir string) *localapp.HubHost {
+	denyPath := resolveModerateDenyPath("", resolvedDir, effNet)
+	rulesFn, addFn, rmFn := bindLocalAppDenyCallbacks(denyPath)
+	return cli.BuildLocalAppHubHost(cli.LocalAppHubHostDeps{
+		Network:    effNet,
+		HubDir:     defaultHubDir(),
+		DenyPath:   denyPath,
+		DenyRules:  rulesFn,
+		DenyAdd:    addFn,
+		DenyRemove: rmFn,
+		RunSelfCLI: runSelfCLICaptured,
+	})
 }
 
 func resolveLocalAppEndpoints(dataDir, effNet string) localapp.Endpoints {

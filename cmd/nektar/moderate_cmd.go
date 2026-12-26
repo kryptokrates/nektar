@@ -193,3 +193,15 @@ func cmdModerateList(args []string) error {
 	}
 	return nil
 }
+
+func bindLocalAppDenyCallbacks(path string) (func() any, func(string, string, bool) (string, error), func(string) error) {
+	return func() any {
+			return policy.NewDenyList(path, "", "").Rules()
+		},
+		func(entry, reason string, blind bool) (string, error) {
+			return policy.NewDenyList(path, "", "").AddRule(entry, reason, blind)
+		},
+		func(entry string) error {
+			return policy.NewDenyList(path, "", "").RemoveRule(entry)
+		}
+}

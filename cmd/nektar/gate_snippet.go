@@ -56,7 +56,7 @@ func cmdGateSnippet(args []string) error {
 				"pre_tool_call": []map[string]any{{
 					"command":     hookCmd,
 					"fail_closed": strings.EqualFold(strings.TrimSpace(*mode), "strict"),
-					"timeout":     10,
+					"timeout":     20,
 				}},
 				"pre_llm_call": []map[string]any{{
 					"command": hookCmd,

@@ -74,7 +74,7 @@ func MergeHermesGateHookYAML(cfgPath, cmdStr string, failClosed, remove bool) (b
 		}
 		hookLines = append(hookLines,
 			"  pre_tool_call:",
-			fmt.Sprintf("    - command: %s\n      timeout: 10%s", strconv.Quote(cmdStr), fcLine),
+			fmt.Sprintf("    - command: %s\n      timeout: 20%s", strconv.Quote(cmdStr), fcLine),
 		)
 		if rest := userHooks["pre_tool_call"]; len(rest) > 0 {
 			hookLines = append(hookLines, rest...)

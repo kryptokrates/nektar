@@ -123,13 +123,13 @@ func (a *App) handleWalletContextKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleBRC100Wire(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackRequest(r) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "BRC-100 wire endpoint is restricted to loopback"})
-		return
-	}
 	eng := a.mem.Chain().Engine()
 	if eng == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errEmbeddedWalletUnavailable.Error()})
+		return
+	}
+	if !isLoopbackRequest(r) && !eng.HasWalletGatePolicy() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "BRC-100 wire endpoint is restricted to loopback unless walletgate-policy.json is configured"})
 		return
 	}
 	http.StripPrefix("/v1/brc100/wire", eng.WireHandler()).ServeHTTP(w, r)

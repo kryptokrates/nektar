@@ -321,5 +321,5 @@ func (e *Engine) signMarketArtifact(ctx context.Context, artifact bstack.SignedC
 	if e.mem != nil && e.mem.Chain() != nil && e.mem.Chain().WalletInterface() != nil {
 		return bstack.SignArtifactWithWallet(ctx, e.mem.Chain().WalletInterface(), artifact)
 	}
-	return "", errors.New("BRC-100 wallet interface unavailable for signing market artifact")
+	return "", errors.New("brc-100 wallet interface unavailable for signing market artifact")
 }

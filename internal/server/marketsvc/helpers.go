@@ -17,7 +17,7 @@ import (
 )
 
 // ErrSpendGuardApprovalRequired indicates an AI agent's paid market action exceeds the autonomous SpendGuard cap.
-var ErrSpendGuardApprovalRequired = errors.New("SpendGuard: agent spend exceeds autonomous daily budget (queued for 1-click approval)")
+var ErrSpendGuardApprovalRequired = errors.New("spendguard: agent spend exceeds autonomous daily budget (queued for 1-click approval)")
 
 func (e *Engine) enforceSpendGuard(sats uint64, isAgent bool, reason string) error {
 	if sats == 0 || e.mem == nil || e.mem.Chain() == nil || e.mem.Chain().SpendGuard() == nil {
@@ -25,7 +25,7 @@ func (e *Engine) enforceSpendGuard(sats uint64, isAgent bool, reason string) err
 	}
 	sg := e.mem.Chain().SpendGuard()
 	if sg.KillSwitchActive() {
-		return errors.New("SpendGuard: outbound broadcasts are paused (kill switch active)")
+		return errors.New("spendguard: outbound broadcasts are paused (kill switch active)")
 	}
 	spentToday, maxDay, _, _ := sg.Stats()
 	if maxDay > 0 && spentToday+sats > maxDay {
@@ -50,7 +50,7 @@ func (e *Engine) enforceSpendGuard(sats uint64, isAgent bool, reason string) err
 			})
 			return fmt.Errorf("%w: %d sats requested (%d/%d spent today)", ErrSpendGuardApprovalRequired, sats, spentToday, maxDay)
 		}
-		return fmt.Errorf("SpendGuard: %d sats exceeds daily limit (%d/%d sats spent today)", sats, spentToday, maxDay)
+		return fmt.Errorf("spendguard: %d sats exceeds daily limit (%d/%d sats spent today)", sats, spentToday, maxDay)
 	}
 	return nil
 }

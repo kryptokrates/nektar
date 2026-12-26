@@ -14,7 +14,7 @@ require (
 	github.com/lightwebinc/bcommon v0.69.0
 	github.com/lightwebinc/bstore v0.50.1
 	github.com/lightwebinc/overlay-bridge v0.26.2
-	github.com/lightwebinc/shard-common v0.33.0
+	github.com/lightwebinc/shard-common v0.34.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/odvcencio/gotreesitter v0.59.0
 	github.com/prometheus/common v0.73.0

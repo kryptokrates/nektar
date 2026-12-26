@@ -54,12 +54,16 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	ephemeral := fs.Bool("ephemeral", false, "Run with in-memory SQLite (data discarded on exit)")
 	offlineFlag := fs.Bool("offline", false, "Strict offline mode: zero outbound network calls, zero auto-anchoring, zero P2P/Hub sync")
+	takeLeaseFlag := fs.Bool("take-lease", os.Getenv("NEKTAR_TAKE_LEASE") == "1", "Take host ownership of a synced data directory leased to another machine")
 	publicURLFlag := fs.String("public-url", os.Getenv("NEKTAR_PUBLIC_URL"), "Publicly reachable HTTP base URL")
 	hostsFlag := fs.String("hosts", os.Getenv("NEKTAR_MARKET_HOSTS"), "Comma-separated bare-origin overlay host URLs to join")
 	var ipcCfg ipcutil.IPCFlags
 	ipcutil.BindFlags(fs, &ipcCfg, os.Getenv("NEKTAR_RULES_IPC"))
 	if err := fs.Parse(args); err != nil {
 		return serveOptions{}, err
+	}
+	if *takeLeaseFlag {
+		SetTakeHomeLease(true)
 	}
 	netOverride := getNet()
 	effectiveNet := resolveNetworkForDir(netOverride, *dataDir)

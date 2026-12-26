@@ -64,6 +64,11 @@ func acquireInstanceLock(dataDir, listenAddr string) (func(), error) {
 		_ = f.Close()
 		return nil, describeLockConflict(lockPath, dataDir, err)
 	}
+	if leaseErr := VerifyAndRefreshHomeLease(dataDir, currentHomeLeaseOptions()); leaseErr != nil {
+		_ = unlockFileExclusive(f)
+		_ = f.Close()
+		return nil, leaseErr
+	}
 
 	key := cleanLockKey(dataDir)
 	heldLocksMu.Lock()

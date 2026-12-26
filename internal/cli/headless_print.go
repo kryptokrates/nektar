@@ -197,8 +197,10 @@ func MapInitialSheetName(raw string) string {
 		return "vault"
 	case "rules", "rule", "shield", "packs", "3", "4":
 		return "rules"
-	case "wallet", "market", "store", "sell":
+	case "wallet":
 		return "wallet"
+	case "market", "sell":
+		return "market"
 	case "receipts", "proofs", "verify", "5":
 		return "receipts"
 	case "agents", "health", "6":

@@ -366,6 +366,9 @@ func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string
 }
 
 func runInteractiveHomeOpts(opts cli.RootOptions) error {
+	if selfExe, err := os.Executable(); err == nil && selfExe != "" {
+		cli.EnsureUserPathForBinary(selfExe)
+	}
 	explicitGUI := (opts.TrayOnly || opts.OpenUI) && os.Getenv("NEKTAR_NO_TTY") != "1" && os.Getenv("NEKTAR_NO_GUI") != "1"
 	if (!explicitGUI && !isStdoutTTY()) || strings.TrimSpace(os.Getenv("CI")) != "" {
 		return errors.New("local control panel requires an interactive desktop/TTY session (use `nektar -p`, `nektar status --json`, or `nektar status --line` in scripts/CI)")

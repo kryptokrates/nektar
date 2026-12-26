@@ -365,9 +365,6 @@ func inspectJSONMCP(home string, sp ClientSpec, cfgPath string) mcpConfigInspect
 	sec, _ := root[sp.RootKey].(map[string]any)
 	entry, _ := sec["nektar"].(map[string]any)
 	if entry == nil {
-		entry, _ = sec["nektar-memory"].(map[string]any)
-	}
-	if entry == nil {
 		return mcpConfigInspection{}
 	}
 	issues := collectJSONEntryIssues(home, sp.ID, cfgPath, entry)
@@ -442,18 +439,16 @@ func inspectHermesConfigs(cfgPaths []string) mcpConfigInspection {
 	var best mcpConfigInspection
 	var issues []string
 	for _, p := range cfgPaths {
-		for _, childKey := range []string{"nektar:", "nektar-memory:"} {
-			cur := inspectSimpleYAMLServer(p, "mcp_servers:", childKey)
-			issues = append(issues, cur.issues...)
-			if !cur.docked {
-				continue
-			}
-			if cur.cmd != "" && !binaryExists(cur.cmd) {
-				issues = appendIssue(issues, fmt.Sprintf("Hermes MCP binary not found in %s: %s", filepath.Base(p), cur.cmd))
-			}
-			if !best.docked || (best.cmd != "" && !binaryExists(best.cmd) && binaryExists(cur.cmd)) {
-				best = cur
-			}
+		cur := inspectSimpleYAMLServer(p, "mcp_servers:", "nektar:")
+		issues = append(issues, cur.issues...)
+		if !cur.docked {
+			continue
+		}
+		if cur.cmd != "" && !binaryExists(cur.cmd) {
+			issues = appendIssue(issues, fmt.Sprintf("Hermes MCP binary not found in %s: %s", filepath.Base(p), cur.cmd))
+		}
+		if !best.docked || (best.cmd != "" && !binaryExists(best.cmd) && binaryExists(cur.cmd)) {
+			best = cur
 		}
 	}
 	best.issues = issues
@@ -650,26 +645,12 @@ func awaitMCPToolsList(sc *bufio.Scanner) (count int, callName, callArgs string,
 		if m.Error != nil {
 			return 0, "", "", errors.New(m.Error.Message)
 		}
-		hasCore := false
 		for _, tl := range m.Result.Tools {
-			switch tl.Name {
-			case "nektar":
-				hasCore, callName, callArgs = true, "nektar", `{"do":"rules","text":"status"}`
-			case "spaces":
-				hasCore, callName, callArgs = true, "spaces", `{"action":"list"}`
-			case "rules":
-				hasCore = true
-				if callName == "" {
-					callName, callArgs = "rules", `{"action":"status"}`
-				}
-			case "remember", "recall", "adjudicate", "verify", "hygiene":
-				hasCore = true
+			if tl.Name == "nektar" {
+				return len(m.Result.Tools), "nektar", `{"do":"rules","text":"status"}`, nil
 			}
 		}
-		if !hasCore {
-			return 0, "", "", errors.New("MCP server returned 0 Nektar tools")
-		}
-		return len(m.Result.Tools), callName, callArgs, nil
+		return 0, "", "", errors.New("MCP server did not expose unified `nektar` tool")
 	}
 	return 0, "", "", errors.New("no tools/list response")
 }

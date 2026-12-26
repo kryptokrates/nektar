@@ -81,6 +81,7 @@ func buildBrainGroup(h Handlers) *cobra.Command {
 		legacyLeaf("ingest", "Shatter local .md, .txt, or folder files into encrypted fragments", h.Ingest),
 		legacyLeaf("materialize", "Reconstruct read-only .md, .txt, or Obsidian views from fragments", h.Materialize),
 		legacyLeaf("handoff", "Generate a compact, secret-safe context packet to switch agents", h.Handoff),
+		legacyLeaf("market", "Publish, discover, buy, or retract Memory fragments across 1bsv Overlay Hubs", h.Market),
 		legacyLeaf("demo", "Run the 60-second live Memory + Rules demo (-open)", h.Demo),
 	)
 	return grp
@@ -260,7 +261,7 @@ func addSystemGroup(root *cobra.Command, h Handlers) {
 		legacyLeaf("service", "Cross-platform OS daemon supervision", h.Service),
 		legacyLeaf("hub", "Discovery Hubs & overlay infrastructure", h.Hub),
 		legacyLeaf("wallet", "Optional BSV wallet status & self-funding", h.Wallet),
-		legacyLeaf("store", "Live BRC-105 Pay-Per-Answer Oracles", h.Store),
+		legacyLeaf("market", "Memory Fragment Marketplace (publish, retract, discover, buy, bounty, reclaim, history)", h.Market),
 		legacyLeaf("handle", "Human identity (<name>@nektar.run)", h.Handle),
 		prefixedLegacyLeaf("upgrade", "Check for and apply signed binary updates", []string{"upgrade"}, h.Ops),
 		legacyLeaf("version", "Print build version", h.Version),
@@ -325,7 +326,7 @@ func addHiddenCompatAliases(root *cobra.Command, h Handlers) {
 		{"sync", "E2E-encrypted multi-device sync", h.Sync},
 		{"ingest", "Shatter local files into encrypted Memory fragments", h.Ingest},
 		{"materialize", "Reconstruct read-only views from Memory fragments", h.Materialize},
-		{"store", "Live BRC-105 Oracles", h.Store},
+		{"market", "Memory Fragment Marketplace", h.Market},
 		{"trace", "Inspect hash-chained transition records", h.Trace},
 		{"doctor", "Run health & pre-flight checks", h.Doctor},
 		{"hub", "Discovery Hubs & overlay infrastructure", h.Hub},

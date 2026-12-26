@@ -76,9 +76,10 @@ func TestMCPToolSchemaCustomizationBudget(t *testing.T) {
 	}
 }
 
-func TestUnifiedOneToolMCPDispatchAndLegacyCompat(t *testing.T) {
+func TestUnifiedOneToolMCPDispatchAndLegacyRejected(t *testing.T) {
 	tool := UnifiedNektarMCPTool()
 	oneToolTokens := estimateAntigravityToolTokens(t, tool)
+	t.Logf("unified 1-tool `nektar` schema tokens = %d", oneToolTokens)
 	if oneToolTokens > 650 {
 		t.Fatalf("unified 1-tool `nektar` schema consumed %d Antigravity tokens (must stay <= 650 tokens)", oneToolTokens)
 	}
@@ -131,7 +132,7 @@ func TestUnifiedOneToolMCPDispatchAndLegacyCompat(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch env.Method {
 		case "tools/list":
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"spaces"},{"name":"hygiene"}]}}`))
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(env.ID) + `,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"groundedAnswer"},{"name":"spaces"},{"name":"hygiene"},{"name":"handoff"}]}}`))
 		case "tools/call":
 			act, _ := env.Params.Arguments["action"].(string)
 			mu.Lock()
@@ -147,12 +148,14 @@ func TestUnifiedOneToolMCPDispatchAndLegacyCompat(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"remember","text":"Fixed auth timeout","space":"project/nektar","zone":"context"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"recall","text":"auth timeout","space":"project/nektar"}}}`,
-		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"rules","text":"forbid_shell() :- input_tool(\"rm\").","space":"project/nektar","zone":"public"}}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"check","text":"allow_tool(\"git\")","space":"project/nektar"}}}`,
-		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"verify","text":"nektarr1.abc123"}}}`,
-		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"undo"}}}`,
-		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"remember","arguments":{"text":"legacy direct call"}}}`,
-		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"adjudicate","arguments":{"space":"project/nektar","queryAtom":"allow_tool(\"go\")"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"spaces","text":"branches","space":"project/nektar"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"hygiene","text":"undo","space":"project/nektar"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"handoff","text":"share","space":"project/nektar","options":{"recipientPubHex":"02abc"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"verify","space":"project/nektar","options":{"claims":[{"text":"Fixed auth timeout","citations":[{"space":"project/nektar","seq":1}]}]}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"rules","text":"forbid_shell() :- input_tool(\"rm\").","space":"project/nektar","zone":"public"}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"check","text":"allow_tool(\"git\")","space":"project/nektar"}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nektar","arguments":{"do":"verify","text":"nektarr1.abc123"}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"remember","arguments":{"text":"legacy direct call must fail"}}}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -167,11 +170,11 @@ func TestUnifiedOneToolMCPDispatchAndLegacyCompat(t *testing.T) {
 	}
 
 	frames := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(frames) != 10 {
-		t.Fatalf("expected 10 JSON-RPC response frames, got %d:\n%s", len(frames), out.String())
+	if len(frames) != 12 {
+		t.Fatalf("expected 12 JSON-RPC response frames, got %d:\n%s", len(frames), out.String())
 	}
-	if !strings.Contains(frames[0], `do=\"recall\"`) {
-		t.Fatalf("expected SingleToolMode initialize instructions, got: %s", frames[0])
+	if !strings.Contains(frames[0], "8 MECE") {
+		t.Fatalf("expected SingleToolMode MECE initialize instructions, got: %s", frames[0])
 	}
 	var listResp struct {
 		Result struct {
@@ -186,23 +189,39 @@ func TestUnifiedOneToolMCPDispatchAndLegacyCompat(t *testing.T) {
 	if len(listResp.Result.Tools) != 1 || listResp.Result.Tools[0].Name != "nektar" {
 		t.Fatalf("expected 1 single `nektar` tool in SingleToolMode, got %+v", listResp.Result.Tools)
 	}
-	wantComp := strings.Join([]string{"remember:", "recall:", "hygiene:undo", "remember:"}, ",")
+	// Legacy direct tool name ("remember") MUST be rejected with JSON-RPC -32602 in SingleToolMode.
+	foundErr12 := false
+	for _, fr := range frames {
+		var rpc struct {
+			ID    int `json:"id"`
+			Error *struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(fr), &rpc) == nil && rpc.ID == 12 && rpc.Error != nil && rpc.Error.Code == -32602 {
+			foundErr12 = true
+			break
+		}
+	}
+	if !foundErr12 {
+		t.Fatalf("expected legacy direct tool call (id=12) to be rejected with -32602, got:\n%s", out.String())
+	}
+	slices.Sort(compCalls)
+	wantComp := strings.Join([]string{"groundedAnswer:", "handoff:share", "hygiene:undo", "recall:", "remember:", "spaces:branches"}, ",")
 	if got := strings.Join(compCalls, ","); got != wantComp {
 		t.Fatalf("companion calls = %q, want %q", got, wantComp)
 	}
-	// Stateless `verify` runs in parallel with shard-scoped `lb:project/nektar` calls; verify
-	// causal shard order on `lb:project/nektar` AND exact multiset of Judge calls.
 	var lbOrder []string
 	for _, c := range judgeCalls {
 		if c != "verify:token" {
 			lbOrder = append(lbOrder, c)
 		}
 	}
-	if gotLB := strings.Join(lbOrder, ","); gotLB != "rules:add_rules,adjudicate:,adjudicate:" {
-		t.Fatalf("lb:project/nektar causal order = %q, want rules:add_rules,adjudicate:,adjudicate:", gotLB)
+	if gotLB := strings.Join(lbOrder, ","); gotLB != "rules:add_rules,adjudicate:" {
+		t.Fatalf("lb:project/nektar causal order = %q, want rules:add_rules,adjudicate:", gotLB)
 	}
 	slices.Sort(judgeCalls)
-	if gotAll := strings.Join(judgeCalls, ","); gotAll != "adjudicate:,adjudicate:,rules:add_rules,verify:token" {
+	if gotAll := strings.Join(judgeCalls, ","); gotAll != "adjudicate:,rules:add_rules,verify:token" {
 		t.Fatalf("judge calls multiset = %q", gotAll)
 	}
 }

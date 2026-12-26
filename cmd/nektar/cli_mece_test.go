@@ -48,7 +48,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	wantExtended := []string{
 		"acp", "protect", "rules", "demo", "handoff", "share", "adopt", "undo",
 		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger", "eval",
-		"retract", "wallet", "sync", "ingest", "materialize", "store", "trace", "doctor", "hub", "handle", "ops", "freshness",
+		"retract", "wallet", "sync", "ingest", "materialize", "market", "trace", "doctor", "hub", "handle", "ops", "freshness",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -125,7 +125,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"gate", "proxy", "--help"},
 		{"ledger", "--help"},
 		{"eval", "--help"},
-		{"store", "--help"},
+		{"market", "--help"},
 		{"status", "--help"},
 		{"doctor", "--help"},
 		{"trace", "--help"},
@@ -167,7 +167,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	}
 	for _, removed := range []string{
 		"ui", "init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
-		"dock", "agenthooks", "wrap", "import", "market",
+		"dock", "agenthooks", "wrap", "import", "store",
 		"recall", "prove", "mem", "vault", "automaton",
 	} {
 		if _, ok := resolveCLICommand(removed); ok {

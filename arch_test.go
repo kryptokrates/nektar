@@ -489,7 +489,7 @@ func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
 		t.Fatalf("parse cmd/nektar/main.go: %v", err)
 	}
 	forbiddenInDefaultHelp := map[string]bool{
-		"vault": true, "automaton": true, "wallet": true, "store": true,
+		"vault": true, "automaton": true, "wallet": true, "store": true, "market": true,
 		"hub": true, "ops": true, "handle": true, "assert": true,
 		"rule": true, "policy": true, "adjudicate": true, "serve": true,
 	}

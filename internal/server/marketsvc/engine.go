@@ -101,9 +101,18 @@ func (e *Engine) activeHubs(override []string) []string {
 		}
 	}
 	if e.disc != nil {
-		return e.disc.ActiveHosts()
+		return e.safeDiscoveryHosts()
 	}
 	return nil
+}
+
+func (e *Engine) safeDiscoveryHosts() (hosts []string) {
+	defer func() {
+		if recover() != nil {
+			hosts = nil
+		}
+	}()
+	return e.disc.ActiveHosts()
 }
 
 func (e *Engine) selfIdentity() (pubHex, handle, netName string) {
@@ -132,7 +141,7 @@ func (e *Engine) resolvePeerHandle(pubHex string) string {
 		return selfHandle
 	}
 	if e.disc != nil {
-		for _, p := range e.disc.Peers() {
+		for _, p := range e.safeDiscoveryPeers() {
 			if strings.EqualFold(p.Pub, clean) && strings.TrimSpace(p.Handle) != "" {
 				return p.Handle
 			}
@@ -142,6 +151,15 @@ func (e *Engine) resolvePeerHandle(pubHex string) string {
 		return clean[:8] + "…" + clean[len(clean)-4:]
 	}
 	return clean
+}
+
+func (e *Engine) safeDiscoveryPeers() (peers []discovery.PeerInfo) {
+	defer func() {
+		if recover() != nil {
+			peers = nil
+		}
+	}()
+	return e.disc.Peers()
 }
 
 // Overview computes the complete Market snapshot: live Hub replica agreement, local fragment bounty matches,

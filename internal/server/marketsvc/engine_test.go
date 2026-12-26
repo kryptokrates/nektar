@@ -12,7 +12,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
@@ -80,8 +79,7 @@ func newTestMarketEngine(t *testing.T) (*Engine, *judge.Service) {
 	}))
 	t.Cleanup(comp.Close)
 
-	disc := discovery.New(nil, nil, comp.Client())
-	eng := New(mem, disc, comp.Client(), t.TempDir())
+	eng := New(mem, nil, comp.Client(), t.TempDir())
 	eng.SetCompanionURL(comp.URL)
 	return eng, mem
 }

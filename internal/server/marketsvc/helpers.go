@@ -2,12 +2,15 @@ package marketsvc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/store"
@@ -27,12 +30,23 @@ func (e *Engine) enforceSpendGuard(sats uint64, isAgent bool, reason string) err
 	spentToday, maxDay, _, _ := sg.Stats()
 	if maxDay > 0 && spentToday+sats > maxDay {
 		if isAgent && e.mem.DB() != nil {
-			_, _ = e.mem.DB().CreateEscalation(store.EscalationRecord{
-				Shard:     "market",
-				AgentID:   "mcp-agent",
-				Action:    reason,
-				Reason:    fmt.Sprintf("Market spend %d sats exceeds remaining daily SpendGuard cap (%d/%d sats)", sats, spentToday, maxDay),
-				QueryAtom: fmt.Sprintf("market_spend(%d)", sats),
+			now := time.Now().Unix()
+			sum := sha256.Sum256(fmt.Appendf(nil, "%s|%d|%d", reason, sats, now))
+			sumHex := hex.EncodeToString(sum[:])
+			_ = e.mem.DB().CreateBRC181Escalation(store.BRC181EscalationRecord{
+				ID:               "mkt-esc-" + sumHex[:12],
+				Kind:             "ilang_judge",
+				Status:           "pending",
+				OriginToken:      "mcp-agent",
+				Shard:            "market",
+				EscalationKind:   "spendguard_daily_cap",
+				EscalationReason: fmt.Sprintf("Market %s (%d sats) exceeds daily SpendGuard cap (%d/%d sats)", reason, sats, spentToday, maxDay),
+				AmountSats:       int64(min(sats, 1<<62)), // #nosec G115 -- clamped
+				DestSummary:      reason,
+				PolicyDigestHex:  sumHex,
+				RequestSHA256:    sumHex,
+				CreatedAt:        now,
+				ExpiresAt:        now + 3600,
 			})
 			return fmt.Errorf("%w: %d sats requested (%d/%d spent today)", ErrSpendGuardApprovalRequired, sats, spentToday, maxDay)
 		}

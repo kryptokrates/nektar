@@ -29,7 +29,7 @@ if ($in1 -match '"initialize"') {
 }
 while (($ln = [Console]::In.ReadLine()) -ne $null) {
   if ($ln -match '"tools/list"') {
-    [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"spaces"},{"name":"rules"}]}}')
+    [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"nektar"}]}}')
     [Console]::Out.Flush()
   } elseif ($ln -match '"tools/call"') {
     [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":3,"result":{"isError":` + errFlag + `,"content":[{"type":"text","text":"ok"}]}}')
@@ -48,7 +48,7 @@ while (($ln = [Console]::In.ReadLine()) -ne $null) {
 		return mockBin
 	}
 	mockBin := filepath.Join(dir, "mock_nektar_"+errFlag+".sh")
-	shBody := "#!/bin/sh\nread -r _\nprintf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"nektar\",\"version\":\"1.0\"}}}'\nwhile read -r ln; do\n  case \"$ln\" in\n    *tools/list*) printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"remember\"},{\"name\":\"recall\"},{\"name\":\"spaces\"},{\"name\":\"rules\"}]}}' ;;\n    *tools/call*) printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"isError\":" + errFlag + ",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}'; break ;;\n  esac\ndone\n"
+	shBody := "#!/bin/sh\nread -r _\nprintf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"nektar\",\"version\":\"1.0\"}}}'\nwhile read -r ln; do\n  case \"$ln\" in\n    *tools/list*) printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"nektar\"}]}}' ;;\n    *tools/call*) printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"isError\":" + errFlag + ",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}'; break ;;\n  esac\ndone\n"
 	if err := os.WriteFile(mockBin, []byte(shBody), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +126,8 @@ func TestRunRejectsUninstalledGhostConfigsAndVerifiesMultiLayerLiveMCP(t *testin
 	for _, cid := range []string{"claude", "claude-desktop", "codex", "hermes", "devin", "antigravity"} {
 		EnsureAndPinClients(home, goodBin, "", cid, true)
 		res := Run(context.Background(), Options{Home: home, ClientID: cid, Probe: true, CheckHostApps: &checkFalse})
-		if len(res) != 1 || !res[0].Connected || res[0].Status != "verified" || !res[0].MCPOk || !res[0].MCPToolCallOk || res[0].MCPToolsCount != 4 || !strings.Contains(res[0].Summary, "live call") {
-			t.Fatalf("expected %s to pass full 4-tool + live tools/call verification, got %+v", cid, res)
+		if len(res) != 1 || !res[0].Connected || res[0].Status != "verified" || !res[0].MCPOk || !res[0].MCPToolCallOk || res[0].MCPToolsCount != 1 || !strings.Contains(res[0].Summary, "live call") {
+			t.Fatalf("expected %s to pass unified 1-tool `nektar` + live tools/call verification, got %+v", cid, res)
 		}
 	}
 }

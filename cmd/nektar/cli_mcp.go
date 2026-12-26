@@ -18,13 +18,12 @@ import (
 )
 
 type mcpCredentialBridgeOpts struct {
-	credPath       string
-	identityPath   string
-	serverURL      string
-	dataDir        string
-	netName        string
-	clientID       string
-	singleToolMode bool
+	credPath     string
+	identityPath string
+	serverURL    string
+	dataDir      string
+	netName      string
+	clientID     string
 }
 
 func runMCPBridgeWithCredential(ctx context.Context, opts mcpCredentialBridgeOpts) error {
@@ -51,7 +50,7 @@ func runMCPBridgeWithCredential(ctx context.Context, opts mcpCredentialBridgeOpt
 		DefaultKeyRing:  bundle.KeyRing,
 		AllowRemote:     true,
 		ClientLabel:     opts.clientID,
-		SingleToolMode:  opts.singleToolMode,
+		SingleToolMode:  true,
 	}, os.Stdin, os.Stdout)
 }
 
@@ -65,23 +64,20 @@ func cmdMCP(args []string) error {
 	identityFlag := fs.String("identity", os.Getenv("NEKTAR_AGENT_IDENTITY"), "Optional agent.identity.json override when using -credential")
 	serverFlag := fs.String("server", os.Getenv("NEKTAR_SERVER_URL"), "Target Judge server URL when using -credential")
 	direct := fs.Bool("direct", false, "Force in-process stdio MCP instead of bridging to a running daemon")
-	legacyTools := fs.Bool("legacy-tools", false, "Expose all 9 individual MCP tools instead of the default 1-tool nektar surface")
 	_ = fs.Parse(args)
 	normClient := sysutil.NormalizeDockClientID(*clientFlag)
-	singleToolMode := !*legacyTools && strings.TrimSpace(os.Getenv("NEKTAR_MCP_LEGACY_TOOLS")) != "1"
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if strings.TrimSpace(*credFlag) != "" {
 		return runMCPBridgeWithCredential(ctx, mcpCredentialBridgeOpts{
-			credPath:       *credFlag,
-			identityPath:   *identityFlag,
-			serverURL:      *serverFlag,
-			dataDir:        *dataDir,
-			netName:        *netName,
-			clientID:       normClient,
-			singleToolMode: singleToolMode,
+			credPath:     *credFlag,
+			identityPath: *identityFlag,
+			serverURL:    *serverFlag,
+			dataDir:      *dataDir,
+			netName:      *netName,
+			clientID:     normClient,
 		})
 	}
 
@@ -134,7 +130,7 @@ func cmdMCP(args []string) error {
 			ClientLabel:              normClient,
 			AutoDiscoverCompanion:    true,
 			CompanionNetwork:         compNet,
-			SingleToolMode:           singleToolMode,
+			SingleToolMode:           true,
 		}, os.Stdin, os.Stdout)
 	}
 	if !*direct {
@@ -176,12 +172,7 @@ func cmdMCP(args []string) error {
 	defer stopRefresher()
 
 	tb := server.NewToolbox(rt.mem, rt.disc, nil, resolveDefaultToolProfile())
-	var srv *mcp.Server
-	if singleToolMode {
-		srv = server.NewSingleToolMCPServerForClient(tb, normClient)
-	} else {
-		srv = server.NewMCPServerForClient(tb, normClient)
-	}
+	srv := server.NewSingleToolMCPServerForClient(tb, normClient)
 	mcpCtx := server.WithCallerAuth(ctx, server.CallerAuth{
 		Authenticated:  true,
 		IsOperator:     false,

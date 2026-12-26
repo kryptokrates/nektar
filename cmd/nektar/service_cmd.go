@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
-
-	"github.com/kryptokrates/nektar/internal/server"
 )
 
 type serviceInstallOpts struct {
@@ -298,22 +296,9 @@ func isWindowsUserTaskInstalled(ctx context.Context, taskName string) bool {
 }
 
 func stopWindowsUserDaemon(opts serviceInstallOpts) {
-	info, ok := detectDaemon(opts.DataDir, opts.Network)
-	if !ok || info == nil || info.PID <= 0 {
-		return
+	if info, ok := stopDaemonInDir(opts.DataDir, opts.Network, 4*time.Second); ok && info != nil {
+		_ = stopMemoryCompanionDaemon(info.DataDir)
 	}
-	terminatePIDGracefully(info.PID)
-	deadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(deadline) && isPIDAlive(info.PID) {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if isPIDAlive(info.PID) {
-		if p, err := os.FindProcess(info.PID); err == nil {
-			_ = p.Kill()
-		}
-	}
-	_ = stopMemoryCompanionDaemon(info.DataDir)
-	server.RemoveDaemonInfoForPID(info.DataDir, info.PID)
 }
 
 func cmdService(args []string) error {

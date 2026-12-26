@@ -57,9 +57,6 @@ curl -fsSL https://nektar.run/install.sh | sh
 
 # Windows (PowerShell)
 irm https://nektar.run/install.ps1 | iex
-
-# Hermes Agent (1-line plugin)
-hermes plugins install kryptokrates/nektar-hermes --enable
 ```
 
 ### 2. Connect your AI tools & turn on the Rules

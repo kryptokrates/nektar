@@ -48,7 +48,7 @@ func TestCobraNounVerbTreeAndHiddenCompatAliases(t *testing.T) {
 		Sync:        rec("sync"),
 		Ingest:      rec("ingest"),
 		Materialize: rec("materialize"),
-		Store:       rec("store"),
+		Market:      rec("market"),
 		Trace:       rec("trace"),
 		Doctor:      rec("doctor"),
 		Hub:         rec("hub"),
@@ -72,6 +72,8 @@ func TestCobraNounVerbTreeAndHiddenCompatAliases(t *testing.T) {
 	}{
 		{[]string{"brain", "ask", "oauth"}, "ask", "oauth"},
 		{[]string{"brain", "undo"}, "undo", ""},
+		{[]string{"memory", "market", "discover", "sqlite"}, "market", "discover"},
+		{[]string{"market", "history"}, "market", "history"},
 		{[]string{"rules", "protect", "--pack", "soul_baseline"}, "protect", "--pack"},
 		{[]string{"rules", "test", "git push --force"}, "protect", "--test"},
 		{[]string{"rules", "packs"}, "rules", "--packs"},
@@ -218,28 +220,49 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 		}
 	}
 
-	creatorSum := BuildStoreCreatorSummary(
-		true,
-		map[string]any{
-			"config":     map[string]any{"verdictPriceSats": 25},
-			"settlement": map[string]any{"settledQueries": 14, "settledSats": 350, "exceptionsCount": 1},
-			"tunnel":     map[string]any{"offerCount": 2, "tunnelOfferCount": 1, "activeHubs": []any{"https://overlay.nektar.run"}},
+	marketText := FormatMarketOverview(true, "main", map[string]any{
+		"metrics": map[string]any{
+			"earnedSats":     uint64(1250),
+			"spentSats":      uint64(300),
+			"feesSats":       uint64(12),
+			"activeListings": 1,
+			"activeHubs":     2,
+			"allHubsAgree":   true,
 		},
-		map[string]any{"network": "main", "balanceSats": "12500", "fundAddress": "1CreatorAddr"},
-		[]string{"tax-de: vat_exempt(\"saas_eu\")"},
-	)
-	creatorText := FormatStoreCreatorStatus(creatorSum)
+		"published": []any{
+			map[string]any{
+				"offerId":       "offer_nektar_42",
+				"title":         "SQLite WAL busy_timeout fix",
+				"priceSats":     uint64(250),
+				"fragments":     []any{map[string]any{"ref": "nektar#42"}},
+				"confirmedHubs": []any{"https://overlay.nektar.run"},
+				"soldCount":     5,
+				"earnedSats":    uint64(1250),
+				"status":        "active",
+			},
+		},
+		"history": []any{
+			map[string]any{
+				"direction":          "in",
+				"headline":           "Sold nektar#42",
+				"counterpartyHandle": "alice@nektar.run",
+				"grossSats":          uint64(250),
+				"feeSats":            uint64(1),
+				"netSats":            uint64(249),
+				"status":             "settled",
+			},
+		},
+	})
 	for _, want := range []string{
-		"IP & Privacy Boundary (C1)",
-		"Unmet Buyer Demand — UNPROVABLE Gaps (C2)",
-		"tax-de: vat_exempt(\"saas_eu\")",
-		"Oracle Pricing, Earnings & Tunnel (C3)",
-		"25 sats / answer",
-		"14 settled paid quer(y/ies) · 350 sats gross",
-		"CONNECTED (1 hub stream(s) · 1/2 offer(s) tunneled)",
+		"Memory Fragment Marketplace",
+		"+1250 sats earned",
+		"Context & Vault ([!LOCK] / bsecret://) never leave this machine",
+		"SQLite WAL busy_timeout fix (nektar#42)",
+		"Where the Money Went",
+		"alice@nektar.run",
 	} {
-		if !strings.Contains(creatorText, want) {
-			t.Errorf("expected FormatStoreCreatorStatus to answer C1-C3 with %q:\n%s", want, creatorText)
+		if !strings.Contains(marketText, want) {
+			t.Errorf("expected FormatMarketOverview to contain %q:\n%s", want, marketText)
 		}
 	}
 }

@@ -52,6 +52,9 @@ Flags:
 	var daemonInfo *server.DaemonInfo
 	var compStatus *companionDaemonStatus
 	selfExe, _ := os.Executable()
+	if !*dryRun && selfExe != "" {
+		cli.EnsureUserPathForBinary(selfExe)
+	}
 
 	if !*dryRun && !*noDaemon && effNet != "memory" {
 		info, dErr := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
@@ -185,6 +188,9 @@ func delegateToMemoryCompanion(subcmd, helpOneLiner string, args []string) error
 		}
 	}
 	selfExe, _ := os.Executable()
+	if !wantHelp && selfExe != "" {
+		cli.EnsureUserPathForBinary(selfExe)
+	}
 	compBin := findLocalMemoryCompanionBinary(selfExe)
 	if wantHelp && compBin == "" {
 		fmt.Printf("Usage: nektar %s [flags]\n\n%s\n", subcmd, helpOneLiner)

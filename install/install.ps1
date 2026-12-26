@@ -107,13 +107,38 @@ if ($verLine) {
 
 $pathAdded = $false
 if ($env:NEKTAR_NO_PATH_MODIFY -ne '1') {
+  $cleanDir = $InstallDir.TrimEnd('\')
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if (-not $userPath -or ($userPath -split ';' | Where-Object { $_ -ieq $InstallDir }).Count -eq 0) {
-    $newPath = if ($userPath) { "$userPath;$InstallDir" } else { $InstallDir }
+  $hasUserDir = $false
+  if ($userPath) {
+    foreach ($seg in ($userPath -split ';')) {
+      if ($seg.Trim().TrimEnd('\') -ieq $cleanDir) {
+        $hasUserDir = $true
+        break
+      }
+    }
+  }
+  if (-not $hasUserDir) {
+    $newPath = if ($userPath -and $userPath.Trim()) { ($userPath.TrimEnd(';') + ';' + $InstallDir) } else { $InstallDir }
     [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
     $pathAdded = $true
     Write-Output "[OK] added $InstallDir to User PATH"
   }
+  try {
+    $appPathsKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\nektar.exe'
+    if (-not (Test-Path $appPathsKey)) {
+      New-Item -Path $appPathsKey -Force | Out-Null
+    }
+    Set-ItemProperty -Path $appPathsKey -Name '(Default)' -Value $exe -Force
+    Set-ItemProperty -Path $appPathsKey -Name 'Path' -Value $InstallDir -Force
+  } catch {}
+  try {
+    if (-not ('Win32.NektarNativeEnv' -as [type])) {
+      Add-Type -Namespace Win32 -Name NektarNativeEnv -MemberDefinition '[DllImport("user32.dll", SetLastError=true, CharSet=CharSet.Auto)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'
+    }
+    $res = [UIntPtr]::Zero
+    [void][Win32.NektarNativeEnv]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]$res)
+  } catch {}
 }
 if (($env:Path -split ';' | Where-Object { $_ -ieq $InstallDir }).Count -eq 0) {
   $env:Path = "$env:Path;$InstallDir"

@@ -88,23 +88,26 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 - **OpenAI Codex CLI (`nektar dock codex`):** Non-destructively merges `[mcp_servers.nektar]` and top-level `notify` proof verification into `~/.codex/config.toml` (validated with `go-toml/v2`), wires native `~/.codex/hooks.json` (`SessionStart` + `UserPromptSubmit` via `nektar hook ... --client codex`), and installs `~/.codex/skills/nektar-memory/SKILL.md`.
 - **Cursor (`nektar dock cursor`):** Wires `~/.cursor/mcp.json`, Cursor v1 hooks in `~/.cursor/hooks.json` (`beforeSubmitPrompt` returning `{"continue":true}`, `afterAgentResponse` proof check, and `stop` outcome), an `alwaysApply` rule in `~/.cursor/rules/nektar-memory.mdc`, and automatically un-disables `nektar` in Cursor's per-project `mcp-disabled.json`.
 - **Gemini CLI (`nektar dock gemini`):** Wires `mcpServers.nektar` and `SessionStart`/`AfterAgent` hooks into `~/.gemini/settings.json` (or install natively via `gemini extensions install`).
-- **Hermes Agent (`nektar dock hermes`):** Merges `mcp_servers.nektar` into `~/.hermes/config.yaml` via comment-preserving YAML AST (automatically cleaning up legacy Python `memory.provider: nektar` blocks) and installs `~/.hermes/skills/nektar-memory/SKILL.md`.
+- **Hermes Agent (`nektar dock hermes`):** Merges `mcp_servers.nektar` and native `hooks:` (`pre_tool_call`, `pre_llm_call`, `post_tool_call`, `on_session_end`) into `config.yaml`, pre-seeds `shell-hooks-allowlist.json`, removes retired Python plugins, and installs `skills/nektar-memory/SKILL.md`.
 - **OpenClaw (`nektar dock openclaw`):** Defaults to conflict-free `mcp.servers.nektar` + `~/.openclaw/skills/nektar-memory/SKILL.md` so any existing `plugins.slots.memory` plugin is preserved. Pass `--native-slot` to install the embedded L3 memory-slot plugin (`~/.openclaw/plugins/nektar/` + `plugins.slots.memory: "nektar-memory"`).
 - **OpenBot (`nektar dock openbot`):** Installs `~/.agents/skills/nektar-memory/SKILL.md` (read natively by OpenBot) and generates `~/.nektar/openbot-mcp.json` for manual import in OpenBot Settings → MCP. Reports honest `skill only` status until live MCP traffic is observed.
 
 ---
 
-## 3. Unified 9-Tool Memory + Rules MCP Surface (`nektar mcp`)
+## 3. Unified 1-Tool MECE Memory + Rules MCP Surface (`nektar mcp`)
 
-| Tool | Subsystem / Profile | Purpose |
+`nektar mcp` exposes a single `< 500`-token `nektar` MCP tool partitioned into 8 mutually exclusive, collectively exhaustive `do` operations:
+
+| `nektar` `do` | Subsystem | Purpose |
 |---|---|---|
-| `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Memory (`:18422`) | Save/search encrypted Memory Fragments across Spaces and Access Levels in the Access Lattice (`Context` · `Public` · `Vault`; wire `context`, `public`, `vault`; accepts legacy `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, run `<2 ms` Contextual Drift checks, and create PR proofs / `MemoryPacket` Delegated Graph Instances. |
-| `rules` | Rules (`judge`, default) | List/inspect Rules by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-level prohibition monotonicity, or export scoped `nektar-lawbook/json` snapshots (`export_json`). |
-| `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof. |
-| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Policy Graph Rules), PR proof `markdown`, standalone `.receipt.json` Reconstructive Certificates (`AuditBundle`), `MemoryPacket` Delegated Graph Instances, or signed `nektar-lawbook/json` snapshots offline. |
-| `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and optional Live BRC-105 Oracles. |
-
-> **Hermes plugin:** For the Hermes unified Memory + `pre_tool_call` Rules gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
+| `recall` | Memory (`:18422`) | Search verified Memory Fragments and ruled-out dead-ends (`text`: query, `space`). |
+| `remember` | Memory (`:18422`) | Save, supersede (`supersedes`), or rule out (`options.discarded=true`) encrypted Memory Fragments across Access Levels (`Context` · `Public` · `Vault`; wire `context`, `public`, `vault`). |
+| `spaces` | Memory (`:18422`) | List/read Spaces, manage Git branches/diffs/merges, inspect `Refines` graphs, backlinks, and sessions. |
+| `hygiene` | Memory (`:18422`) | Curate & audit Memory (`undo`, `list_undo`, `forget`, `refute`, `confirm`, `doors` `bsecret://` Vault handles, `verify_workspace`, `consolidate`, `audit`, `sync`, `summary`). |
+| `handoff` | Memory (`:18422`) | Cross-agent & cross-user transfer (`share` / `adopt` `MemoryPacket` Delegated Graph Instances, `issue_keyring` / `revoke_keyring` / `rotate_epoch` `KeyRing` licenses, `pr_proof`, `boot_packet`, `promote_to_judge`). |
+| `rules` | Rules (`:18420`) | List/inspect Rules by `space`, draft plain-English Rules (`draft_rule`), author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-level prohibition monotonicity, or export scoped `nektar-lawbook/json` snapshots (`export_json`). |
+| `check` | Rules (`:18420`) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof. |
+| `verify` | Rules & Memory | Ground answer claims with `options.claims` (`space#seq` citations -> `nektarr1.*`), or verify `nektarr1.*` / `nektarp1.*` tokens, PR proof `markdown`, `.receipt.json` Reconstructive Certificates (`AuditBundle`), `MemoryPacket` JSON, and signed `nektar-lawbook/json` snapshots offline. |
 
 ---
 

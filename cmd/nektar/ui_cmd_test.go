@@ -88,17 +88,17 @@ func TestApplyLocalRuleModeTransitions(t *testing.T) {
 	}
 }
 
-func TestCmdStoreStatusAnswersCreatorC1ToC3(t *testing.T) {
+func TestCmdMarketOverviewAndPrivacyBoundary(t *testing.T) {
 	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 	dir := t.TempDir()
 	out := captureOutput(t, func() {
-		if err := cmdStore([]string{"status", "-data-dir", dir, "-network", "memory"}); err != nil {
-			t.Fatalf("cmdStore status failed: %v", err)
+		if err := cmdMarket([]string{"overview", "-data-dir", dir, "-network", "memory"}); err != nil {
+			t.Fatalf("cmdMarket overview failed: %v", err)
 		}
 	})
-	for _, want := range []string{"(C1)", "(C2)", "(C3)", "Selective-disclosure"} {
+	for _, want := range []string{"Memory Fragment Marketplace", "Trust Boundary", "Where the Money Went"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("expected `nektar store status` output to contain %q, got:\n%s", want, out)
+			t.Fatalf("expected `nektar market overview` output to contain %q, got:\n%s", want, out)
 		}
 	}
 }

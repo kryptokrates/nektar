@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,119 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
-
-func cmdStore(args []string) error {
-	if len(args) > 0 && isHelpArg(args[0]) {
-		fmt.Println("Usage: nektar store <status|config> [flags]")
-		return nil
-	}
-	sub := "status"
-	rest := args
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		sub = strings.ToLower(strings.TrimSpace(args[0]))
-		rest = args[1:]
-	}
-	fs := flag.NewFlagSet("store "+sub, flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "Emit machine-readable JSON (with status)")
-	dataDir := fs.String("data-dir", "", "Override data directory")
-	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(rest); err != nil {
-		return err
-	}
-	ctx := context.Background()
-	effNet := getNet()
-	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
-		return runLiveStoreSubcommand(ctx, info, sub, *asJSON)
-	}
-	return runOfflineStoreSubcommand(ctx, effNet, *dataDir, sub, *asJSON)
-}
-
-func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub string, asJSON bool) error {
-	switch sub {
-	case "status":
-		cfgOut, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/status", nil)
-		if err != nil {
-			cfgOut, _ = callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
-		}
-		stOut, _ := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/status", nil)
-		sum := cli.BuildStoreCreatorSummary(true, cfgOut, stOut, collectLiveUnprovableAtoms(ctx, info))
-		if asJSON {
-			return printPrettyJSON(sum)
-		}
-		fmt.Print(formatConsoleText(cli.FormatStoreCreatorStatus(sum)))
-		return nil
-	case "config":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
-		return firstErrOrPrint(out, err)
-	default:
-		return fmt.Errorf("unknown store subcommand %q (expected status|config)", sub)
-	}
-}
-
-func collectLiveUnprovableAtoms(ctx context.Context, info *server.DaemonInfo) []string {
-	lbOut, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/lawbooks", nil)
-	if err != nil {
-		return nil
-	}
-	var atoms []string
-	for _, shard := range cli.ExtractShardList(lbOut) {
-		if trOut, tErr := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/ledger/"+url.PathEscape(shard)+"/transitions", nil); tErr == nil {
-			atoms = append(atoms, cli.ExtractUnprovableAtoms(shard, trOut)...)
-		}
-	}
-	return atoms
-}
-
-func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string, asJSON bool) error {
-	rt, err := openRuntime(ctx, effNet, dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	vs, err := verdictstore.New(rt.mem, verdictstore.Config{CheckoutHMACSecret: strings.TrimSpace(os.Getenv("NEKTAR_CHECKOUT_HMAC_SECRET"))})
-	if err != nil {
-		return err
-	}
-	switch sub {
-	case "status":
-		return runOfflineStoreStatus(ctx, rt, vs, asJSON)
-	case "config":
-		return printPrettyJSON(vs.ConfigSnapshot())
-	default:
-		return fmt.Errorf("unknown store subcommand %q (expected status|config)", sub)
-	}
-}
-
-func runOfflineStoreStatus(ctx context.Context, rt *runtimeBundle, vs *verdictstore.Store, asJSON bool) error {
-	var atoms []string
-	if shards, sErr := rt.mem.DB().ListShards(); sErr == nil {
-		for _, shard := range shards {
-			trs, _ := rt.mem.ListAdjudicationTransitions(shard)
-			for _, tr := range trs {
-				if strings.EqualFold(string(tr.Verdict), "UNPROVABLE") {
-					atoms = append(atoms, shard+": "+tr.QueryAtom)
-				}
-			}
-		}
-	}
-	pols, tunOffers := rt.mem.ListPublishedOfferPolicies(), 0
-	for _, p := range pols {
-		if p.TunnelMode {
-			tunOffers++
-		}
-	}
-	wrap := map[string]any{"config": vs.ConfigSnapshot(), "settlement": vs.SettlementStats(), "tunnel": map[string]any{"offerCount": len(pols), "tunnelOfferCount": tunOffers}}
-	sum := cli.BuildStoreCreatorSummary(false, wrap, server.BuildStatus(ctx, rt.mem), atoms)
-	if asJSON {
-		return printPrettyJSON(sum)
-	}
-	fmt.Print(formatConsoleText(cli.FormatStoreCreatorStatus(sum)))
-	return nil
-}
 
 func runLiveLedgerInstance(ctx context.Context, info *server.DaemonInfo, shard, predsStr, outPath string) error {
 	body := map[string]any{}

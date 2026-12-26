@@ -27,7 +27,7 @@ var defaultJudgeToolNames = map[string]bool{
 	"network":     true,
 	"node":        true,
 	"security":    true,
-	"store":       true,
+	"market":      true,
 	"publishSite": true,
 }
 

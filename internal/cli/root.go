@@ -77,7 +77,7 @@ type Handlers struct {
 	Sync        CommandFunc
 	Ingest      CommandFunc
 	Materialize CommandFunc
-	Store       CommandFunc
+	Market      CommandFunc
 	Trace       CommandFunc
 	Doctor      CommandFunc
 	Hub         CommandFunc
@@ -284,11 +284,11 @@ func PrintUsageAll(w io.Writer, version string) {
 	PrintUsage(w, version)
 	_, _ = fmt.Fprintln(w, `
 All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar sync', 'nektar proofs', 'nektar history' still work):
-  memory    ask · remember · undo · ingest · materialize · handoff · demo
+  memory    ask · remember · undo · ingest · materialize · handoff · market · demo
   rules     list · test · protect · packs · triggers · assert · add · policy · adjudicate · gate · eval · clearance
   proofs    verify · share · adopt · retract · traces · ledger
   agents    list · setup · acp · doctor
-  system    serve · sync · doctor · backup · service · hub · wallet · store · handle · upgrade · version · compact-traces · completion
+  system    serve · sync · doctor · backup · service · hub · wallet · market · handle · upgrade · version · compact-traces · completion
 
 Rules, Proofs & Agent Workflows:
   acp         Launch an ACP-managed coding session (`+"`nektar acp [agent]`"+`, --list) with auto-attached MCP & Memory
@@ -318,7 +318,7 @@ Sync, Expansion & Infrastructure:
   sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
   ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
   materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments
-  store       [expansion] Live BRC-105 Pay-Per-Answer Oracles
+  market      Memory Fragment Marketplace (MemoryPacket bundles, KeyRing passes, Wanted bounties & Hub replicas)
   trace       Inspect hash-chained transition records and lineage
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status

@@ -8,7 +8,7 @@ Buyers publish signed **wants** (or unlock catalog **offers** directly), sellers
 | Step | Artifact | LightBSV Carrier |
 |---|---|---|
 | `want`, `offer` | `nkt1` canonical CBOR record + signed carrier | `tm_nektar_<network>_<lane>` + `ls_nektar` lookup |
-| `quote`, `accept`, `delivered` | Encrypted envelope (+ `refs[]` pointers) | `bbox/boxrec` addressed to counterparty office |
+| `quote`, `accept`, `delivered` | Encrypted envelope (+ `refs[]` pointers) | `bcommon/boxrec` addressed to counterparty office |
 | Read acknowledgement | Recipient-signed receipt | `bbox` receipt carrier (`bbr\x01`) |
 | Identity & reachability | Signed profile record | `bfinger` (`tm_finger` / `ls_finger`) |
 | Deal journal | Append-only audit stream | `blogs` |

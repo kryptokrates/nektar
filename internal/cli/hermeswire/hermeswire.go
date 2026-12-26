@@ -1,4 +1,5 @@
-package cli
+// Package hermeswire wires Nektar's native shell hooks (`hooks:`) and allowlist (`shell-hooks-allowlist.json`) for Hermes Agent.
+package hermeswire
 
 import (
 	"bytes"
@@ -10,10 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar/internal/cli"
 )
 
-// IsHermesGateArmedInConfigBytes checks whether Hermes config.yaml has an active Nektar pre_tool_call shell hook.
-func IsHermesGateArmedInConfigBytes(raw []byte) bool {
+// IsGateArmedInConfigBytes checks whether Hermes config.yaml has an active Nektar pre_tool_call shell hook.
+func IsGateArmedInConfigBytes(raw []byte) bool {
 	lines := strings.Split(strings.ReplaceAll(string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})), "\r\n", "\n"), "\n")
 	inHooks, inPreTool, preIndent := false, false, 0
 	for _, ln := range lines {
@@ -38,7 +41,7 @@ func IsHermesGateArmedInConfigBytes(raw []byte) bool {
 		}
 		if after, ok := strings.CutPrefix(strings.TrimPrefix(trim, "- "), "command:"); ok {
 			cmd := strings.Trim(strings.TrimSpace(after), `"'`)
-			if IsNektarGateHookCommand(cmd) {
+			if cli.IsNektarGateHookCommand(cmd) {
 				return true
 			}
 		}
@@ -47,16 +50,19 @@ func IsHermesGateArmedInConfigBytes(raw []byte) bool {
 }
 
 func isNektarAnyHermesHookCmd(cmd string) bool {
-	if IsNektarGateHookCommand(cmd) || isRedundantCompanionHookRunCommand(cmd) {
+	if cli.IsNektarGateHookCommand(cmd) {
 		return true
 	}
 	low := strings.ToLower(strings.TrimSpace(cmd))
+	if strings.Contains(low, "nektar-memory") && strings.Contains(low, "hook run --provider=") {
+		return true
+	}
 	return strings.Contains(low, "nektar") && strings.Contains(low, "hook")
 }
 
-// MergeHermesGateHookYAML merges or removes Nektar's native shell-hook entries under `hooks:` in Hermes config.yaml
+// MergeGateHookYAML merges or removes Nektar's native shell-hook entries under `hooks:` in Hermes config.yaml
 // without disturbing unrelated YAML sections (`model:`, `plugins:`, `mcp_servers:`) or non-Nektar shell hooks.
-func MergeHermesGateHookYAML(cfgPath, cmdStr string, failClosed, remove bool) (bool, error) {
+func MergeGateHookYAML(cfgPath, cmdStr string, failClosed, remove bool) (bool, error) {
 	origBytes, err := os.ReadFile(filepath.Clean(cfgPath)) //nolint:gosec // user Hermes config.yaml
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
@@ -186,8 +192,8 @@ func stripHermesHooksSection(text string) (withoutHooks string, keptByEvent map[
 	return strings.Join(out, "\n"), keptByEvent
 }
 
-// SyncHermesHooksAllowlistFile pre-approves or removes Nektar's shell hooks in `<hermesDir>/shell-hooks-allowlist.json`.
-func SyncHermesHooksAllowlistFile(hermesDir, exePath, cmdStr string, remove bool) error {
+// SyncHooksAllowlistFile pre-approves or removes Nektar's shell hooks in `<hermesDir>/shell-hooks-allowlist.json`.
+func SyncHooksAllowlistFile(hermesDir, exePath, cmdStr string, remove bool) error {
 	allowPath := filepath.Join(hermesDir, "shell-hooks-allowlist.json")
 	raw, err := os.ReadFile(filepath.Clean(allowPath)) //nolint:gosec // user Hermes allowlist path
 	if err != nil && !os.IsNotExist(err) {
@@ -239,6 +245,6 @@ func SyncHermesHooksAllowlistFile(hermesDir, exePath, cmdStr string, remove bool
 		return nil
 	}
 	doc["approvals"] = kept
-	_, wErr := WriteJSONConfigIfChanged(allowPath, doc, raw)
+	_, wErr := cli.WriteJSONConfigIfChanged(allowPath, doc, raw)
 	return wErr
 }

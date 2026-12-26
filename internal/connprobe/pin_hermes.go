@@ -99,7 +99,7 @@ func rewriteHermesYAMLServerLines(lines []string, slashExe, nektarExe string) (f
 			continue
 		}
 		if !inChild || indent <= childIndent {
-			inChild = trim == "nektar:" || trim == "nektar-memory:"
+			inChild = trim == "nektar:"
 			if inChild {
 				foundServer, childIndent = true, indent
 			}

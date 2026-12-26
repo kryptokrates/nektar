@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/cli/hermeswire"
 )
 
 type gateHookClientResult struct {
@@ -296,7 +297,7 @@ func detectArmedGateClients(home string) []string {
 			continue
 		}
 		if tgt.kind == "hermes" {
-			if cli.IsHermesGateArmedInConfigBytes(raw) {
+			if hermeswire.IsGateArmedInConfigBytes(raw) {
 				armed = append(armed, tgt.label)
 			}
 			continue
@@ -354,11 +355,11 @@ func mergeHermesGateConfigFile(home, cfgPath, cmdStr, mode string, remove bool) 
 	failClosed := strings.EqualFold(strings.TrimSpace(mode), "strict")
 	exePath := resolveHermesNektarBinaryForConfig(home)
 	hermesDir := filepath.Dir(cfgPath)
-	changed, err := cli.MergeHermesGateHookYAML(cfgPath, cmdStr, failClosed, remove)
+	changed, err := hermeswire.MergeGateHookYAML(cfgPath, cmdStr, failClosed, remove)
 	if err != nil {
 		return changed, err
 	}
-	_ = cli.SyncHermesHooksAllowlistFile(hermesDir, exePath, cmdStr, remove)
+	_ = hermeswire.SyncHooksAllowlistFile(hermesDir, exePath, cmdStr, remove)
 	_ = os.Remove(filepath.Join(hermesDir, "nektar.json"))
 	// Also keep any existing named Hermes profile config.yaml files (`<hermesDir>/profiles/*/config.yaml`) synchronized.
 	profilesDir := filepath.Join(hermesDir, "profiles")
@@ -371,8 +372,8 @@ func mergeHermesGateConfigFile(home, cfgPath, cmdStr, mode string, remove bool) 
 			_ = os.Remove(filepath.Join(profDir, "nektar.json"))
 			profCfg := filepath.Join(profDir, "config.yaml")
 			if _, sErr := os.Stat(profCfg); sErr == nil {
-				if pCh, pErr := cli.MergeHermesGateHookYAML(profCfg, cmdStr, failClosed, remove); pErr == nil && pCh {
-					_ = cli.SyncHermesHooksAllowlistFile(profDir, exePath, cmdStr, remove)
+				if pCh, pErr := hermeswire.MergeGateHookYAML(profCfg, cmdStr, failClosed, remove); pErr == nil && pCh {
+					_ = hermeswire.SyncHooksAllowlistFile(profDir, exePath, cmdStr, remove)
 					changed = true
 				}
 			}

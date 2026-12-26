@@ -81,6 +81,9 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 	if info, ok := server.DetectLiveDaemon(dir); ok { //nolint:contextcheck // DetectLiveDaemon has no ctx
 		return info, nil
 	}
+	if info, err := waitForHeldDaemonOrRelease(ctx, dir); info != nil || err != nil {
+		return info, err
+	}
 	opts.Network = effectiveNet
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, fmt.Errorf("create data dir %s: %w", dir, err)
@@ -162,6 +165,77 @@ func readTailText(path string, maxBytes int) string {
 		b = b[len(b)-maxBytes:]
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// waitForHeldDaemonOrRelease avoids colliding on instance.lock when another nektar serve
+// process already holds <dir>/instance.lock while still booting (/v1/health not up yet)
+// or finishing graceful shutdown (/v1/health already closed).
+func waitForHeldDaemonOrRelease(ctx context.Context, dir string) (*server.DaemonInfo, error) {
+	held, isHeld := readHeldInstanceLock(dir)
+	if !isHeld || !isPIDAlive(held.PID) {
+		return nil, nil
+	}
+	deadline := time.Now().Add(18 * time.Second)
+	for time.Now().Before(deadline) {
+		if info, ok := server.DetectLiveDaemon(dir); ok { //nolint:contextcheck // DetectLiveDaemon has no ctx
+			return info, nil
+		}
+		cur, stillHeld := readHeldInstanceLock(dir)
+		if !stillHeld || !isPIDAlive(cur.PID) {
+			return nil, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if info, ok := server.DetectLiveDaemon(dir); ok { //nolint:contextcheck // DetectLiveDaemon has no ctx
+		return info, nil
+	}
+	return nil, nil
+}
+
+// stopDaemonInDir stops any live or lock-holding Nektar daemon for (dataDir, netName)
+// and waits until both the process exits and instance.lock is released.
+func stopDaemonInDir(dataDir, netName string, waitMax time.Duration) (*server.DaemonInfo, bool) {
+	resolvedDir := resolveMemoryDataDir(dataDir, netName)
+	info, ok := detectDaemon(dataDir, netName)
+	if !ok || info == nil || info.PID <= 0 {
+		if held, isHeld := readHeldInstanceLock(resolvedDir); isHeld {
+			info = &server.DaemonInfo{PID: held.PID, DataDir: resolvedDir, URL: held.Listen}
+			ok = true
+		}
+	}
+	if !ok || info == nil || info.PID <= 0 {
+		return nil, false
+	}
+	if info.DataDir == "" {
+		info.DataDir = resolvedDir
+	}
+	terminatePIDGracefully(info.PID)
+	deadline := time.Now().Add(waitMax)
+	for time.Now().Before(deadline) && isPIDAlive(info.PID) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if isPIDAlive(info.PID) {
+		if p, err := os.FindProcess(info.PID); err == nil {
+			_ = p.Kill()
+		}
+		killWait := time.Now().Add(1500 * time.Millisecond)
+		for time.Now().Before(killWait) && isPIDAlive(info.PID) {
+			time.Sleep(60 * time.Millisecond)
+		}
+	}
+	lockWait := time.Now().Add(1500 * time.Millisecond)
+	for time.Now().Before(lockWait) {
+		if _, stillHeld := readHeldInstanceLock(info.DataDir); !stillHeld {
+			break
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	server.RemoveDaemonInfoForPID(info.DataDir, info.PID)
+	return info, true
 }
 
 type upFlags struct {
@@ -292,7 +366,9 @@ func cmdUp(args []string) error {
 
 	runtimeDesc := "pure-Go single binary (SQLite WAL · zero sidecars)"
 	exePath, _ := os.Executable()
-	if exePath == "" {
+	if exePath != "" {
+		cli.EnsureUserPathForBinary(exePath)
+	} else {
 		exePath = "nektar"
 	}
 	targetDir, err := validateUpTargetDir(cfg.opts)
@@ -382,13 +458,7 @@ type upSummaryView struct {
 
 func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonOpts) (*server.DaemonInfo, string, string) {
 	_ = os.MkdirAll(targetDir, 0o750)
-	if existing, ok := server.DetectLiveDaemon(targetDir); ok && existing != nil && existing.PID > 0 {
-		terminatePIDGracefully(existing.PID)
-		stopDeadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(stopDeadline) && isPIDAlive(existing.PID) {
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
+	stopDaemonInDir(targetDir, opts.Network, 4*time.Second)
 	p, startedBySvc, iErr := installNektarService(serviceInstallOpts{
 		Name:       "nektar",
 		Network:    opts.Network,
@@ -483,13 +553,7 @@ func cmdStop(args []string) error {
 
 	resolvedDir := resolveMemoryDataDir(*dataDir, *netName)
 	localapp.StopRunningInstance(resolvedDir)
-	info, ok := detectDaemon(*dataDir, *netName)
-	if !ok || info == nil {
-		if held, isHeld := readHeldInstanceLock(resolvedDir); isHeld {
-			info = &server.DaemonInfo{PID: held.PID, DataDir: resolvedDir, URL: held.Listen}
-			ok = true
-		}
-	}
+	info, ok := stopDaemonInDir(*dataDir, *netName, 5*time.Second)
 	if !ok || info == nil {
 		compPID := stopMemoryCompanionDaemon(resolvedDir)
 		if *verbose && compPID > 0 {
@@ -501,23 +565,6 @@ func cmdStop(args []string) error {
 		return nil
 	}
 	localapp.StopRunningInstance(info.DataDir)
-	if info.PID <= 0 {
-		return fmt.Errorf("daemon at %s has no recorded PID", info.URL)
-	}
-	terminatePIDGracefully(info.PID)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if !isPIDAlive(info.PID) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if isPIDAlive(info.PID) {
-		if p, err := os.FindProcess(info.PID); err == nil {
-			_ = p.Kill()
-		}
-	}
-	server.RemoveDaemonInfoForPID(info.DataDir, info.PID)
 	compPID := stopMemoryCompanionDaemon(info.DataDir)
 	if *verbose {
 		if compPID > 0 {

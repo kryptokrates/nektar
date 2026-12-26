@@ -1,4 +1,4 @@
-// Package mcpone defines Nektar's compact 1-tool MCP schema (`nektar`, < 450 tokens)
+// Package mcpone defines Nektar's 1-tool MECE MCP schema (`nektar`, < 500 tokens)
 // and translates unified `tools/call` operations across Companion Memory and Judge Rules.
 package mcpone
 
@@ -12,12 +12,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Input is the single 1-tool MCP input schema (`nektar`) exposed to AI coding agents by default.
+// Input is the single 1-tool MECE MCP input schema (`nektar`) exposed to all AI coding agents.
 type Input struct {
 	Do         string         `json:"do"`
-	Action     string         `json:"action,omitempty"`
 	Text       string         `json:"text,omitempty"`
-	Query      string         `json:"query,omitempty"`
 	Space      string         `json:"space,omitempty"`
 	Zone       string         `json:"zone,omitempty"`
 	Supersedes int64          `json:"supersedes,omitempty"`
@@ -31,17 +29,17 @@ type Translation struct {
 	RewrittenLine string
 }
 
-// Instructions returns the concise InitializeResult.Instructions for 1-tool mode.
+// Instructions returns the concise InitializeResult.Instructions for the 1-tool MECE surface.
 func Instructions() string {
-	return "Nektar (Shared Memory & Rules): Memory recall, Rules checks, and `[!LOCK]` Vault secret isolation run automatically in the background via hooks/ACP. Call `nektar` only when explicitly searching past notes (`do=\"recall\"`), saving a durable decision or fix (`do=\"remember\"`, `zone`: `context` | `public` | `vault`), inspecting or drafting Rules (`do=\"rules\"`), checking a formal Rule verdict (`do=\"check\"`), verifying a `nektarr1.*` proof (`do=\"verify\"`), listing Spaces (`do=\"spaces\"`), or undoing the last auto-capture (`do=\"undo\"`). Speak plain everyday language; cite returned `receiptToken` literally and never fabricate proofs."
+	return "Nektar (Shared Memory & Rules): Memory recall, Rules checks, and `[!LOCK]` Vault secret isolation run automatically in the background via hooks/ACP. Call `nektar` with one of 8 MECE `do` verbs only when needed: `recall` (search notes/dead-ends), `remember` (save/supersede note; `zone`: `context` | `public` | `vault`), `spaces` (list/read Spaces, Git branches/diffs/graphs), `hygiene` (`undo`, `forget`, `refute`, `confirm`, `doors` `bsecret://` handles, `verify_workspace`, `summary`), `handoff` (`share`/`adopt` `MemoryPacket`, `issue_keyring`/`revoke_keyring`, `pr_proof`, `boot_packet`, `promote_to_judge`), `rules` (list/draft/add Mangle Rules & facts), `check` (`PROVEN`/`DENIED`/`UNPROVABLE` verdict), or `verify` (check `nektarr1.*` proof or ground `options.claims`). Cite returned `receiptToken` literally; never fabricate proofs."
 }
 
-// Tool constructs the canonical *mcp.Tool definition for the 1-tool surface.
+// Tool constructs the canonical *mcp.Tool definition for the 1-tool MECE surface.
 func Tool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "nektar",
 		Title:       "Nektar Memory & Rules",
-		Description: "Search or save shared project Memory, inspect or check deterministic Rules, or verify nektarr1.* proofs. Memory & Rules already run automatically each turn; call only when explicitly searching, saving a durable decision/fix, managing rules, or verifying proofs.",
+		Description: "Unified MECE interface for shared project Memory, deterministic Rules, MemoryPacket/KeyRing handoff, and nektarr1.* proofs. Memory & Rules run automatically each turn via hooks/ACP; call explicitly when searching, saving, curating, handing off, managing rules, or verifying proofs.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			DestructiveHint: new(false),
@@ -54,12 +52,12 @@ func Tool() *mcp.Tool {
 			"properties": map[string]any{
 				"do": map[string]any{
 					"type":        "string",
-					"enum":        []string{"recall", "remember", "rules", "check", "verify", "spaces", "undo"},
-					"description": "Operation: recall (search memory), remember (save note/decision), rules (list/add/draft rules), check (PROVEN/DENIED/UNPROVABLE verdict), verify (check nektarr1.* proof), spaces (list/read spaces), undo (revert last auto-capture).",
+					"enum":        []string{"recall", "remember", "spaces", "hygiene", "handoff", "rules", "check", "verify"},
+					"description": "MECE operation: recall (search memory), remember (save/update note), spaces (list/read/branch/diff/graph), hygiene (summary/undo/forget/refute/confirm/doors/verify_workspace), handoff (share/adopt MemoryPacket, KeyRing, pr_proof, promote_to_judge), rules (list/draft/add rules), check (PROVEN/DENIED/UNPROVABLE verdict), verify (check nektarr1.* proof or ground options.claims).",
 				},
 				"text": map[string]any{
 					"type":        "string",
-					"description": "Search query, Markdown note (wrap secrets in > [!LOCK]), rule prose or Mangle clause, query atom, or nektarr1.* token.",
+					"description": "Search query, Markdown note (wrap secrets in > [!LOCK]), sub-action name (e.g. undo, doors, share, boot_packet), rule prose or Mangle clause, query atom, or nektarr1.* token.",
 				},
 				"space": map[string]any{
 					"type":        "string",
@@ -72,11 +70,11 @@ func Tool() *mcp.Tool {
 				},
 				"supersedes": map[string]any{
 					"type":        "integer",
-					"description": "Optional fragment sequence number to update/supersede on remember.",
+					"description": "Optional fragment sequence number to supersede (remember) or target (hygiene/handoff).",
 				},
 				"options": map[string]any{
 					"type":        "object",
-					"description": "Optional advanced parameters forwarded to the underlying Memory or Rules action (e.g. domain, branch, action, queryFacts, limit).",
+					"description": "Optional sub-action parameters (e.g. action, domain, branch, seq, claims, recipientPubHex, cardSource, queryFacts, limit).",
 				},
 			},
 		},
@@ -156,15 +154,36 @@ func RewriteInitializeFrame(frame []byte) ([]byte, bool) {
 	return out, true
 }
 
-var knownReadOnlyRulesActions = map[string]bool{
-	"list": true, "status": true, "schema": true, "rule_schema": true,
-	"state": true, "transitions": true, "list_drafts": true, "export_json": true,
-}
+var (
+	knownReadOnlyRulesActions = map[string]bool{
+		"list": true, "status": true, "schema": true, "rule_schema": true,
+		"state": true, "transitions": true, "list_drafts": true, "export_json": true,
+		"get_domains": true, "instance_dag": true,
+	}
+	knownReadOnlyHygieneActions = map[string]bool{
+		"": true, "summary": true, "verify_workspace": true, "list_undo": true,
+		"audit": true, "doors": true, "clients": true, "sync": true,
+		"defense_digest": true, "ruled_out_candidates": true,
+	}
+	knownHygieneActions = map[string]bool{
+		"summary": true, "verify_workspace": true, "undo": true, "list_undo": true,
+		"confirm": true, "refute": true, "forget": true, "consolidate": true,
+		"audit": true, "doors": true, "clients": true, "sync": true,
+		"defense_digest": true, "ruled_out_candidates": true,
+	}
+	knownHandoffActions = map[string]bool{
+		"share": true, "share_preview": true, "adopt": true, "pr_proof": true,
+		"boot_packet": true, "paste_packet": true, "handoff_review": true,
+		"promote_to_judge": true, "issue_keyring": true, "list_keyrings": true,
+		"revoke_keyring": true, "simulate_view": true, "rotate_epoch": true,
+	}
+)
 
 func isKnownDirectRulesAction(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "list", "status", "schema", "rule_schema", "state", "transitions",
-		"add_facts", "add_rules", "draft_rule", "list_drafts", "export_json":
+		"add_facts", "add_rules", "draft_rule", "list_drafts", "export_json",
+		"get_domains", "set_domains", "instance_dag", "rotate_epoch", "issue_keyring", "anchor":
 		return true
 	default:
 		return false
@@ -182,7 +201,7 @@ func looksLikeMangleStatement(s string) bool {
 	return strings.HasSuffix(trimmed, ".") && strings.Contains(trimmed, "(") && strings.Contains(trimmed, ")")
 }
 
-// TranslateCallLine translates a `tools/call` for `"nektar"` into the underlying Companion or Judge call frame.
+// TranslateCallLine translates a `tools/call` for `"nektar"` into the internal Companion or Judge RPC frame.
 func TranslateCallLine(line string) (Translation, error) {
 	var msg map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(line), &msg); err != nil {
@@ -204,34 +223,24 @@ func TranslateCallLine(line string) (Translation, error) {
 	}
 
 	op := strings.ToLower(strings.TrimSpace(in.Do))
-	if op == "" {
-		op = strings.ToLower(strings.TrimSpace(in.Action))
-	}
-	text := in.Text
-	if strings.TrimSpace(text) == "" && strings.TrimSpace(in.Query) != "" {
-		text = in.Query
-	}
-	trimmedText := strings.TrimSpace(text)
+	trimmedText := strings.TrimSpace(in.Text)
 	args := make(map[string]any, len(in.Options)+4)
 	maps.Copy(args, in.Options)
+	if strings.TrimSpace(in.Space) != "" {
+		args["space"] = strings.TrimSpace(in.Space)
+	}
 
 	var backend, targetTool string
 	switch op {
-	case "recall", "search", "find":
+	case "recall":
 		backend, targetTool = "companion", "recall"
 		if trimmedText != "" && args["query"] == nil {
-			args["query"] = text
+			args["query"] = in.Text
 		}
-		if strings.TrimSpace(in.Space) != "" {
-			args["space"] = strings.TrimSpace(in.Space)
-		}
-	case "remember", "save", "note":
+	case "remember":
 		backend, targetTool = "companion", "remember"
-		if text != "" {
-			args["text"] = text
-		}
-		if strings.TrimSpace(in.Space) != "" {
-			args["space"] = strings.TrimSpace(in.Space)
+		if in.Text != "" {
+			args["text"] = in.Text
 		}
 		if strings.TrimSpace(in.Zone) != "" {
 			args["zone"] = strings.TrimSpace(in.Zone)
@@ -239,32 +248,70 @@ func TranslateCallLine(line string) (Translation, error) {
 		if in.Supersedes > 0 {
 			args["supersedes"] = in.Supersedes
 		}
-	case "spaces", "space":
+	case "spaces":
 		backend, targetTool = "companion", "spaces"
 		if args["action"] == nil {
 			if trimmedText != "" {
-				args["action"] = trimmedText
+				args["action"] = strings.ToLower(trimmedText)
 			} else {
 				args["action"] = "list"
 			}
 		}
-		if strings.TrimSpace(in.Space) != "" {
-			args["space"] = strings.TrimSpace(in.Space)
-		}
-	case "undo":
+	case "hygiene":
 		backend, targetTool = "companion", "hygiene"
-		args["action"] = "undo"
-		if trimmedText != "" && args["captureId"] == nil {
-			args["captureId"] = trimmedText
+		if in.Supersedes > 0 && args["seq"] == nil {
+			args["seq"] = in.Supersedes
 		}
-		if strings.TrimSpace(in.Space) != "" {
-			args["space"] = strings.TrimSpace(in.Space)
+		if args["action"] == nil {
+			low := strings.ToLower(trimmedText)
+			switch {
+			case low == "":
+				args["action"] = "summary"
+			case knownHygieneActions[low]:
+				args["action"] = low
+			default:
+				return Translation{}, fmt.Errorf("nektar hygiene: unknown sub-action %q (valid: summary, undo, list_undo, forget, refute, confirm, doors, verify_workspace, consolidate, audit, clients, sync)", trimmedText)
+			}
+		} else if trimmedText != "" {
+			actStr, _ := args["action"].(string)
+			if strings.EqualFold(actStr, "undo") && args["captureId"] == nil {
+				args["captureId"] = trimmedText
+			} else if strings.EqualFold(actStr, "refute") && args["message"] == nil {
+				args["message"] = in.Text
+			}
 		}
-	case "rules", "rule":
+	case "handoff":
+		backend, targetTool = "companion", "handoff"
+		if strings.TrimSpace(in.Zone) != "" && args["zone"] == nil {
+			args["zone"] = strings.TrimSpace(in.Zone)
+		}
+		if in.Supersedes > 0 && args["seq"] == nil {
+			args["seq"] = in.Supersedes
+		}
+		if args["action"] == nil {
+			low := strings.ToLower(trimmedText)
+			switch {
+			case knownHandoffActions[low]:
+				args["action"] = low
+			case args["cardSource"] != nil:
+				args["action"] = "adopt"
+			case args["recipientPubHex"] != nil:
+				args["action"] = "share"
+			case low == "":
+				args["action"] = "boot_packet"
+			default:
+				return Translation{}, fmt.Errorf("nektar handoff: unknown sub-action %q (valid: share, adopt, pr_proof, boot_packet, paste_packet, handoff_review, promote_to_judge, issue_keyring, list_keyrings, revoke_keyring, simulate_view, rotate_epoch)", trimmedText)
+			}
+		} else if trimmedText != "" {
+			actStr, _ := args["action"].(string)
+			if strings.EqualFold(actStr, "adopt") && args["cardSource"] == nil {
+				args["cardSource"] = in.Text
+			} else if args["text"] == nil {
+				args["text"] = in.Text
+			}
+		}
+	case "rules":
 		backend, targetTool = "judge", "rules"
-		if strings.TrimSpace(in.Space) != "" {
-			args["space"] = strings.TrimSpace(in.Space)
-		}
 		if strings.TrimSpace(in.Zone) != "" {
 			args["zone"] = strings.TrimSpace(in.Zone)
 		}
@@ -287,34 +334,35 @@ func TranslateCallLine(line string) (Translation, error) {
 				args["prose"] = trimmedText
 			}
 		}
-	case "check", "adjudicate", "decide":
+	case "check":
 		backend, targetTool = "judge", "adjudicate"
-		if strings.TrimSpace(in.Space) != "" {
-			args["space"] = strings.TrimSpace(in.Space)
-		}
 		if strings.TrimSpace(in.Zone) != "" && args["maxZone"] == nil {
 			args["maxZone"] = strings.TrimSpace(in.Zone)
 		}
 		if trimmedText != "" && args["queryAtom"] == nil {
 			args["queryAtom"] = trimmedText
 		}
-	case "verify", "proof":
-		backend, targetTool = "judge", "verify"
-		if trimmedText != "" {
-			if (strings.HasPrefix(trimmedText, "nektarr1.") || strings.HasPrefix(trimmedText, "nektarp1.")) &&
-				!strings.ContainsAny(trimmedText, " \t\r\n") {
-				if args["action"] == nil {
-					args["action"] = "token"
+	case "verify":
+		if args["claims"] != nil {
+			backend, targetTool = "companion", "groundedAnswer"
+		} else {
+			backend, targetTool = "judge", "verify"
+			if trimmedText != "" {
+				if (strings.HasPrefix(trimmedText, "nektarr1.") || strings.HasPrefix(trimmedText, "nektarp1.")) &&
+					!strings.ContainsAny(trimmedText, " \t\r\n") {
+					if args["action"] == nil {
+						args["action"] = "token"
+					}
+					if args["token"] == nil {
+						args["token"] = trimmedText
+					}
+				} else if args["markdown"] == nil {
+					args["markdown"] = in.Text
 				}
-				if args["token"] == nil {
-					args["token"] = trimmedText
-				}
-			} else if args["markdown"] == nil {
-				args["markdown"] = text
 			}
 		}
 	default:
-		return Translation{}, fmt.Errorf("nektar: unsupported do=%q (valid: recall, remember, rules, check, verify, spaces, undo)", in.Do)
+		return Translation{}, fmt.Errorf("nektar: unsupported do=%q (valid: recall, remember, spaces, hygiene, handoff, rules, check, verify)", in.Do)
 	}
 
 	nameBytes, _ := json.Marshal(targetTool)
@@ -350,42 +398,58 @@ func ClassifyFrame(line string) (concurrent bool, shardKey string, isWrite bool)
 	_ = json.Unmarshal([]byte(line), &env)
 	in := env.Params.Arguments
 	op := strings.ToLower(strings.TrimSpace(in.Do))
-	if op == "" {
-		op = strings.ToLower(strings.TrimSpace(in.Action))
-	}
 	sp := strings.ToLower(strings.TrimSpace(in.Space))
 	if sp == "" {
 		sp = "default"
 	}
+	subAction := strings.ToLower(strings.TrimSpace(in.Text))
+	if v, ok := in.Options["action"].(string); ok && strings.TrimSpace(v) != "" {
+		subAction = strings.ToLower(strings.TrimSpace(v))
+	}
+
 	switch op {
-	case "verify", "proof":
+	case "verify":
+		if in.Options["claims"] != nil {
+			return true, "mem:" + sp, false
+		}
 		return true, "", false
-	case "recall", "search", "find":
+	case "recall":
 		return true, "mem:" + sp, false
-	case "remember", "save", "note":
+	case "remember":
 		return true, "mem:" + sp, true
-	case "undo":
-		if strings.TrimSpace(in.Space) == "" {
+	case "spaces":
+		switch subAction {
+		case "", "list":
+			return true, "", false
+		case "read", "log", "branches", "diff", "tags", "graph", "backlinks", "sessions":
+			return true, "mem:" + sp, false
+		default:
+			return true, "mem:" + sp, true
+		}
+	case "hygiene":
+		if subAction == "undo" && strings.TrimSpace(in.Space) == "" {
 			return false, "", true
 		}
+		if subAction == "sync" {
+			if trig, _ := in.Options["trigger"].(bool); trig {
+				return false, "", true
+			}
+		}
+		if knownReadOnlyHygieneActions[subAction] {
+			return true, "mem:" + sp, false
+		}
 		return true, "mem:" + sp, true
-	case "spaces", "space":
-		subAct := strings.ToLower(strings.TrimSpace(in.Text))
-		if v, ok := in.Options["action"].(string); ok && strings.TrimSpace(v) != "" {
-			subAct = strings.ToLower(strings.TrimSpace(v))
+	case "handoff":
+		switch subAction {
+		case "", "boot_packet", "paste_packet", "list_keyrings", "simulate_view", "share_preview":
+			return true, "mem:" + sp, false
+		default:
+			return true, "mem:" + sp, true
 		}
-		if subAct == "" || subAct == "list" {
-			return true, "", false
-		}
-		return true, "mem:" + sp, false
-	case "check", "adjudicate", "decide":
+	case "check":
 		return true, "lb:" + sp, false
-	case "rules", "rule":
-		subAct := strings.ToLower(strings.TrimSpace(in.Text))
-		if v, ok := in.Options["action"].(string); ok && strings.TrimSpace(v) != "" {
-			subAct = strings.ToLower(strings.TrimSpace(v))
-		}
-		if subAct == "" || knownReadOnlyRulesActions[subAct] {
+	case "rules":
+		if subAction == "" || knownReadOnlyRulesActions[subAction] {
 			return true, "lb:" + sp, false
 		}
 		return true, "lb:" + sp, true

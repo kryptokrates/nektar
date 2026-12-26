@@ -1,0 +1,325 @@
+package marketsvc
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/sysutil"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
+)
+
+// Buy executes an atomic 1bsv purchase (or 0-sat claim), enforcing SpendGuard for AI agents,
+// auto-adopting the verified MemoryPacket / KeyRing, and recording exact money-flow provenance.
+func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
+	id := strings.TrimSpace(in.OfferID)
+	if id == "" {
+		return nil, errors.New("market buy: offerId is required")
+	}
+	target, err := e.resolveOfferForBuy(ctx, id, in.HubURL)
+	if err != nil {
+		return nil, err
+	}
+	if in.MaxPriceSats > 0 && target.PriceSats > in.MaxPriceSats {
+		return nil, fmt.Errorf("market buy: listing price %d sats exceeds maxPriceSats %d", target.PriceSats, in.MaxPriceSats)
+	}
+	if err := e.enforceSpendGuard(target.PriceSats, in.IsAgentCaller, "buy "+id); err != nil {
+		return nil, err
+	}
+
+	var payRes *nwallet.SendResult
+	if target.PriceSats > 0 {
+		if e.mem == nil || e.mem.Chain() == nil {
+			return nil, errors.New("market buy: wallet chain port required for paid purchase")
+		}
+		res, sErr := e.mem.Chain().Send(ctx, nwallet.SendArgs{
+			ToIdentityKey: target.SellerPubHex,
+			Satoshis:      target.PriceSats,
+			Description:   fmt.Sprintf("Nektar Market: %s (%s)", summarizeFragmentRefs(target), target.OfferID),
+		})
+		if sErr != nil {
+			return nil, fmt.Errorf("market buy payment failed: %w", sErr)
+		}
+		payRes = res
+		if e.mem.DB() != nil {
+			_ = e.mem.DB().RecordPayment(store.PaymentRecord{
+				Direction: store.PaymentDirOut,
+				Sats:      res.Satoshis,
+				Space:     firstNonEmpty(in.TargetSpace, target.Space, "personal"),
+				OfferID:   target.OfferID,
+				TxID:      res.TxID,
+				Kind:      store.PaymentKindPool,
+			})
+		}
+	}
+
+	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), target.Space, "adopted")
+	adopted, originOK := e.deliverAndAdoptListing(ctx, target, targetSpace)
+	now := time.Now().Unix()
+
+	var txid, dPrefix, dSuffix string
+	var feeSats uint64
+	status, evKind := "free", "free_drop"
+	if payRes != nil {
+		txid, feeSats = payRes.TxID, payRes.FeeSats
+		dPrefix, dSuffix = payRes.DerivationPrefix, payRes.DerivationSuffix
+		status = "settled"
+		if target.ProductKind == bstack.MarketProductKeyRingPass {
+			evKind = "keyring_buy"
+		} else {
+			evKind = "fragment_buy"
+		}
+	}
+
+	purchasedCopy := *target
+	purchasedCopy.Purchased = true
+	purchasedCopy.AdoptedSpace = targetSpace
+	purchasedCopy.OriginVerified = originOK
+	purchasedCopy.PacketBase64, purchasedCopy.KeyRingJSON = "", ""
+
+	sellerHdl := firstNonEmpty(target.SellerHandle, e.resolvePeerHandle(target.SellerPubHex))
+	entry := MarketLedgerEntry{
+		ID:                 fmt.Sprintf("led-buy-%s-%d", target.OfferID, now),
+		AtUnix:             now,
+		Direction:          "out",
+		EventKind:          evKind,
+		Headline:           fmt.Sprintf("Acquired %s from %s", summarizeFragmentRefs(target), sellerHdl),
+		Space:              targetSpace,
+		FragmentRefs:       collectRefStrings(target.Fragments),
+		OfferID:            target.OfferID,
+		CounterpartyHandle: sellerHdl,
+		CounterpartyPubHex: target.SellerPubHex,
+		HubURL:             firstNonEmpty(in.HubURL, firstSliceItem(target.ConfirmedHubs)),
+		GrossSats:          target.PriceSats + feeSats,
+		FeeSats:            feeSats,
+		NetSats:            target.PriceSats,
+		Status:             status,
+		TxID:               txid,
+		DerivationPrefix:   dPrefix,
+		DerivationSuffix:   dSuffix,
+		ExpiresAt:          now + 7200,
+	}
+	if target.PriceSats == 0 {
+		entry.Direction = "self"
+	}
+
+	e.mu.Lock()
+	st := e.loadStateLocked()
+	st.Purchased = upsertListingByID(st.Purchased, purchasedCopy)
+	if idx := slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == target.OfferID }); idx >= 0 {
+		st.Listings[idx].Hits++
+		if target.PriceSats > 0 {
+			st.Listings[idx].SoldCount++
+			st.Listings[idx].EarnedSats += target.PriceSats
+		}
+	}
+	st.History = prependHistory(st.History, entry)
+	_ = e.saveStateLocked(st)
+	e.mu.Unlock()
+
+	e.emitEvent("bought", map[string]any{
+		"offerId":      target.OfferID,
+		"fragments":    collectRefStrings(target.Fragments),
+		"sellerHandle": entry.CounterpartyHandle,
+		"hubUrl":       entry.HubURL,
+		"sats":         target.PriceSats,
+		"feeSats":      feeSats,
+		"txid":         txid,
+		"adopted":      adopted,
+	})
+	return map[string]any{"ok": true, "listing": purchasedCopy, "ledgerEntry": entry, "adopted": adopted}, nil
+}
+
+type preparedArtifact struct {
+	title       string
+	summary     string
+	fragments   []bstack.ListedFragmentRef
+	shared      []MarketPreviewItem
+	keptPrivate []MarketPreviewItem
+	packetB64   string
+	keyRingJSON string
+}
+
+func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind string, in PublishInput) (*preparedArtifact, error) {
+	if kind == bstack.MarketProductKeyRingPass {
+		return e.prepareKeyRingArtifact(ctx, space, in)
+	}
+	shareReq := map[string]any{
+		"space":      space,
+		"seq":        in.Seq,
+		"title":      strings.TrimSpace(in.Title),
+		"dryRun":     in.DryRun,
+		"wholeSpace": in.Seq == 0 && len(in.Seqs) == 0,
+	}
+	var shareOut struct {
+		SourceSeq    int64               `json:"sourceSeq"`
+		Title        string              `json:"title"`
+		QualityTier  string              `json:"qualityTier"`
+		Shared       []MarketPreviewItem `json:"shared"`
+		KeptPrivate  []MarketPreviewItem `json:"keptPrivate"`
+		SanitizedMD  string              `json:"sanitizedMarkdown"`
+		PacketBase64 string              `json:"packetBase64"`
+	}
+	if err := e.callCompanionJSON(ctx, http.MethodPost, "/v1/share", shareReq, &shareOut); err != nil {
+		return nil, fmt.Errorf("market publish preview via memory companion: %w", err)
+	}
+	seq := uint64(max(in.Seq, max(shareOut.SourceSeq, 1))) // #nosec G115 -- clamped >= 1
+	title := firstNonEmpty(strings.TrimSpace(in.Title), strings.TrimSpace(shareOut.Title), fmt.Sprintf("%s#%d", space, seq))
+	badge := firstNonEmpty(strings.TrimSpace(shareOut.QualityTier), "verify_pass")
+	previewLine := extractCleanTeaser(shareOut.SanitizedMD)
+	frags := []bstack.ListedFragmentRef{{
+		Ref:         fmt.Sprintf("%s#%d", space, seq),
+		Space:       space,
+		Seq:         seq,
+		Title:       title,
+		Kind:        "fix",
+		ProofBadge:  badge,
+		Preview:     previewLine,
+		AccessLevel: 0,
+	}}
+	for _, extraSeq := range in.Seqs {
+		if extraSeq <= 0 || uint64(extraSeq) == seq {
+			continue
+		}
+		uSeq := uint64(extraSeq)
+		frags = append(frags, bstack.ListedFragmentRef{
+			Ref: fmt.Sprintf("%s#%d", space, uSeq), Space: space, Seq: uSeq,
+			Title: fmt.Sprintf("%s#%d", space, uSeq), Kind: "note", ProofBadge: badge, AccessLevel: 0,
+		})
+	}
+	return &preparedArtifact{
+		title: title, summary: previewLine, fragments: frags,
+		shared: shareOut.Shared, keptPrivate: shareOut.KeptPrivate, packetB64: shareOut.PacketBase64,
+	}, nil
+}
+
+func (e *Engine) prepareKeyRingArtifact(ctx context.Context, space string, in PublishInput) (*preparedArtifact, error) {
+	minE := max(in.MinEpoch, 1)
+	maxE := max(in.MaxEpoch, minE+4)
+	title := firstNonEmpty(strings.TrimSpace(in.Title), fmt.Sprintf("%s · Live Epoch %d–%d Pass", space, minE, maxE))
+	var krJSON string
+	if !in.DryRun {
+		var krOut map[string]any
+		err := e.callCompanionJSON(ctx, http.MethodPost, "/v1/spaces/"+url.PathEscape(space)+"/keyring", map[string]any{
+			"space": space, "publicOnly": true, "minEpoch": minE, "maxEpoch": maxE,
+		}, &krOut)
+		if err == nil {
+			if raw, mErr := json.Marshal(krOut["keyRing"]); mErr == nil {
+				krJSON = string(raw)
+			}
+		} else if e.mem != nil {
+			if kr, iErr := e.mem.IssueOwnerKeyRing(ctx, space, minE, maxE, []int{0}, nil); iErr == nil {
+				if raw, mErr := json.Marshal(kr); mErr == nil {
+					krJSON = string(raw)
+				}
+			}
+		}
+	}
+	return &preparedArtifact{
+		title:   title,
+		summary: fmt.Sprintf("Epoch-bounded KeyRing [%d..%d] (Public level only; O(1) revocation on RotateEpoch)", minE, maxE),
+		fragments: []bstack.ListedFragmentRef{{
+			Ref: fmt.Sprintf("%s#E%d..E%d", space, minE, maxE), Space: space, Seq: minE,
+			Title: title, Kind: "keyring", ProofBadge: fmt.Sprintf("E%d..E%d", minE, maxE), AccessLevel: 0,
+		}},
+		shared:      []MarketPreviewItem{{Kind: "keyring_scope", Label: fmt.Sprintf("Public fragments in %q across Epochs %d..%d", space, minE, maxE)}},
+		keptPrivate: []MarketPreviewItem{{Kind: "vault_isolated", Label: "All Context (level 25) and Vault ([!LOCK] / bsecret:// level 80) keys excluded mathematically"}},
+		keyRingJSON: krJSON,
+	}, nil
+}
+
+func (e *Engine) callCompanionJSON(ctx context.Context, method, relPath string, reqBody, out any) error {
+	e.mu.Lock()
+	baseURL := e.companionURL
+	e.mu.Unlock()
+	_, _, netName := e.selfIdentity()
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
+	}
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1:18422"
+		if netName == "testnet" || netName == "test" {
+			baseURL = "http://127.0.0.1:18432"
+		}
+	}
+	if !sysutil.IsLoopbackEndpointURL(baseURL) {
+		return errors.New("refusing non-loopback memory companion URL")
+	}
+	var bodyReader io.Reader
+	if reqBody != nil {
+		raw, err := json.Marshal(reqBody)
+		if err != nil {
+			return err
+		}
+		bodyReader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(baseURL, "/")+relPath, bodyReader) //nolint:gosec // G704: strictly loopback companion URL verified above
+	if err != nil {
+		return err
+	}
+	if reqBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if tok := e.readCompanionToken(netName); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := e.httpClient.Do(req) //nolint:gosec // G704: strictly loopback companion URL verified above
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("companion HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawResp)))
+	}
+	if out != nil && len(rawResp) > 0 {
+		return json.Unmarshal(rawResp, out)
+	}
+	return nil
+}
+
+func (e *Engine) readCompanionToken(netName string) string {
+	for _, k := range []string{"NEKTAR_MEMORY_TOKEN", "NEKTAR_HTTP_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	dir := strings.TrimSpace(e.dataDir)
+	if dir == "" && e.mem != nil && e.mem.Chain() != nil {
+		dir = e.mem.Chain().DataDir()
+	}
+	if dir == "" {
+		dir = protocol.ProfileDataDir("", protocol.ResolveEffectiveNetwork(netName, ""))
+	}
+	for _, candidate := range []string{filepath.Join(dir, "memory", "http-token"), filepath.Join(dir, "http-token")} {
+		if raw, err := os.ReadFile(filepath.Clean(candidate)); err == nil {
+			if tok := strings.TrimSpace(string(raw)); tok != "" {
+				return tok
+			}
+		}
+	}
+	return ""
+}
+
+func (e *Engine) signMarketArtifact(ctx context.Context, artifact bstack.SignedCBORArtifact) (string, error) {
+	if e.mem != nil && e.mem.Chain() != nil && e.mem.Chain().WalletInterface() != nil {
+		return bstack.SignArtifactWithWallet(ctx, e.mem.Chain().WalletInterface(), artifact)
+	}
+	return "", errors.New("BRC-100 wallet interface unavailable for signing market artifact")
+}

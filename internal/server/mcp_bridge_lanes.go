@@ -54,8 +54,8 @@ type StdioBridgeOptions struct {
 	CompanionMemoryToken string
 	// ClientLabel seeds X-Nektar-Client when running as `nektar mcp --client <name>` before or if initialize lacks clientInfo.
 	ClientLabel string
-	// SingleToolMode exposes only the unified `nektar` MCP tool (`< 450` tokens) in `tools/list`
-	// while keeping all 9 legacy tool names callable in `tools/call`.
+	// SingleToolMode exposes ONLY the unified MECE `nektar` MCP tool (`< 500` tokens) in both
+	// `tools/list` and `tools/call` (rejecting legacy 9-tool names cleanly).
 	SingleToolMode bool
 }
 
@@ -398,6 +398,12 @@ type bridgeFrame struct {
 
 func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) error {
 	compMux := s.currentCompMux()
+	if fr.method == "tools/call" && s.opts.SingleToolMode && !strings.EqualFold(fr.toolName, "nektar") {
+		if fr.hasID {
+			writeJSONRPCBridgeError(s.safeOut, fr.reqID, -32602, fmt.Sprintf("unknown tool %q: call \"nektar\" with do=recall|remember|spaces|hygiene|handoff|rules|check|verify", fr.toolName))
+		}
+		return nil
+	}
 	if fr.method == "tools/call" && strings.EqualFold(fr.toolName, "nektar") {
 		tr, trErr := TranslateUnifiedToolCallLine(fr.line)
 		if trErr != nil {

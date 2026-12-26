@@ -1,14 +1,12 @@
 # infra — third-party stacks (not vendored)
 
-The regtest stack and reference services are upstream repositories, cloned here at the pinned commits used to verify nektar:
+The regtest stack is an upstream repository, cloned here at the pinned commit used to verify nektar (outbound Mainnet/Testnet broadcast & SPV use upstream `bsv-blockchain/broadcaster` containers + `github.com/lightwebinc/arcade-bridge@v0.1.11` and `bcommon/publish.Arcade` without local forks):
 
 ```sh
 git clone https://github.com/bsv-blockchain/teranode-quickstart.git infra/teranode-quickstart && git -C infra/teranode-quickstart checkout 508aeba
-git clone https://github.com/bsv-blockchain/arcade.git            infra/arcade            && git -C infra/arcade checkout 8b48db6
-git clone https://github.com/bsv-blockchain/wallet-services.git   infra/wallet-services   && git -C infra/wallet-services checkout 8db2fc6
 ```
 
-Only `teranode-quickstart` is required for local regtest testing (Teranode v0.16.0 regtest). BSV Broadcaster (the `arcade` repo above) and wallet-services do not support regtest.
+Only `teranode-quickstart` is required for local regtest testing (Teranode v0.16.0 regtest; Go unit/E2E suites use pure-Go `bcommon/testchain`).
 
 Credentials: set `rpc_user`/`rpc_pass` in `infra/teranode-quickstart/.env` (gitignored).
 

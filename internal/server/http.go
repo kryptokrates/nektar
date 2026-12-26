@@ -147,10 +147,17 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
 	var vs *verdictstore.Store
 	if mem != nil {
+		vdPol := verdictstore.DefaultValueDiscriminatorPolicy()
+		var payeeLedger string
+		if strings.TrimSpace(cfg.DataDir) != "" {
+			payeeLedger = filepath.Join(cfg.DataDir, "payments.jsonl")
+		}
 		if created, vsErr := verdictstore.New(mem, verdictstore.Config{
 			VerdictPriceSats:   cfg.VerdictPriceSats,
 			CheckoutHMACSecret: cfg.CheckoutHMACSecret,
 			AllowZeroConf:      cfg.AllowZeroConf,
+			AcceptancePolicy:   &vdPol,
+			PayeeLedgerPath:    payeeLedger,
 		}); vsErr == nil {
 			vs = created
 			tb.SetVerdictStore(vs)

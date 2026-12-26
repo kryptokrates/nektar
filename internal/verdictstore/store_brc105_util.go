@@ -13,6 +13,7 @@ import (
 )
 
 type brc105PaymentError struct {
+	HTTPStatus      int
 	Code            string
 	TxID            string
 	QueryHash       string

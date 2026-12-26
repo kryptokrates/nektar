@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bsv-blockchain/go-sdk/script"
-	"github.com/bsv-blockchain/go-sdk/transaction"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
@@ -110,76 +107,14 @@ var brc29PaymentProtocol = sdkwallet.Protocol{
 	Protocol:      "3241645161d8",
 }
 
-// BuildBRC105PaymentHeaderWithMemo builds a real SPV AtomicBEEF BRC-105 payment header using
-// unique BRC-29 derived P2PKH keys (eliminating static seller P2PKH address reuse) while binding
-// an optional request-specific memo (e.g. "offerId|rulesRoot|queryHash") into the derivation suffix.
+// BuildBRC105PaymentHeaderWithMemo builds an unbroadcast (`NoSend`) SPV AtomicBEEF BRC-105 payment header
+// using unique BRC-29 derived P2PKH keys (payee-broadcasts-once on HTTP 200 fulfillment, eliminating F-1 fund burn).
 func BuildBRC105PaymentHeaderWithMemo(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64, memo string) (string, error) {
-	if buyerChain == nil {
-		return "", errors.New("verdictstore: buyerChain is required")
-	}
-	if sats == 0 {
-		return "", errors.New("verdictstore: sats must be > 0")
-	}
-	sellerPub, sellerBytes, err := core.ParseStrictCompressedPubKey(strings.TrimSpace(sellerPubHex))
-	if err != nil {
-		return "", fmt.Errorf("verdictstore: invalid sellerPubHex: %w", err)
-	}
-	prefixB64 := base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1"))
-	var nonce [8]byte
-	_, _ = rand.Read(nonce[:])
-	suffixRaw := hex.EncodeToString(nonce[:])
-	if cleanMemo := strings.TrimSpace(memo); cleanMemo != "" {
-		sum := sha256.Sum256([]byte(cleanMemo))
-		suffixRaw = suffixRaw + ":" + hex.EncodeToString(sum[:8])
-	}
-	suffixB64 := base64.StdEncoding.EncodeToString([]byte(suffixRaw))
-
-	lockBytes := core.P2PKHLockScript(core.Hash160(sellerBytes))
-	var senderPubHex string
-	if bw := buyerChain.WalletInterface(); bw != nil {
-		if bPub := strings.ToLower(strings.TrimSpace(buyerChain.IdentityPubHex())); bPub != "" {
-			if derived, dErr := bw.GetPublicKey(ctx, sdkwallet.GetPublicKeyArgs{
-				ProtocolID: brc29PaymentProtocol,
-				KeyID:      prefixB64 + " " + suffixB64,
-				Counterparty: sdkwallet.Counterparty{
-					Type:         sdkwallet.CounterpartyTypeOther,
-					Counterparty: sellerPub,
-				},
-			}, chain.Originator); dErr == nil && derived != nil && derived.PublicKey != nil {
-				lockBytes = core.P2PKHLockScript(core.Hash160(derived.PublicKey.Compressed()))
-				senderPubHex = bPub
-			}
-		}
-	}
-
-	lockScript := script.Script(lockBytes)
-	tx, beef, feeSats, spendSats, err := buyerChain.BuildFundedTxWithMeta(
-		ctx,
-		[]*transaction.TransactionOutput{{Satoshis: sats, LockingScript: &lockScript}},
-		fmt.Sprintf("nektar BRC-105 verdict payment (%d sats)", sats),
-		[]string{"brc105", "adjudicate"},
-	)
+	ub, err := BuildUnbroadcastBRC105PaymentWithMemo(ctx, buyerChain, sellerPubHex, sats, memo)
 	if err != nil {
 		return "", err
 	}
-	if _, err := buyerChain.Broadcast(ctx, tx, feeSats, spendSats); err != nil {
-		return "", err
-	}
-	if tx.MerklePath != nil || len(beef) == 0 {
-		if fresh, bErr := chain.SafeAtomicBEEF(tx); bErr == nil && len(fresh) > 0 {
-			beef = fresh
-		}
-	}
-	rawJSON, err := json.Marshal(brc105PaymentEnvelope{
-		SenderIdentityKey: senderPubHex,
-		DerivationPrefix:  prefixB64,
-		DerivationSuffix:  suffixB64,
-		Transaction:       base64.StdEncoding.EncodeToString(beef),
-	})
-	if err != nil {
-		return "", err
-	}
-	return string(rawJSON), nil
+	return ub.Header, nil
 }
 
 func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string, requiredSats uint64, queryHash string) (txID string, paidSats uint64, cached *brc105CachedBody, err error) {
@@ -256,11 +191,23 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		}
 		s.mu.Unlock()
 	}
-	acceptZeroConf := s.allowZeroConf()
+	acceptZeroConf, heldErr := s.decideAcceptancePolicy(ctx, parsedTx, requiredSats, queryHash, &env)
+	if heldErr != nil {
+		if heldErr.HTTPStatus == http.StatusAccepted {
+			// Verify SPV ancestry & output match BEFORE holding (never hold a fake/underpaid tx!).
+			if _, _, spvErr := s.verifyLiveSPVToSellerWithEnv(ctx, brc105SPVInput{
+				rawBeef: rawBeef, parsedTx: parsedTx, requiredSats: requiredSats, queryHash: queryHash, acceptZeroConf: true, env: &env,
+			}); spvErr != nil {
+				return "", 0, nil, spvErr
+			}
+		}
+		return "", 0, nil, heldErr
+	}
 	verifiedTxID, paidSats, spvErr := s.verifyLiveSPVToSellerWithEnv(ctx, brc105SPVInput{
 		rawBeef: rawBeef, parsedTx: parsedTx, requiredSats: requiredSats, queryHash: queryHash, acceptZeroConf: acceptZeroConf, env: &env,
 	})
 	if spvErr != nil {
+		s.releaseAcceptanceExposure(parsedTxID)
 		return "", 0, nil, spvErr
 	}
 
@@ -639,6 +586,11 @@ func (s *Store) tryServeBRC105TxPayment(
 	}
 	if err != nil {
 		if pe, ok := errors.AsType[*brc105PaymentError](err); ok {
+			if pe.HTTPStatus == http.StatusAccepted {
+				s.relayHeaderTxBestEffort(r.Context(), charge.Header)
+				writeBRC105PaymentHeld(w, charge.RequiredSats, pe)
+				return true, nil
+			}
 			s.recordPaymentException(pe)
 			return false, pe
 		}
@@ -664,6 +616,11 @@ func (s *Store) tryServeBRC105TxPayment(
 	})
 	rec := &responseCaptureWriter{ResponseWriter: w}
 	next.ServeHTTP(rec, r.WithContext(paidCtx))
+	if rec.status == http.StatusOK {
+		s.settleFulfilledBRC105Header(r.Context(), charge.Header, txID, paidSats, charge.QueryHash)
+	} else {
+		s.releaseAcceptanceExposure(txID)
+	}
 	s.finalizeBRC105Claim(txID, charge.QueryHash, paidSats, rec.status)
 	s.storeBRC105IdempotentResponse(txID, charge.QueryHash, paidSats, rec.status, rec.buf.Bytes())
 	return true, nil

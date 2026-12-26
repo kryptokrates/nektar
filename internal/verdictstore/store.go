@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/lightwebinc/bcommon/acceptance"
+	"github.com/lightwebinc/bcommon/payee"
 )
 
 const (
@@ -116,9 +118,11 @@ func (s *Store) HasOfferPriceResolver() bool {
 
 // Config configures metered Live Pay-Per-Answer BRC-105 Oracles.
 type Config struct {
-	VerdictPriceSats   uint64 // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
-	CheckoutHMACSecret string // optional shared secret for enterprise fiat checkout tokens
-	AllowZeroConf      *bool  // optional explicit 0-conf policy (nil defaults to false on "main", true on non-main networks)
+	VerdictPriceSats   uint64             // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
+	CheckoutHMACSecret string             // optional shared secret for enterprise fiat checkout tokens
+	AllowZeroConf      *bool              // optional explicit 0-conf policy (nil defers to AcceptancePolicy or false on "main")
+	AcceptancePolicy   *acceptance.Policy // optional LightBSV value-discriminator 0-conf policy (<= ThresholdSats fast, > ThresholdSats HTTP 202 ERR_PAYMENT_HELD)
+	PayeeLedgerPath    string             // optional bcommon/payee payments.jsonl ledger file path
 }
 
 func (s *Store) allowZeroConf() bool {
@@ -131,6 +135,10 @@ func (s *Store) allowZeroConfLocked() bool {
 	pol := s.cfg.AllowZeroConf
 	if pol != nil {
 		return *pol
+	}
+	if s.cfg.AcceptancePolicy != nil {
+		th, why := s.cfg.AcceptancePolicy.Threshold(context.Background())
+		return why == "" && th > 0 && (s.cfg.VerdictPriceSats == 0 || s.cfg.VerdictPriceSats <= th)
 	}
 	if s.mem != nil && s.mem.Chain() != nil {
 		return s.mem.Chain().Network() != "main"
@@ -157,12 +165,27 @@ type Store struct {
 	checkoutCache      map[string]int64
 	inflightMu         sync.Mutex
 	inflightTx         map[string]*brc105TxInflightEntry
+	exposure           *acceptance.Exposure
+	payeeClaims        *payee.Claims
 }
 
 // New creates a Live BRC-105 Oracle Store backed by mem.
 func New(mem *judge.Service, cfg Config) (*Store, error) {
 	if mem == nil {
 		return nil, errors.New("verdictstore: judge service is required")
+	}
+	var exp *acceptance.Exposure
+	if mem.Chain() != nil {
+		exp = mem.Chain().AcceptanceExposure()
+	}
+	if exp == nil {
+		exp = &acceptance.Exposure{}
+	}
+	claims := &payee.Claims{}
+	if p := strings.TrimSpace(cfg.PayeeLedgerPath); p != "" {
+		if ps, err := payee.ReadLedgers(nil, p); err == nil && len(ps) > 0 {
+			claims = payee.ClaimsOf(ps)
+		}
 	}
 	return &Store{
 		mem:              mem,
@@ -172,6 +195,8 @@ func New(mem *judge.Service, cfg Config) (*Store, error) {
 		channelCache:     make(map[string]channelLedgerState),
 		checkoutCache:    make(map[string]int64),
 		inflightTx:       make(map[string]*brc105TxInflightEntry),
+		exposure:         exp,
+		payeeClaims:      claims,
 	}, nil
 }
 

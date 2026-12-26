@@ -1,12 +1,14 @@
-// Package authornlp provides Layer-5 schema-constrained authoring assistants
-// (local Ollama/LM Studio/Jev endpoints and toolless hooked-agent CLIs)
-// converting unstructured rule prose into validated ilangpack.RuleIntentIR.
+// Package authornlp discovers connected/hooked AI agent CLIs (Claude Code,
+// Codex CLI, Antigravity, Gemini CLI, Cursor, Hermes) and invokes connected
+// toolless CLI sessions on demand to convert rule prose into validated
+// ilangpack.UniversalRuleSpec. Local loopback LLMs (Ollama/LM Studio) are
+// intentionally not supported — authoring uses connected sessions or MCP.
 package authornlp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,41 +22,32 @@ import (
 type MonitoredAgentStatus struct {
 	ID              string `json:"id"`
 	Label           string `json:"label"`
-	Kind            string `json:"kind"` // "cli" | "loopback" | "ide" | "endpoint"
+	Kind            string `json:"kind"` // "cli" | "ide"
 	HooksArmed      bool   `json:"hooksArmed"`
 	MemoryConnected bool   `json:"memoryConnected"`
 	QuerySupported  bool   `json:"querySupported"`
 	QueryReady      bool   `json:"queryReady"`
-	QueryStatus     string `json:"queryStatus"` // "ready" | "needs_login" | "stopped_cached" | "cli_missing" | "idle" | "hook_only"
+	QueryStatus     string `json:"queryStatus"` // "ready" | "needs_login" | "cli_missing" | "hook_only"
 	QueryNote       string `json:"queryNote,omitempty"`
 	BinaryPath      string `json:"binaryPath,omitempty"`
-	Model           string `json:"model,omitempty"`
 }
 
-// BackendInventory summarizes all monitored/hooked agents and authoring AI translators.
+// BackendInventory summarizes all monitored/hooked agents and connected CLI rule translators.
 type BackendInventory struct {
-	ArmedCount      int                    `json:"armedCount"`
-	ConnectedCount  int                    `json:"connectedCount"`
-	ActiveBackend   string                 `json:"activeBackend"`
-	FastLoopbackID  string                 `json:"fastLoopbackId,omitempty"`
-	PreferredCLI    string                 `json:"preferredCli,omitempty"`
-	OllamaModels    []string               `json:"ollamaModels,omitempty"`
-	CachedModels    []string               `json:"cachedOllamaModels,omitempty"`
-	Agents          []MonitoredAgentStatus `json:"agents"`
-	CheckedUnixMS   int64                  `json:"checkedUnixMs"`
+	ArmedCount     int                    `json:"armedCount"`
+	ConnectedCount int                    `json:"connectedCount"`
+	ActiveBackend  string                 `json:"activeBackend"`
+	PreferredCLI   string                 `json:"preferredCli,omitempty"`
+	Agents         []MonitoredAgentStatus `json:"agents"`
+	CheckedUnixMS  int64                  `json:"checkedUnixMs"`
 }
 
-// DiscoverOptions customizes filesystem and loopback endpoints for tests or runtime config.
+// DiscoverOptions customizes filesystem and PATH lookups for tests or runtime config.
 type DiscoverOptions struct {
-	HomeDir       string
-	LocalAppData  string
-	AppData       string
-	OllamaURL     string
-	LMStudioURL   string
-	DecisionURL   string
-	DecisionModel string
-	HTTPClient    *http.Client
-	LookPath      func(string) (string, error)
+	HomeDir      string
+	LocalAppData string
+	AppData      string
+	LookPath     func(string) (string, error)
 }
 
 type hookSpec struct {
@@ -65,7 +58,7 @@ type hookSpec struct {
 	kind       string
 }
 
-// DiscoveryService caches the monitored-agent & query-backend overview briefly to keep keystrokes fast.
+// DiscoveryService caches the monitored-agent & connected-CLI overview briefly to keep keystrokes fast.
 type DiscoveryService struct {
 	mu        sync.RWMutex
 	cached    BackendInventory
@@ -81,6 +74,7 @@ func NewDiscoveryService(opts DiscoverOptions) *DiscoveryService {
 
 // Inventory returns cached discovery results or runs a fresh non-blocking scan.
 func (s *DiscoveryService) Inventory(ctx context.Context, forceRefresh bool) BackendInventory {
+	_ = ctx
 	s.mu.RLock()
 	if !forceRefresh && len(s.cached.Agents) > 0 && time.Now().Before(s.expiresAt) {
 		out := s.cached
@@ -97,55 +91,13 @@ func (s *DiscoveryService) Inventory(ctx context.Context, forceRefresh bool) Bac
 	return inv
 }
 
-// DiscoverInventory inspects Nektar hook configs, running local AI servers, cached Ollama models, and installed CLIs.
+// DiscoverInventory inspects Nektar hook configs and installed connected agent CLIs.
 func DiscoverInventory(ctx context.Context, opts DiscoverOptions) BackendInventory {
+	_ = ctx
 	opts = normalizeDiscoverOpts(opts)
 	inv := BackendInventory{
-		ActiveBackend: "Local Grammar",
+		ActiveBackend: "Guided Builder",
 		CheckedUnixMS: time.Now().UnixMilli(),
-	}
-
-	ollamaLive, ollamaModels := probeOllamaTags(ctx, opts.HTTPClient, opts.OllamaURL)
-	cachedOllama := listCachedOllamaModels(opts.HomeDir)
-	inv.OllamaModels = ollamaModels
-	inv.CachedModels = cachedOllama
-
-	lmLive, lmModel := probeOpenAILoopback(ctx, opts.HTTPClient, opts.LMStudioURL)
-
-	if strings.TrimSpace(opts.DecisionURL) != "" {
-		inv.FastLoopbackID = "decision"
-		inv.Agents = append(inv.Agents, MonitoredAgentStatus{
-			ID: "decision", Label: "Configured Decision Endpoint", Kind: "endpoint",
-			QuerySupported: true, QueryReady: true, QueryStatus: "ready",
-			Model: opts.DecisionModel, QueryNote: opts.DecisionURL,
-		})
-	}
-	if ollamaLive {
-		picked := pickFastOllamaModel(ollamaModels)
-		if inv.FastLoopbackID == "" {
-			inv.FastLoopbackID = "ollama"
-		}
-		inv.Agents = append(inv.Agents, MonitoredAgentStatus{
-			ID: "ollama", Label: "Ollama (Local)", Kind: "loopback",
-			QuerySupported: true, QueryReady: true, QueryStatus: "ready",
-			Model: picked, QueryNote: "Auto on pause",
-		})
-	} else if len(cachedOllama) > 0 {
-		inv.Agents = append(inv.Agents, MonitoredAgentStatus{
-			ID: "ollama", Label: "Ollama (Local)", Kind: "loopback",
-			QuerySupported: true, QueryReady: false, QueryStatus: "stopped_cached",
-			Model: pickFastOllamaModel(cachedOllama), QueryNote: "Models cached locally; daemon stopped",
-		})
-	}
-	if lmLive {
-		if inv.FastLoopbackID == "" {
-			inv.FastLoopbackID = "lmstudio"
-		}
-		inv.Agents = append(inv.Agents, MonitoredAgentStatus{
-			ID: "lmstudio", Label: "LM Studio / Local OpenAI", Kind: "loopback",
-			QuerySupported: true, QueryReady: true, QueryStatus: "ready",
-			Model: lmModel, QueryNote: "Auto on pause",
-		})
 	}
 
 	specs := buildMonitoredHookSpecs(opts)
@@ -162,11 +114,8 @@ func DiscoverInventory(ctx context.Context, opts DiscoverOptions) BackendInvento
 		}
 		inv.Agents = append(inv.Agents, st)
 	}
-	switch {
-	case inv.FastLoopbackID != "":
-		inv.ActiveBackend = "Local Grammar + " + inv.FastLoopbackID
-	case inv.PreferredCLI != "":
-		inv.ActiveBackend = "Local Grammar + " + inv.PreferredCLI
+	if inv.PreferredCLI != "" {
+		inv.ActiveBackend = "Connected session (" + inv.PreferredCLI + ")"
 	}
 	return inv
 }
@@ -182,21 +131,6 @@ func normalizeDiscoverOpts(opts DiscoverOptions) DiscoverOptions {
 	}
 	if strings.TrimSpace(opts.AppData) == "" {
 		opts.AppData = os.Getenv("APPDATA")
-	}
-	if strings.TrimSpace(opts.OllamaURL) == "" {
-		opts.OllamaURL = "http://127.0.0.1:11434"
-	}
-	if strings.TrimSpace(opts.LMStudioURL) == "" {
-		opts.LMStudioURL = "http://127.0.0.1:1234"
-	}
-	if opts.DecisionURL == "" {
-		opts.DecisionURL = strings.TrimSpace(os.Getenv("NEKTAR_DECISION_URL"))
-	}
-	if opts.DecisionModel == "" {
-		opts.DecisionModel = strings.TrimSpace(os.Getenv("NEKTAR_DECISION_MODEL"))
-	}
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: 180 * time.Millisecond}
 	}
 	if opts.LookPath == nil {
 		opts.LookPath = exec.LookPath
@@ -240,7 +174,7 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 		low := strings.ToLower(string(raw))
 		if sp.id == "hermes" {
 			var doc map[string]any
-			if json.Unmarshal(raw, &doc) == nil {
+			if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) == nil {
 				armed, _ := doc["gate_armed"].(bool)
 				disarmed, _ := doc["gate_disarmed"].(bool)
 				st.HooksArmed = armed && !disarmed
@@ -251,7 +185,7 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 	}
 
 	switch sp.id {
-	case "claude", "codex", "antigravity", "gemini":
+	case "claude", "codex", "antigravity", "gemini", "hermes":
 		st.Kind = "cli"
 		st.QuerySupported = true
 		bin := resolveAgentCLIBinary(sp.id, opts)
@@ -272,7 +206,11 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 		}
 		st.QueryReady = true
 		st.QueryStatus = "ready"
-		st.QueryNote = "On-demand schema translator"
+		if sp.id == "hermes" {
+			st.QueryNote = "Connected session ready (MCP + one-shot CLI)"
+		} else {
+			st.QueryNote = "Connected session ready"
+		}
 	default:
 		st.QueryNote = "Runtime gate monitored"
 	}
@@ -290,6 +228,13 @@ func resolveAgentCLIBinary(id string, opts DiscoverOptions) string {
 		cands = append(cands, "agy", filepath.Join(opts.LocalAppData, "Programs", "Antigravity", "bin", cmdOrExe("agy")))
 	case "gemini":
 		cands = append(cands, "gemini", filepath.Join(opts.AppData, "npm", cmdOrExe("gemini")))
+	case "hermes":
+		cands = append(cands,
+			"hermes",
+			filepath.Join(opts.LocalAppData, "hermes", "hermes-agent", ".hermes", "bin", exeName("hermes")),
+			filepath.Join(opts.HomeDir, ".hermes", "bin", exeName("hermes")),
+			filepath.Join(opts.HomeDir, ".local", "bin", exeName("hermes")),
+		)
 	}
 	for _, c := range cands {
 		if c == "" {
@@ -334,108 +279,6 @@ func checkAgentAuthLikelyReady(id string, opts DiscoverOptions) (bool, string) {
 	default:
 		return true, ""
 	}
-}
-
-func probeOllamaTags(ctx context.Context, hc *http.Client, baseURL string) (bool, []string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/tags", nil)
-	if err != nil {
-		return false, nil
-	}
-	resp, err := hc.Do(req) //nolint:gosec // loopback probe
-	if err != nil {
-		return false, nil
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return false, nil
-	}
-	var env struct {
-		Models []struct {
-			Name string `json:"name"`
-		} `json:"models"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&env) != nil {
-		return true, nil
-	}
-	models := make([]string, 0, len(env.Models))
-	for _, m := range env.Models {
-		if m.Name != "" {
-			models = append(models, m.Name)
-		}
-	}
-	return true, models
-}
-
-func probeOpenAILoopback(ctx context.Context, hc *http.Client, baseURL string) (bool, string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/v1/models", nil)
-	if err != nil {
-		return false, ""
-	}
-	resp, err := hc.Do(req) //nolint:gosec // loopback probe
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			_ = resp.Body.Close()
-		}
-		return false, ""
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var env struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&env) == nil && len(env.Data) > 0 {
-		return true, env.Data[0].ID
-	}
-	return true, ""
-}
-
-func listCachedOllamaModels(homeDir string) []string {
-	root := filepath.Join(homeDir, ".ollama", "models", "manifests", "registry.ollama.ai", "library")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil
-	}
-	var models []string
-	for _, dir := range entries {
-		if !dir.IsDir() {
-			continue
-		}
-		tags, tErr := os.ReadDir(filepath.Join(root, dir.Name()))
-		if tErr != nil {
-			continue
-		}
-		for _, tag := range tags {
-			if !tag.IsDir() {
-				models = append(models, dir.Name()+":"+tag.Name())
-			}
-		}
-	}
-	return models
-}
-
-func pickFastOllamaModel(models []string) string {
-	for _, m := range models {
-		low := strings.ToLower(m)
-		if strings.HasPrefix(low, "qwen") && (strings.Contains(low, "0.5b") || strings.Contains(low, "0.6b") || strings.Contains(low, "1.5b")) {
-			return m
-		}
-	}
-	for _, m := range models {
-		if strings.HasPrefix(strings.ToLower(m), "gemma3:1b") {
-			return m
-		}
-	}
-	for _, m := range models {
-		low := strings.ToLower(m)
-		if !strings.Contains(low, "embed") && !strings.Contains(low, "bge") {
-			return m
-		}
-	}
-	if len(models) > 0 {
-		return models[0]
-	}
-	return ""
 }
 
 func exeName(base string) string {

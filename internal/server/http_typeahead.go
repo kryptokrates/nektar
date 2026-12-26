@@ -1,35 +1,35 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/authornlp"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
-const (
-	envDecisionModelURL      = "NEKTAR_DECISION_URL"
-	envDecisionModelKey      = "NEKTAR_DECISION_KEY"
-	envDecisionModelName     = "NEKTAR_DECISION_MODEL"
-	envDecisionModelProvider = "NEKTAR_DECISION_PROVIDER" // "jev" | "openjev" | "gemini" | "json"
-	typeaheadDecisionWait    = 380 * time.Millisecond
-)
-
 func (a *App) registerTypeaheadRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /v1/rules/schema", a.withAuth(http.HandlerFunc(a.handleRulesSchema)))
 	mux.Handle("POST /v1/ilang/typeahead", a.withAuth(http.HandlerFunc(a.handleILangTypeahead)))
 	mux.Handle("GET /v1/authornlp/backends", a.withAuth(http.HandlerFunc(a.handleAuthorNLPBackends)))
 	mux.Handle("GET /v1/rules/overview", a.withAuth(http.HandlerFunc(a.handleRulesOverview)))
 	mux.Handle("GET /v1/rules/bundle", a.withOperatorAuth(http.HandlerFunc(a.handleExportRulesBundle)))
 	mux.Handle("POST /v1/rules/bundle/import", a.withOperatorAuth(http.HandlerFunc(a.handleImportRulesBundle)))
+}
+
+func (a *App) handleRulesSchema(w http.ResponseWriter, r *http.Request) {
+	_ = r
+	meta, err := ilangpack.BuildSchemaMetadata()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, meta)
 }
 
 func (a *App) getAuthorNLP() *authornlp.Extractor {
@@ -40,7 +40,10 @@ func (a *App) getAuthorNLP() *authornlp.Extractor {
 }
 
 func (a *App) handleAuthorNLPBackends(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "inventory": a.getAuthorNLP().Discover.Inventory(r.Context(), r.URL.Query().Get("refresh") == "1")})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"inventory": a.getAuthorNLP().Discover.Inventory(r.Context(), r.URL.Query().Get("refresh") == "1"),
+	})
 }
 
 func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
@@ -53,53 +56,9 @@ func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
 	if len(req.AvailableRules) == 0 && a.mem != nil {
 		req.AvailableRules = ilangpack.BuildSubRuleCandidates(a.buildRulesOverview(r.Context(), req.Space))
 	}
-	if ext := a.queryOptionalDecisionModel(r.Context(), req); ext != nil {
-		req.ExternalScores = ext
-	}
 	res := a.getAuthorNLP().UpgradeTypeahead(r.Context(), req, ilangpack.EvaluateRuleTypeahead(req))
 	res.TotalElapsedMS = float64(time.Since(start).Microseconds()) / 1000.0
 	writeJSON(w, http.StatusOK, res)
-}
-
-// queryOptionalDecisionModel executes a fast parallel typed DecisionBatch when configured via Jev/OpenJev/Gemini.
-func (a *App) queryOptionalDecisionModel(ctx context.Context, req ilangpack.TypeaheadRequest) *ilangpack.TypeaheadModelScores {
-	rawURL := strings.TrimSpace(os.Getenv(envDecisionModelURL))
-	if rawURL == "" || strings.TrimSpace(req.Input) == "" {
-		return nil
-	}
-	modelName := strings.TrimSpace(os.Getenv(envDecisionModelName))
-	provider := ilangpack.ResolveDecisionProvider(rawURL, os.Getenv(envDecisionModelProvider), modelName)
-	dCtx, cancel := context.WithTimeout(ctx, typeaheadDecisionWait)
-	defer cancel()
-	bodyBytes, err := json.Marshal(ilangpack.BuildDecisionBatchPayload(provider, modelName, req))
-	if err != nil {
-		return nil
-	}
-	httpReq, err := http.NewRequestWithContext(dCtx, http.MethodPost, rawURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if key := strings.TrimSpace(os.Getenv(envDecisionModelKey)); key != "" {
-		if provider == "gemini" {
-			httpReq.Header.Set("x-goog-api-key", key)
-		} else {
-			httpReq.Header.Set("Authorization", "Bearer "+key)
-		}
-	}
-	resp, err := sysutil.SafeHTTPClientForNetwork(appNetworkName(a.mem), typeaheadDecisionWait).Do(httpReq) //nolint:gosec // SSRF-guarded
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
-	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 48<<10))
-	if err != nil {
-		return nil
-	}
-	return ilangpack.DecodeDecisionBatchResponse(provider, modelName, rawResp)
 }
 
 func (a *App) buildRulesOverview(ctx context.Context, space string) []ilangpack.UnifiedRuleItem {

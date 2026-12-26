@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
@@ -57,6 +59,7 @@ type MCPRulesInput struct {
 	Title              string               `json:"title,omitempty"`
 	Summary            string               `json:"summary,omitempty"`
 	ILangSource        string               `json:"ilangSource,omitempty"`
+	Spec               json.RawMessage      `json:"spec,omitempty"`
 	Prose              string               `json:"prose,omitempty"`
 	Scope              string               `json:"scope,omitempty"`
 	Tunnel             bool                 `json:"tunnel,omitempty"`
@@ -209,7 +212,7 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 			act = "list"
 		}
 	}
-	if tb.IsStrictReadOnly() && (act == "add_facts" || act == "add_rules") {
+	if tb.IsStrictReadOnly() && (act == "add_facts" || act == "add_rules" || act == "draft_rule") {
 		return nil, fmt.Errorf("%w: rules action %q is disabled under strict-readonly profile", errToolForbidden, act)
 	}
 
@@ -278,14 +281,54 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 			Anchor:  in.Anchor,
 		})
 
+	case "rule_schema", "universal_schema":
+		return ilangpack.BuildSchemaMetadata()
 	case "draft_rule":
-		draft, err := tb.mem.CreateRuleDraft(ctx, judge.CreateRuleDraftInput{
-			Space: in.Space, Shard: in.Shard, Scope: in.Scope, Prose: in.Prose, ILangSource: in.ILangSource, DraftedBy: CallerLabelFromContext(ctx),
-		})
+		draftIn := judge.CreateRuleDraftInput{
+			Space:       in.Space,
+			Shard:       in.Shard,
+			Scope:       in.Scope,
+			Prose:       in.Prose,
+			ILangSource: in.ILangSource,
+			DraftedBy:   CallerLabelFromContext(ctx),
+		}
+		var normSpec *ilangpack.UniversalRuleSpec
+		rawSpec := bytes.TrimSpace(in.Spec)
+		if len(rawSpec) > 0 && !bytes.Equal(rawSpec, []byte("null")) {
+			spec, fixHint, err := ilangpack.ParseAndValidateUniversalRuleJSON(rawSpec)
+			if err != nil {
+				return nil, fmt.Errorf("ERR_INVALID_RULE_SPEC: %v (fix: %s — call rules(action=\"rule_schema\") for the DNF JSON Schema)", err, fixHint)
+			}
+			defaultSpace := firstNonEmpty(strings.TrimSpace(in.Space), strings.TrimSpace(in.Shard), "personal")
+			card, compileHint, cErr := ilangpack.CompileUniversalRule(spec, ilangpack.CompileSpecOptions{DefaultSpace: defaultSpace})
+			if cErr != nil {
+				return nil, fmt.Errorf("ERR_INVALID_RULE_SPEC: %v (fix: %s)", cErr, compileHint)
+			}
+			if card == nil || !card.ReadyToSave {
+				return nil, fmt.Errorf("ERR_NOT_A_RULE: %s", firstNonEmpty(compileHint, "Set isRule=true to queue an enforceable rule draft."))
+			}
+			normSpec = &spec
+			draftIn.ILangSource = card.ILangSource
+			draftIn.Prose = firstNonEmpty(strings.TrimSpace(in.Prose), spec.Title, card.Title)
+			draftIn.Scope = firstNonEmpty(strings.TrimSpace(in.Scope), card.Scope)
+			draftIn.Space = firstNonEmpty(strings.TrimSpace(in.Space), strings.TrimSpace(in.Shard), spec.Space)
+			if draftIn.Scope == "system" && draftIn.Shard == "" && draftIn.Space == "" {
+				draftIn.Shard = "safety"
+			}
+		}
+		draft, err := tb.mem.CreateRuleDraft(ctx, draftIn)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"ok": true, "draft": draft, "note": "Queued as pending draft for human confirmation in Needs You (not armed yet)."}, nil
+		resp := map[string]any{
+			"ok":    true,
+			"draft": draft,
+			"note":  "Queued as pending draft for human confirmation in Needs You (not armed yet).",
+		}
+		if normSpec != nil {
+			resp["spec"] = normSpec
+		}
+		return resp, nil
 	case "list_drafts":
 		drafts := tb.mem.ListRuleDrafts("pending")
 		return map[string]any{"ok": true, "count": len(drafts), "drafts": drafts}, nil

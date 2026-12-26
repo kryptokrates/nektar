@@ -2,8 +2,6 @@ package chainrt
 
 import (
 	"strings"
-
-	"github.com/kryptokrates/nektar/internal/ilangpack/semframe"
 )
 
 const maxSubRuleDepth = 4
@@ -34,12 +32,12 @@ func indexSubRuleDefs(defs []SubRuleDef) map[string]parsedSubRule {
 			rawID,
 			baseID,
 			prefID,
-			semframe.SlugifyLower(baseID),
-			semframe.SlugifyLower(prefID),
+			SlugifyLower(baseID),
+			SlugifyLower(prefID),
 			SanitizeHopVal(baseID),
 			SanitizeHopVal(prefID),
 			strings.ToLower(strings.TrimSpace(d.Slug)),
-			semframe.SlugifyLower(d.Slug),
+			SlugifyLower(d.Slug),
 		} {
 			if key != "" {
 				out[key] = p

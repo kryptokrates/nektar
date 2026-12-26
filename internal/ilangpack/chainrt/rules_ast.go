@@ -11,7 +11,6 @@ import (
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
 
-	"github.com/kryptokrates/nektar/internal/ilangpack/semframe"
 	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
@@ -663,7 +662,7 @@ func targetMatchesHopSlug(raw, wantSlug string) bool {
 	}
 	base := filepath.Base(filepath.ToSlash(raw))
 	for _, cand := range []string{base, raw} {
-		for _, norm := range []string{SanitizeHopVal(cand), semframe.SlugifyLower(cand)} {
+		for _, norm := range []string{SanitizeHopVal(cand), SlugifyLower(cand)} {
 			if norm == wantSlug || strings.Contains(norm, wantSlug) {
 				return true
 			}

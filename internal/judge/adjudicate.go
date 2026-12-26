@@ -15,6 +15,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -243,8 +244,14 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		}
 	}
 
+	usesEnv := snap != nil && gatectx.RulesUseRuntimeEnvelope(snap.RulesByTier)
 	baseExtraFacts := append(append([]string(nil), p.clk.facts...), p.validatedQueryFacts...)
-	enr := s.applyRuntimeChainContext(in, kr, snap, normQuery, baseExtraFacts, p.clk.timeMS/1000)
+	if usesEnv {
+		serverEnvFacts := s.buildRuntimeEnvForAdjudicate(in, shard, kr, p.issuerPubHex, p.nowUnix)
+		in.QueryFacts = gatectx.AppendUniqueFacts(gatectx.FilterCallerEnvSpoofFacts(p.validatedQueryFacts), serverEnvFacts)
+		baseExtraFacts = gatectx.AppendUniqueFacts(baseExtraFacts, serverEnvFacts)
+	}
+	enr := s.applyRuntimeChainContext(in, kr, snap, normQuery, baseExtraFacts, p.nowUnix)
 	in.ContextAttrs = enr.PrimaryCtx
 	in.forcePolicyDeny = enr.ObfuscatedDeny || enr.UnattributedDeny
 	extraFacts := enr.ExtraFacts
@@ -436,6 +443,9 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	if operatorApprovedOnce {
 		res.AttestationOnly = true
 		res.HonestyNote = fmt.Sprintf("Single-use operator Allow Once override (%s) — action permitted once outside Rules derivation. %s", ilangEscID, verifycore.UnprovableAttestationHonestyNote)
+	}
+	if usesEnv {
+		res.TruthNote += gatectx.NodeClockTruthNoteSuffix
 	}
 	res.Failure = ilangFailure
 	return res, nil

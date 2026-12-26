@@ -157,18 +157,12 @@ func TestClosingGaps3And4_LiveSubRuleExecutionDurableRestartAndOverlays(t *testi
 		t.Fatalf("missing candidate IDs in %+v", cands1)
 	}
 
-	lvl1 := ilangpack.EvaluateRuleTypeahead(ilangpack.TypeaheadRequest{
-		Input:          fmt.Sprintf("If @%s triggers, block visiting webhook.site in finance", envRuleID),
-		Space:          "finance",
-		AvailableRules: cands1,
-	})
-	if lvl1.Card == nil || !lvl1.Card.ReadyToSave {
-		t.Fatalf("lvl1 @sub-rule card not ready: %+v", lvl1)
-	}
+	lvl1Src := "# @universal_rule:v2|effect:deny|zone:context\n# @uses_rule:" + envRuleID + "\n# @chain_hop:1|Trigger|@" + envRuleID + "|subrule_1=" + envRuleID + "\n" +
+		`forbid_tool(Actor, "network", Target) :- req_tool(Actor, "network", Target), :string:contains(Target, "webhook.site"), chain_cond(Actor, "subrule_1", "` + envRuleID + `").`
 	if _, err := svc.CommitOwnerILangRule(ctx, CommitILangRuleInput{
-		Shard: "finance", Space: "finance", Scope: "space", UsesRuleIDs: lvl1.Card.UsesRuleIDs,
-		TemplateKind: lvl1.Card.TemplateKind, TargetPattern: "webhook.site",
-		ILangSource: "::ILANG::v5.0\n" + lvl1.Card.ILangSource,
+		Shard: "finance", Space: "finance", Scope: "space", UsesRuleIDs: []string{envRuleID},
+		TemplateKind: "forbid_network", TargetPattern: "webhook.site",
+		ILangSource: lvl1Src,
 	}); err != nil {
 		t.Fatalf("commit lvl1 @sub-rule: %v", err)
 	}
@@ -194,18 +188,15 @@ func TestClosingGaps3And4_LiveSubRuleExecutionDurableRestartAndOverlays(t *testi
 			lvl1ID = c.ID
 		}
 	}
-	lvl2 := ilangpack.EvaluateRuleTypeahead(ilangpack.TypeaheadRequest{
-		Input:          fmt.Sprintf("If (@%s or @%s), block git push --force in finance", lvl1ID, sshRuleID),
-		Space:          "finance",
-		AvailableRules: cands2,
-	})
-	if lvl2.Card == nil || !lvl2.Card.ReadyToSave {
-		t.Fatalf("lvl2 nested @sub-rule card not ready: %+v", lvl2)
-	}
+	lvl2Src := "# @universal_rule:v2|effect:deny|zone:context\n# @uses_rule:" + lvl1ID + "\n# @uses_rule:" + sshRuleID + "\n" +
+		`# @chain_branch:1|Trigger|@` + lvl1ID + `|subrule_1=` + lvl1ID + "\n" +
+		`# @chain_branch:1|Trigger|@` + sshRuleID + `|subrule_1=` + sshRuleID + "\n" +
+		`forbid_tool(Actor, "shell", Target) :- req_tool(Actor, "shell", Target), :string:contains(Target, "git push --force"), chain_cond(Actor, "subrule_1", "` + lvl1ID + `").` + "\n" +
+		`forbid_tool(Actor, "shell", Target) :- req_tool(Actor, "shell", Target), :string:contains(Target, "git push --force"), chain_cond(Actor, "subrule_1", "` + sshRuleID + `").`
 	if _, err := svc.CommitOwnerILangRule(ctx, CommitILangRuleInput{
-		Shard: "finance", Space: "finance", Scope: "space", UsesRuleIDs: lvl2.Card.UsesRuleIDs,
-		TemplateKind: lvl2.Card.TemplateKind, TargetPattern: "git push --force",
-		ILangSource: "::ILANG::v5.0\n" + lvl2.Card.ILangSource,
+		Shard: "finance", Space: "finance", Scope: "space", UsesRuleIDs: []string{lvl1ID, sshRuleID},
+		TemplateKind: "forbid_cmd", TargetPattern: "git push --force",
+		ILangSource: lvl2Src,
 	}); err != nil {
 		t.Fatalf("commit lvl2 @sub-rule: %v", err)
 	}

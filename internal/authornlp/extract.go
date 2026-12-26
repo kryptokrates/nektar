@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,39 +16,43 @@ import (
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 )
 
-const ruleExtractionPromptPrefix = `Translate the user's plain-English AI safety policy into ONE RuleIntentIR JSON object matching the schema exactly.
-Templates:
-- forbid_read: reading/viewing/opening files or secrets patterns
-- forbid_write: editing/modifying/writing files or folders
-- forbid_delete: deleting/removing/erasing files or folders
-- forbid_cmd: running shell/CLI commands (e.g. rm -rf, git push --force)
-- forbid_network: browsing/fetching/connecting to domains or web URLs
-- forbid_mcp: calling external MCP tools
-- forbid_door: unlocking vaults, API keys, passwords, tokens, or secrets (ALL_SECRETS)
-- forbid_untrusted_memory: blocking untrusted bots from reading/exporting memory
-- spend_limit: capping spending (fill limitAmount + currency)
-
-Rules:
-- Put specific agent name in agent ("hermes", "claude", "codex", "gemini", "cursor", "openclaw"), OR "" for any/all bots.
-- Use conditions[].kind="quorum_signed" whenever human confirmation, sign-off, 2FA, or approval is required.
-- Keep targets concrete/short (e.g. "gemini", ".env", "webhook.site", "ALL_SECRETS"). Return ONLY valid JSON.
-
+const ruleExtractionPromptPrefix = `Translate the user's plain-English AI safety policy into ONE raw JSON object matching UniversalRuleSpec exactly (no markdown fences, no prose).
+Condition structure is fixed-depth DNF: conditionGroups is an OR-list of {"all":[...]} AND-groups.
+Each condition uses keys: {"field":..., "kind":..., "negated":..., "op":..., "seconds":..., "value":...}.
+- agent_age: field="", op="ge"|"gt"|"le"|"lt", seconds>0, value=""
+- time_window: field="local"|"utc", op="eq"|"neq", value="HH:MM-HH:MM" (24h, e.g. "10:00-14:00" or overnight "22:00-06:00"), seconds=0
+- consensus_window: field="", op="ge"|"gt"|"le"|"lt", seconds>0, value=""
+- fragment_attr: field="space"|"zone"|"domain"|"source"|"tainted"|"tag"|"created_age_sec", op="eq"|"neq"|"ge"|"gt"|"le"|"lt", value="...", seconds=0 (or >0 for created_age_sec)
+- runtime_state: field="untrusted_channel"|"quorum_signed"|"no_funds"|"unattended"|"git_branch"|"prior_call", op="eq"|"neq", value="true"|"false" or branch/tool, seconds=0
+- sub_rule: field="", op="eq", value="<slug>", seconds=0
+Currency enum (only when actionScope="spend"): "sats"|"usd"|"eur"|"chf"|"gbp"; otherwise "".
+Examples:
+- "between 10:00 and 14:00, block all tool calls":
+  {"actionScope":"all_agent_tools","agents":[],"classes":[],"conditionGroups":[{"all":[{"field":"local","kind":"time_window","negated":false,"op":"eq","seconds":0,"value":"10:00-14:00"}]}],"currency":"","effect":"deny","isRule":true,"limitAmount":0,"space":"","subjectScope":"all_agents","targets":[],"title":"Block tool calls between 10:00 and 14:00","zone":"context"}
+- "if an agent registered 10 min ago, block all tool calls":
+  {"actionScope":"all_agent_tools","agents":[],"classes":[],"conditionGroups":[{"all":[{"field":"","kind":"agent_age","negated":false,"op":"ge","seconds":600,"value":""}]}],"currency":"","effect":"deny","isRule":true,"limitAmount":0,"space":"","subjectScope":"all_agents","targets":[],"title":"Block tool calls 10m after credential issued","zone":"context"}
+- "block untrusted agents from medical notes unless approved, OR block claude younger than 10 min":
+  conditionGroups: [
+    {"all":[{"field":"untrusted_channel","kind":"runtime_state","negated":false,"op":"eq","seconds":0,"value":"true"},{"field":"tag","kind":"fragment_attr","negated":false,"op":"eq","seconds":0,"value":"medical"},{"field":"quorum_signed","kind":"runtime_state","negated":true,"op":"eq","seconds":0,"value":"true"}]},
+    {"all":[{"field":"","kind":"agent_age","negated":false,"op":"lt","seconds":600,"value":""}]}
+  ]
+Watch time direction carefully: "registered >= 10 min ago" / "older than 10 min" => op:"ge", seconds:600. "younger than 10 min" / "less than 10 min ago" => op:"lt", seconds:600.
+Set zone="context" unless the user explicitly asks to lock permanently ("public" base ban).
 User input: `
 
-// ExtractResult holds a schema-validated IR extraction plus backend metadata for UI transparency.
+// ExtractResult holds a schema-validated UniversalRuleSpec extraction plus backend metadata.
 type ExtractResult struct {
-	IR      ilangpack.RuleIntentIR
+	Spec    ilangpack.UniversalRuleSpec
 	Backend string
 	AuthErr string
 }
 
-// CLIRunner executes an external CLI binary in an isolated directory with optional stdin.
+// CLIRunner executes an external connected agent CLI binary in an isolated directory with optional stdin.
 type CLIRunner func(ctx context.Context, dir, bin string, args []string, stdin string) ([]byte, error)
 
-// Extractor handles Layer-5 JSON-Schema rule translation with single-flight caching and safe fallbacks.
+// Extractor invokes connected toolless agent CLIs on demand with single-flight caching and 1 plain-English semantic retry.
 type Extractor struct {
 	Discover *DiscoveryService
-	HTTP     *http.Client
 	Opts     DiscoverOptions
 	RunCLI   CLIRunner
 
@@ -58,43 +60,51 @@ type Extractor struct {
 	cache map[string]ExtractResult
 }
 
-// NewExtractor constructs a clean Layer-5 semantic extractor with explicit timeouts and prompt caching.
+// NewExtractor constructs a connected-session schema extractor.
 func NewExtractor(opts DiscoverOptions) *Extractor {
 	disc := NewDiscoveryService(opts)
 	return &Extractor{
 		Discover: disc,
-		HTTP:     &http.Client{Timeout: 1800 * time.Millisecond},
 		Opts:     normalizeDiscoverOpts(opts),
 		RunCLI:   defaultCLIRunner,
 		cache:    make(map[string]ExtractResult, 64),
 	}
 }
 
-// UpgradeTypeahead refines Tier-0 typeahead results using local loopback or an explicitly invoked hooked CLI.
+// UpgradeTypeahead refines local authoring results using an explicitly invoked connected agent CLI session.
 func (e *Extractor) UpgradeTypeahead(ctx context.Context, req ilangpack.TypeaheadRequest, base ilangpack.TypeaheadResult) ilangpack.TypeaheadResult {
 	invoke := strings.TrimSpace(req.InvokeAgent)
-	if e == nil || ((!base.NeedsUpgrade || !req.PreferLocalAI) && invoke == "") {
+	if e == nil || invoke == "" {
 		return base
 	}
 	extRes, extErr := e.Extract(ctx, req.Input, invoke)
 	if extErr == nil {
-		if compiled, cErr := ilangpack.CompileRuleIntentIR(req.Input, extRes.IR, extRes.Backend, req); cErr == nil &&
-			compiled.Status == "card" && compiled.Card != nil && compiled.Card.ReadyToSave {
+		defaultSpace := strings.TrimSpace(req.Space)
+		if defaultSpace == "" {
+			defaultSpace = "personal"
+		}
+		lang := strings.TrimSpace(req.Lang)
+		if lang == "" {
+			lang = "en"
+		}
+		compiled := ilangpack.CompileUniversalSpecToResult(req.Input, extRes.Spec, extRes.Backend, defaultSpace, lang)
+		if compiled.Status == "card" && compiled.Card != nil && compiled.Card.ReadyToSave {
 			return compiled
 		}
+		base.FixHint = compiled.FixHint
+		base.AbstainReason = compiled.AbstainReason
 		return base
 	}
-	if invoke != "" {
-		base.AbstainReason = extRes.AuthErr
-		if base.AbstainReason == "" {
-			base.AbstainReason = extErr.Error()
-		}
+	base.AbstainReason = extRes.AuthErr
+	if base.AbstainReason == "" {
+		base.AbstainReason = extErr.Error()
 	}
 	return base
 }
 
-// Extract translates natural English into RuleIntentIR using either fast loopback HTTP
-// or an explicitly requested hooked CLI agent (`codex`, `claude`, `antigravity`, `gemini`).
+// Extract translates natural English into a schema-validated, semantically refined UniversalRuleSpec
+// using a connected CLI session. On semantic validation failure, it performs at most 1 retry with a
+// 1-sentence plain-English fixHint.
 func (e *Extractor) Extract(ctx context.Context, rawInput, backendID string) (ExtractResult, error) {
 	cleanInput := strings.TrimSpace(rawInput)
 	if cleanInput == "" {
@@ -103,10 +113,10 @@ func (e *Extractor) Extract(ctx context.Context, rawInput, backendID string) (Ex
 	inv := e.Discover.Inventory(ctx, false)
 	targetID := strings.ToLower(strings.TrimSpace(backendID))
 	if targetID == "" {
-		targetID = inv.FastLoopbackID
+		targetID = inv.PreferredCLI
 	}
 	if targetID == "" {
-		return ExtractResult{}, errors.New("authornlp: no local loopback runtime active")
+		return ExtractResult{}, errors.New("authornlp: no connected agent CLI ready (draft via MCP rules action=draft_rule or use the guided builder)")
 	}
 
 	cacheKey := targetID + "\x00" + cleanInput
@@ -117,24 +127,7 @@ func (e *Extractor) Extract(ctx context.Context, rawInput, backendID string) (Ex
 	}
 	e.mu.Unlock()
 
-	var (
-		res ExtractResult
-		err error
-	)
-	switch targetID {
-	case "ollama":
-		model := pickFastOllamaModel(inv.OllamaModels)
-		if model == "" {
-			model = "gemma3:1b"
-		}
-		res, err = e.extractViaOllama(ctx, cleanInput, model)
-	case "lmstudio":
-		res, err = e.extractViaOpenAISchema(ctx, cleanInput, strings.TrimRight(e.Opts.LMStudioURL, "/")+"/v1/chat/completions", "LM Studio", "")
-	case "claude", "codex", "antigravity", "gemini":
-		res, err = e.extractViaHookedCLI(ctx, inv, targetID, cleanInput)
-	default:
-		return ExtractResult{}, fmt.Errorf("authornlp: unsupported backend %q", targetID)
-	}
+	res, err := e.extractWithSingleRetry(ctx, inv, targetID, cleanInput)
 	if err != nil {
 		return res, err
 	}
@@ -147,102 +140,63 @@ func (e *Extractor) Extract(ctx context.Context, rawInput, backendID string) (Ex
 	return res, nil
 }
 
-func (e *Extractor) extractViaOllama(ctx context.Context, rawInput, model string) (ExtractResult, error) {
-	var schemaObj any
-	_ = json.Unmarshal(ilangpack.RuleIntentIRJSONSchemaBytes(), &schemaObj)
-	payload := map[string]any{
-		"model":      model,
-		"stream":     false,
-		"keep_alive": "5m",
-		"format":     schemaObj,
-		"options":    map[string]any{"temperature": 0},
-		"messages": []map[string]string{
-			{"role": "user", "content": ruleExtractionPromptPrefix + rawInput},
-		},
-	}
-	rawBody, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.Opts.OllamaURL, "/")+"/api/chat", bytes.NewReader(rawBody))
+func (e *Extractor) extractWithSingleRetry(ctx context.Context, inv BackendInventory, targetID, cleanInput string) (ExtractResult, error) {
+	prompt := ruleExtractionPromptPrefix + cleanInput
+	rawContent, backend, authErr, err := e.invokeBackend(ctx, inv, targetID, prompt)
 	if err != nil {
-		return ExtractResult{}, err
+		return ExtractResult{AuthErr: authErr, Backend: backend}, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := e.HTTP.Do(req) //nolint:gosec // loopback Ollama endpoint
-	if err != nil {
-		return ExtractResult{}, err
+	spec, fixHint, vErr := parseAndValidateSpecText(rawContent)
+	if vErr == nil {
+		if condHint := checkExtractedConditionCompleteness(cleanInput, spec); condHint != "" {
+			fixHint = condHint
+			vErr = errors.New("authornlp: response dropped condition/time clause into unconditional rule")
+		} else {
+			return ExtractResult{Spec: spec, Backend: backend}, nil
+		}
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return ExtractResult{}, fmt.Errorf("ollama status %d", resp.StatusCode)
+	// At most 1 retry with a 1-sentence plain-English correction (never raw Go/JSON-Schema tracebacks).
+	retryPrompt := prompt + "\n\nFix this issue in your JSON output: " + firstNonEmptyStr(fixHint, "Return one valid raw JSON object matching UniversalRuleSpec.")
+	rawRetry, _, retryAuth, retryErr := e.invokeBackend(ctx, inv, targetID, retryPrompt)
+	if retryErr != nil {
+		return ExtractResult{AuthErr: retryAuth, Backend: backend}, vErr
 	}
-	var env struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
+	spec2, _, vErr2 := parseAndValidateSpecText(rawRetry)
+	if vErr2 != nil {
+		return ExtractResult{Backend: backend}, vErr2
 	}
-	if json.Unmarshal(body, &env) != nil || strings.TrimSpace(env.Message.Content) == "" {
-		return ExtractResult{}, errors.New("ollama returned empty content")
+	if condHint2 := checkExtractedConditionCompleteness(cleanInput, spec2); condHint2 != "" {
+		return ExtractResult{Backend: backend, AuthErr: "That sentence contains a condition or time window, but could not be translated reliably yet. Use the step-by-step builder below."}, errors.New(condHint2)
 	}
-	ir, err := parseIRJSON(env.Message.Content)
-	if err != nil {
-		return ExtractResult{}, err
-	}
-	return ExtractResult{IR: ir, Backend: "Ollama (" + model + ")"}, nil
+	return ExtractResult{Spec: spec2, Backend: backend}, nil
 }
 
-func (e *Extractor) extractViaOpenAISchema(ctx context.Context, rawInput, endpoint, label, apiKey string) (ExtractResult, error) {
-	var schemaObj any
-	_ = json.Unmarshal(ilangpack.RuleIntentIRJSONSchemaBytes(), &schemaObj)
-	payload := map[string]any{
-		"temperature": 0,
-		"response_format": map[string]any{
-			"type": "json_schema",
-			"json_schema": map[string]any{
-				"name":   "rule_intent_ir",
-				"strict": true,
-				"schema": schemaObj,
-			},
-		},
-		"messages": []map[string]string{
-			{"role": "user", "content": ruleExtractionPromptPrefix + rawInput},
-		},
+func checkExtractedConditionCompleteness(rawInput string, spec ilangpack.UniversalRuleSpec) string {
+	if !spec.IsRule || len(spec.ConditionGroups) > 0 {
+		return ""
 	}
-	rawBody, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
-	if err != nil {
-		return ExtractResult{}, err
+	low := " " + strings.ToLower(strings.TrimSpace(rawInput)) + " "
+	for _, tok := range []string{"between ", "unless ", "without ", "when ", "if ", "after ", "before ", " am", " pm", " utc", "minute", "hour", " ago", "approval", "untrusted", "no funds"} {
+		if strings.Contains(low, tok) {
+			return "Your output had empty conditionGroups even though the user specified a condition or time window. Put that time_window, agent_age, or runtime_state inside conditionGroups."
+		}
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
+	if strings.Contains(low, ":") {
+		return "Your output had empty conditionGroups even though the user stated a clock time (HH:MM). Encode it inside conditionGroups as kind=\"time_window\"."
 	}
-	resp, err := e.HTTP.Do(req) //nolint:gosec // local configured endpoint
-	if err != nil {
-		return ExtractResult{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return ExtractResult{}, fmt.Errorf("%s status %d", label, resp.StatusCode)
-	}
-	var env struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if json.Unmarshal(body, &env) != nil || len(env.Choices) == 0 {
-		return ExtractResult{}, fmt.Errorf("%s empty choices", label)
-	}
-	ir, err := parseIRJSON(env.Choices[0].Message.Content)
-	if err != nil {
-		return ExtractResult{}, err
-	}
-	return ExtractResult{IR: ir, Backend: label}, nil
+	return ""
 }
 
-func (e *Extractor) extractViaHookedCLI(ctx context.Context, inv BackendInventory, id, rawInput string) (ExtractResult, error) {
+func (e *Extractor) invokeBackend(ctx context.Context, inv BackendInventory, targetID, prompt string) (rawJSON, backend, authErr string, err error) {
+	switch targetID {
+	case "claude", "codex", "antigravity", "gemini", "hermes":
+		return e.rawHookedCLI(ctx, inv, targetID, prompt)
+	default:
+		return "", "", "", fmt.Errorf("authornlp: unsupported connected session %q (expected claude, codex, antigravity, gemini, or hermes)", targetID)
+	}
+}
+
+func (e *Extractor) rawHookedCLI(ctx context.Context, inv BackendInventory, id, prompt string) (rawJSON, backend, authErr string, err error) {
 	var bin string
 	for _, a := range inv.Agents {
 		if a.ID == id {
@@ -251,118 +205,115 @@ func (e *Extractor) extractViaHookedCLI(ctx context.Context, inv BackendInventor
 		}
 	}
 	if bin == "" {
-		return ExtractResult{}, fmt.Errorf("agent CLI %q is not installed", id)
+		return "", "", "", fmt.Errorf("agent CLI %q is not installed", id)
 	}
-	tmpDir, err := os.MkdirTemp("", "nektar-ir-*")
+	tmpDir, err := os.MkdirTemp("", "nektar-rule-*")
 	if err != nil {
-		return ExtractResult{}, err
+		return "", "", "", err
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	schemaPath := filepath.Join(tmpDir, "rule_intent_schema.json")
-	if wErr := os.WriteFile(schemaPath, ilangpack.RuleIntentIRJSONSchemaBytes(), 0o600); wErr != nil {
-		return ExtractResult{}, wErr
+	schemaBytes := ilangpack.UniversalRuleJSONSchemaBytes()
+	schemaPath := filepath.Join(tmpDir, "universal_rule_schema.json")
+	if wErr := os.WriteFile(schemaPath, schemaBytes, 0o600); wErr != nil {
+		return "", "", "", wErr
 	}
-	prompt := ruleExtractionPromptPrefix + rawInput
 	cliCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 
 	switch id {
 	case "claude":
-		args := []string{"-p", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", string(ilangpack.RuleIntentIRJSONSchemaBytes())}
+		args := []string{"-p", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", string(schemaBytes)}
 		rawOut, cErr := e.RunCLI(cliCtx, tmpDir, bin, args, prompt)
-		return decodeClaudeCLIOutput(rawOut, cErr)
+		text, aErr, dErr := unwrapClaudeEnvelope(rawOut, cErr)
+		return text, "Claude Code (connected)", aErr, dErr
 	case "codex":
 		args := []string{"exec", "-c", "features.hooks=false", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", schemaPath, "-"}
 		rawOut, cErr := e.RunCLI(cliCtx, tmpDir, bin, args, prompt)
 		if cErr != nil && len(rawOut) == 0 {
-			return ExtractResult{}, cErr
+			return "", "Codex CLI (connected)", "", cErr
 		}
-		ir, pErr := parseIRJSON(string(rawOut))
-		if pErr != nil {
-			return ExtractResult{}, pErr
-		}
-		return ExtractResult{IR: ir, Backend: "Codex CLI (hooked)"}, nil
+		return string(rawOut), "Codex CLI (connected)", "", nil
 	case "antigravity":
 		args := []string{"-p", "--disable-slash-commands", "--output-format", "json", "--json-schema", schemaPath}
 		rawOut, cErr := e.RunCLI(cliCtx, tmpDir, bin, args, prompt)
 		if cErr != nil && len(rawOut) == 0 {
-			return ExtractResult{}, cErr
+			return "", "Antigravity CLI (connected)", "", cErr
 		}
-		ir, pErr := parseIRJSON(string(rawOut))
-		if pErr != nil {
-			return ExtractResult{}, pErr
-		}
-		return ExtractResult{IR: ir, Backend: "Antigravity CLI (hooked)"}, nil
+		return string(rawOut), "Antigravity CLI (connected)", "", nil
 	case "gemini":
 		args := []string{"-p", prompt, "--output-format", "json"}
 		rawOut, cErr := e.RunCLI(cliCtx, tmpDir, bin, args, "")
 		if cErr != nil && len(rawOut) == 0 {
-			return ExtractResult{}, cErr
+			return "", "Gemini CLI (connected)", "", cErr
 		}
-		ir, pErr := parseIRJSON(string(rawOut))
-		if pErr != nil {
-			return ExtractResult{}, pErr
+		return string(rawOut), "Gemini CLI (connected)", "", nil
+	case "hermes":
+		// Keep config.yaml provider/auth intact while disabling rules/memory injection and all toolsets (anti-recursion).
+		args := []string{"-z", prompt, "--ignore-rules", "-t", ""}
+		rawOut, cErr := e.RunCLI(cliCtx, tmpDir, bin, args, "")
+		outStr := strings.TrimSpace(string(rawOut))
+		if cErr != nil && (outStr == "" || strings.Contains(outStr, "No usable credentials") || strings.Contains(outStr, "auth add")) {
+			return "", "Hermes Agent (connected)", outStr, cErr
 		}
-		return ExtractResult{IR: ir, Backend: "Gemini CLI (hooked)"}, nil
+		if cErr != nil && outStr == "" {
+			return "", "Hermes Agent (connected)", "", cErr
+		}
+		return outStr, "Hermes Agent (connected)", "", nil
 	default:
-		return ExtractResult{}, fmt.Errorf("unsupported CLI %q", id)
+		return "", "", "", fmt.Errorf("unsupported CLI %q", id)
 	}
 }
 
-func decodeClaudeCLIOutput(raw []byte, runErr error) (ExtractResult, error) {
+func unwrapClaudeEnvelope(raw []byte, runErr error) (content, authErr string, err error) {
 	var env struct {
-		IsError          bool                   `json:"is_error"`
-		APIError         string                 `json:"api_error"`
-		Result           string                 `json:"result"`
-		StructuredOutput json.RawMessage        `json:"structured_output"`
+		IsError          bool            `json:"is_error"`
+		APIError         string          `json:"api_error"`
+		Result           string          `json:"result"`
+		StructuredOutput json.RawMessage `json:"structured_output"`
 	}
 	if json.Unmarshal(raw, &env) != nil {
-		if ir, err := parseIRJSON(string(raw)); err == nil {
-			return ExtractResult{IR: ir, Backend: "Claude Code (hooked)"}, nil
+		if len(bytes.TrimSpace(raw)) > 0 {
+			return string(raw), "", nil
 		}
 		if runErr != nil {
-			return ExtractResult{}, runErr
+			return "", "", runErr
 		}
-		return ExtractResult{}, errors.New("claude output lacked valid RuleIntentIR JSON")
+		return "", "", errors.New("claude output empty")
 	}
 	if env.IsError {
-		return ExtractResult{AuthErr: nonEmpty(env.APIError, env.Result)}, errors.New(nonEmpty(env.Result, env.APIError))
+		return "", firstNonEmptyStr(env.APIError, env.Result), errors.New(firstNonEmptyStr(env.Result, env.APIError))
 	}
-	for _, cand := range []string{string(env.StructuredOutput), env.Result, string(raw)} {
-		if cand == "" {
-			continue
-		}
-		if ir, err := parseIRJSON(cand); err == nil {
-			return ExtractResult{IR: ir, Backend: "Claude Code (hooked)"}, nil
-		}
+	if len(env.StructuredOutput) > 0 {
+		return string(env.StructuredOutput), "", nil
 	}
-	if runErr != nil {
-		return ExtractResult{}, runErr
+	if strings.TrimSpace(env.Result) != "" {
+		return env.Result, "", nil
 	}
-	return ExtractResult{}, errors.New("claude output lacked valid RuleIntentIR JSON")
+	return string(raw), "", runErr
 }
 
-func parseIRJSON(text string) (ilangpack.RuleIntentIR, error) {
+func parseAndValidateSpecText(text string) (ilangpack.UniversalRuleSpec, string, error) {
 	trimmed := strings.TrimSpace(text)
-	var ir ilangpack.RuleIntentIR
-	if json.Unmarshal([]byte(trimmed), &ir) == nil && (ir.ActionKind != "" || !ir.IsRule) {
-		return ir, nil
+	if spec, hint, err := ilangpack.ParseAndValidateUniversalRuleJSON([]byte(trimmed)); err == nil {
+		return spec, "", nil
+	} else if json.Valid([]byte(trimmed)) {
+		return spec, hint, err
 	}
-	// Extract the last valid JSON object in stdout (handles CLI headers/footers like codex stdout).
+	// Extract embedded JSON object if CLI wrapped it in markdown fences or preamble.
 	for end := strings.LastIndexByte(trimmed, '}'); end > 0; end = strings.LastIndexByte(trimmed[:end], '}') {
 		for start := end - 1; start >= 0; start-- {
 			if trimmed[start] != '{' {
 				continue
 			}
 			cand := trimmed[start : end+1]
-			var parsed ilangpack.RuleIntentIR
-			if json.Unmarshal([]byte(cand), &parsed) == nil && (parsed.ActionKind != "" || strings.Contains(cand, `"isRule"`)) {
-				return parsed, nil
+			if !strings.Contains(cand, `"isRule"`) {
+				continue
 			}
+			return ilangpack.ParseAndValidateUniversalRuleJSON([]byte(cand))
 		}
 	}
-	return ilangpack.RuleIntentIR{}, errors.New("no valid RuleIntentIR JSON found in response")
+	return ilangpack.UniversalRuleSpec{}, "Output raw JSON only matching UniversalRuleSpec with no markdown fences or prose.", errors.New("no UniversalRuleSpec JSON found in response")
 }
 
 func defaultCLIRunner(ctx context.Context, dir, bin string, args []string, stdin string) ([]byte, error) {
@@ -378,7 +329,7 @@ func defaultCLIRunner(ctx context.Context, dir, bin string, args []string, stdin
 	return buf.Bytes(), err
 }
 
-func nonEmpty(vals ...string) string {
+func firstNonEmptyStr(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v)

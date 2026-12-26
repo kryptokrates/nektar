@@ -475,6 +475,7 @@ func (s *Service) verifyDerivationFactAtom(
 	}
 	sym := wantAtom.Predicate.Symbol
 	if ref.Seq == 0 && (sym == "consensus_clock_ms" || sym == "consensus_tip_height" || sym == "consensus_time" || sym == "consensus_height" ||
+		sym == "request_unix" || sym == "request_local_minute" || sym == "request_utc_minute" || sym == "agent" || sym == "agent_principal_type" || sym == "runtime_ctx" || sym == "prior_call" ||
 		strings.HasPrefix(sym, "input_") || strings.HasPrefix(sym, "req_") || strings.HasPrefix(sym, "case_")) {
 		return nil
 	}

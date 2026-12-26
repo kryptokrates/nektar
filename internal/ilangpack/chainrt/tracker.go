@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kryptokrates/nektar/internal/ilangpack/semframe"
 	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
@@ -69,7 +68,7 @@ func NormalizeAgentName(raw string) string {
 // preserving leading dots (`".env"` -> `"dot_env"`).
 func SanitizeHopVal(s string) string {
 	clean := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), ".", "dot_")
-	slug := semframe.SlugifyLower(clean)
+	slug := SlugifyLower(clean)
 	if len(slug) > 28 {
 		slug = slug[:28]
 	}
@@ -494,6 +493,16 @@ func finalizeEnrichResult(st enrichFinalizeState) EnrichResult {
 			}
 		}
 	}
+	if st.primaryCtx != nil {
+		for _, k := range []string{"quorum_signed", "no_funds", "unattended", "gate_git_branch"} {
+			if v := strings.TrimSpace(st.primaryCtx[k]); v != "" {
+				atom := fmt.Sprintf("runtime_ctx(%s, %s)", strconv.Quote(k), strconv.Quote(v))
+				if !slices.Contains(outFacts, atom) {
+					outFacts = append(outFacts, atom)
+				}
+			}
+		}
+	}
 	return EnrichResult{
 		PrimaryCtx:       st.primaryCtx,
 		PolicyOverlays:   overlays,
@@ -502,6 +511,22 @@ func finalizeEnrichResult(st enrichFinalizeState) EnrichResult {
 		ObfuscatedDeny:   st.obfDeny,
 		UnattributedDeny: st.unattrDeny,
 	}
+}
+
+// SlugifyLower folds free text into a compact lowercase alphanumeric/underscore slug.
+func SlugifyLower(s string) string {
+	var b strings.Builder
+	lastSep := false
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			lastSep = false
+		} else if !lastSep && b.Len() > 0 && (r == ' ' || r == '-' || r == '_' || r == '/' || r == '.') {
+			b.WriteByte('_')
+			lastSep = true
+		}
+	}
+	return strings.Trim(b.String(), "_")
 }
 
 func nonEmptyOr(v, fallback string) string {

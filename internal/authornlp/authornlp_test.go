@@ -2,9 +2,6 @@ package authornlp
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,17 +10,15 @@ import (
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 )
 
-func TestDiscoverInventoryAndCachedOllama(t *testing.T) {
+func TestDiscoverInventoryConnectedAgentsOnly(t *testing.T) {
 	home := t.TempDir()
-	// Seed armed hook configs for Codex, Claude, Antigravity, Gemini, Cursor, Hermes + cached gemma3:1b.
 	for rel, body := range map[string]string{
-		".codex/hooks.json":          `{"hooks":{"PreToolUse":[{"command":"nektar gate -client codex"}]}}`,
-		".claude/settings.json":      `{"hooks":{"PreToolUse":[{"hooks":[{"command":"nektar gate -client claude"}]}]}}`,
-		".gemini/config/hooks.json":  `{"hooks":{"PreToolUse":[{"hooks":[{"command":"nektar gate -client claude"}]}]}}`,
-		".gemini/settings.json":      `{"hooks":{"BeforeTool":[{"hooks":[{"command":"nektar gate -client gemini"}]}]}}`,
-		".cursor/hooks.json":         `{"hooks":{"preToolUse":[{"command":"nektar gate -client cursor"}]}}`,
-		".hermes/nektar.json":        `{"gate_armed":true}`,
-		".ollama/models/manifests/registry.ollama.ai/library/gemma3/1b": `{"schemaVersion":2}`,
+		".codex/hooks.json":         `{"hooks":{"PreToolUse":[{"command":"nektar gate -client codex"}]}}`,
+		".claude/settings.json":     `{"hooks":{"PreToolUse":[{"hooks":[{"command":"nektar gate -client claude"}]}]}}`,
+		".gemini/config/hooks.json": `{"hooks":{"PreToolUse":[{"hooks":[{"command":"nektar gate -client claude"}]}]}}`,
+		".gemini/settings.json":     `{"hooks":{"BeforeTool":[{"hooks":[{"command":"nektar gate -client gemini"}]}]}}`,
+		".cursor/hooks.json":        `{"hooks":{"preToolUse":[{"command":"nektar gate -client cursor"}]}}`,
+		".hermes/nektar.json":       "\xef\xbb\xbf" + `{"gate_armed":true}`,
 	} {
 		p := filepath.Join(home, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -38,9 +33,7 @@ func TestDiscoverInventoryAndCachedOllama(t *testing.T) {
 	_ = os.WriteFile(fakeCodex, []byte("stub"), 0o600)
 
 	inv := DiscoverInventory(context.Background(), DiscoverOptions{
-		HomeDir:     home,
-		OllamaURL:   "http://127.0.0.1:1",
-		LMStudioURL: "http://127.0.0.1:1",
+		HomeDir: home,
 		LookPath: func(bin string) (string, error) {
 			if bin == "codex" {
 				return fakeCodex, nil
@@ -48,59 +41,51 @@ func TestDiscoverInventoryAndCachedOllama(t *testing.T) {
 			return "", os.ErrNotExist
 		},
 	})
-	if inv.ArmedCount != 6 {
-		t.Fatalf("expected ArmedCount=6 across hooked agents, got %d (%+v)", inv.ArmedCount, inv.Agents)
+	if inv.ArmedCount != 6 || inv.PreferredCLI != "codex" {
+		t.Fatalf("unexpected inventory: %+v", inv)
 	}
-	if inv.PreferredCLI != "codex" {
-		t.Fatalf("expected preferredCLI=codex, got %q", inv.PreferredCLI)
-	}
-	if len(inv.CachedModels) != 1 || inv.CachedModels[0] != "gemma3:1b" {
-		t.Fatalf("expected cached Ollama model gemma3:1b, got %v", inv.CachedModels)
+	for _, a := range inv.Agents {
+		if a.ID == "ollama" || a.ID == "lmstudio" || a.ID == "decision" {
+			t.Fatalf("unexpected legacy local loopback backend in inventory: %+v", a)
+		}
 	}
 }
 
-func TestExtractorOllamaJSONSchemaAndNormalize(t *testing.T) {
+func TestExtractorRetriesOnceWithPlainEnglishHint(t *testing.T) {
 	home := t.TempDir()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/tags":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"models": []map[string]string{{"name": "gemma3:1b"}},
-			})
-		case "/api/chat":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"message": map[string]string{
-					"content": `{"isRule":true,"actionKind":"forbid_read","agent":"any bot","scope":"","space":"","targets":[{"kind":"","target":"my Gemini files","exclusions":[]},{"kind":"","target":"my secrets","exclusions":[]}],"conditions":[{"kind":"quorum_signed","connector":"Without","target":"approval","span":"unless i personally approve first"}],"limitAmount":"","currency":"","roleSpans":{"who":"","cond":["unless i personally approve first"],"what":["gemini","secrets"],"where":""}}`,
-				},
-			})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
+	fakeCodex := filepath.Join(home, cmdOrExe("codex"))
+	_ = os.WriteFile(fakeCodex, []byte("stub"), 0o600)
 
+	calls := 0
+	var retryPrompt string
 	ext := NewExtractor(DiscoverOptions{
-		HomeDir:     home,
-		OllamaURL:   srv.URL,
-		LMStudioURL: "http://127.0.0.1:1",
-		LookPath:    func(string) (string, error) { return "", os.ErrNotExist },
+		HomeDir: home,
+		LookPath: func(bin string) (string, error) {
+			if bin == "codex" {
+				return fakeCodex, nil
+			}
+			return "", os.ErrNotExist
+		},
 	})
-	res, err := ext.Extract(context.Background(), "make sure no bot ever peeks at my gemini files or secrets unless i personally approve first", "")
+	ext.RunCLI = func(_ context.Context, _ string, _ string, _ []string, stdin string) ([]byte, error) {
+		calls++
+		if calls == 1 {
+			return []byte(`{"effect":"deny","isRule":true,"zone":"context","space":"","title":"Age block","subjectScope":"all_agents","agents":[],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"kind":"agent_age","negated":false,"op":"ge","field":"","value":"","seconds":0}]}]}`), nil
+		}
+		retryPrompt = stdin
+		return []byte(`{"effect":"deny","isRule":true,"zone":"context","space":"","title":"Age block","subjectScope":"all_agents","agents":[],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"kind":"agent_age","negated":false,"op":"ge","field":"","value":"","seconds":600}]}]}`), nil
+	}
+
+	res, err := ext.Extract(context.Background(), "if an agent registered 10 min ago, then block all tool calls", "")
 	if err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if res.Backend != "Ollama (gemma3:1b)" {
-		t.Fatalf("unexpected backend: %q", res.Backend)
+	if res.Backend != "Codex CLI (connected)" || calls != 2 || !strings.Contains(retryPrompt, "600") {
+		t.Fatalf("expected 1 retry with plain-English 600 hint via Codex CLI, got backend=%q calls=%d prompt=%q", res.Backend, calls, retryPrompt)
 	}
-	compiled, err := ilangpack.CompileRuleIntentIR(
-		"make sure no bot ever peeks at my gemini files or secrets unless i personally approve first",
-		res.IR, res.Backend, ilangpack.TypeaheadRequest{Space: "personal"},
-	)
-	if err != nil || compiled.Card == nil || !compiled.Card.ReadyToSave {
-		t.Fatalf("expected CompileRuleIntentIR ready card, got %+v err=%v", compiled, err)
-	}
-	if compiled.Card.Agent != "" || len(compiled.Card.Targets) != 2 || compiled.Card.Targets[0].Target != "gemini" || compiled.Card.Targets[1].Target != "ALL_SECRETS" {
-		t.Fatalf("unexpected compiled card: agent=%q targets=%+v", compiled.Card.Agent, compiled.Card.Targets)
+	compiled := ilangpack.CompileUniversalSpecToResult("if an agent registered 10 min ago, then block all tool calls", res.Spec, res.Backend, "personal", "en")
+	if compiled.Status != "card" || compiled.Card == nil || !compiled.Card.ReadyToSave {
+		t.Fatalf("expected ready card, got %+v", compiled)
 	}
 }
 
@@ -113,12 +98,9 @@ func TestExtractorHookedCLIFlagsAntiRecursion(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(home, ".claude"), 0o755)
 	_ = os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte(`{"oauthToken":"ok"}`), 0o600)
 
-	var seenCodexArgs []string
-	var seenClaudeArgs []string
+	var seenCodexArgs, seenClaudeArgs []string
 	ext := NewExtractor(DiscoverOptions{
-		HomeDir:     home,
-		OllamaURL:   "http://127.0.0.1:1",
-		LMStudioURL: "http://127.0.0.1:1",
+		HomeDir: home,
 		LookPath: func(bin string) (string, error) {
 			if bin == "codex" {
 				return fakeCodex, nil
@@ -132,7 +114,7 @@ func TestExtractorHookedCLIFlagsAntiRecursion(t *testing.T) {
 	ext.RunCLI = func(_ context.Context, _ string, bin string, args []string, _ string) ([]byte, error) {
 		if strings.Contains(bin, "codex") {
 			seenCodexArgs = append([]string(nil), args...)
-			return []byte("hook header\n{\"isRule\":true,\"actionKind\":\"forbid_write\",\"agent\":\"hermes\",\"scope\":\"\",\"space\":\"\",\"targets\":[{\"kind\":\"forbid_write\",\"target\":\"soul.md\",\"exclusions\":[]}],\"conditions\":[],\"limitAmount\":\"\",\"currency\":\"\",\"roleSpans\":{\"who\":\"hermes\",\"cond\":[],\"what\":[\"soul.md\"],\"where\":\"\"}}\ntokens used\n"), nil
+			return []byte("hook header\n{\"effect\":\"deny\",\"isRule\":true,\"zone\":\"context\",\"space\":\"\",\"title\":\"Protect soul.md\",\"subjectScope\":\"agent\",\"agents\":[\"hermes\"],\"actionScope\":\"tool_classes\",\"classes\":[\"file_write\"],\"targets\":[{\"match\":\"contains\",\"pattern\":\"soul.md\",\"exclusions\":[]}],\"limitAmount\":0,\"currency\":\"\",\"conditionGroups\":[]}\ntokens used\n"), nil
 		}
 		seenClaudeArgs = append([]string(nil), args...)
 		return []byte(`{"is_error":true,"api_error":"no_credential","result":"Not logged in"}`), nil
@@ -146,8 +128,8 @@ func TestExtractorHookedCLIFlagsAntiRecursion(t *testing.T) {
 	if !strings.Contains(joinedCodex, "features.hooks=false") || !strings.Contains(joinedCodex, "--output-schema") {
 		t.Fatalf("expected codex CLI anti-recursion & schema flags, got %q", joinedCodex)
 	}
-	if codexRes.IR.Agent != "hermes" || len(codexRes.IR.Targets) != 1 || codexRes.IR.Targets[0].Target != "soul.md" {
-		t.Fatalf("unexpected codex IR: %+v", codexRes.IR)
+	if len(codexRes.Spec.Agents) != 1 || codexRes.Spec.Agents[0] != "hermes" {
+		t.Fatalf("unexpected codex spec: %+v", codexRes.Spec)
 	}
 
 	claudeRes, cErr := ext.Extract(context.Background(), "dont let hermes edit soul.md", "claude")
@@ -157,5 +139,12 @@ func TestExtractorHookedCLIFlagsAntiRecursion(t *testing.T) {
 	joinedClaude := strings.Join(seenClaudeArgs, " ")
 	if !strings.Contains(joinedClaude, "--tools") || !strings.Contains(joinedClaude, "--strict-mcp-config") || !strings.Contains(joinedClaude, "--json-schema") {
 		t.Fatalf("expected claude toolless anti-recursion & schema flags, got %q", joinedClaude)
+	}
+
+	// Verify local loopback backends are rejected outright.
+	for _, removed := range []string{"ollama", "lmstudio"} {
+		if _, err := ext.Extract(context.Background(), "block rm -rf", removed); err == nil {
+			t.Fatalf("expected removed backend %q to be rejected", removed)
+		}
 	}
 }

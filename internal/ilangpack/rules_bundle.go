@@ -61,12 +61,15 @@ type UnifiedRuleItem struct {
 	PackID       string         `json:"packId,omitempty"`
 	CustomRuleID string         `json:"customRuleId,omitempty"`
 	RuleSet      string         `json:"ruleSet,omitempty"`
-	Title        string         `json:"title"`
-	Sentence     string         `json:"sentence"`
-	Who          string         `json:"who"`
-	What         string         `json:"what"`
-	Where        string         `json:"where"`
-	Scope        string         `json:"scope"` // "system" | "space"
+	Title         string         `json:"title"`
+	Sentence      string         `json:"sentence"`
+	Who           string         `json:"who"`
+	What          string         `json:"what"`
+	Where         string         `json:"where"`
+	Scope         string         `json:"scope"` // "system" | "space"
+	Zone          string         `json:"zone,omitempty"`
+	Effect        string         `json:"effect,omitempty"`
+	FirewallLayer string         `json:"firewallLayer,omitempty"`
 	HopCount     int            `json:"hopCount,omitempty"`
 	IsNested     bool           `json:"isNested,omitempty"`
 	UsesRuleIDs  []string       `json:"usesRuleIds,omitempty"`
@@ -137,7 +140,7 @@ func BuildUnifiedRulesOverviewFrom(in OverviewBuildInput) []UnifiedRuleItem {
 	}
 
 	wireNestedSubRulesAndUsageDAG(items, in.Custom, in.TriggerHits)
-	return items
+	return SortRulesFirewallOrder(items)
 }
 
 func addItemUsedBy(items []UnifiedRuleItem, idx int, ref RuleUsageRef) {
@@ -157,6 +160,10 @@ func wireNestedSubRulesAndUsageDAG(items []UnifiedRuleItem, allCustom []OwnerCus
 		byID[items[i].ID] = i
 		if items[i].CustomRuleID != "" {
 			byID[items[i].CustomRuleID] = i
+		}
+		if slug := slugifyAlphaNumLower(items[i].Title); slug != "" {
+			byID[slug] = i
+			byID[strings.ReplaceAll(slug, "-", "_")] = i
 		}
 		if items[i].RuleSet != "" {
 			addItemUsedBy(items, i, RuleUsageRef{ID: "set:" + slugifyAlphaNumLower(items[i].RuleSet), Label: items[i].RuleSet, Kind: "ruleset"})
@@ -387,6 +394,14 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 		scope = "space"
 	}
 
+	uMeta, _, _, hasUniversalMeta := ParseUniversalRuleSourceWithPolicy(r.ILangSource)
+	ruleZone := "context"
+	ruleEffect := "deny"
+	if hasUniversalMeta {
+		ruleZone = nonEmptyOr(uMeta.Zone, "context")
+		ruleEffect = nonEmptyOr(uMeta.Effect, "deny")
+	}
+
 	lanes, condHops, commentUsedIDs := parseBoundaryLanes(r.ILangSource, r.TemplateKind, r.TargetPattern)
 	usedIDs := append([]string(nil), r.UsesRuleIDs...)
 	for _, uid := range commentUsedIDs {
@@ -398,7 +413,10 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 	var whatParts []string
 	var sentenceParts []string
 	var antiBypass []string
-	maxHops := 1
+	maxHops := max(1, len(condHops)+1)
+	if len(condHops) == 0 {
+		maxHops = 1
+	}
 	isNested := len(usedIDs) > 0
 	for _, ch := range condHops {
 		if len(ch.Branches) >= 2 {
@@ -410,8 +428,9 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 			maxHops = len(ln.Hops)
 		}
 		if ln.State == "blocked" {
-			whatParts = append(whatParts, fmt.Sprintf("%s %s", ln.Verb, ln.Target))
-			sentenceParts = append(sentenceParts, fmt.Sprintf("%s %s", strings.ToLower(ln.Verb), ln.Target))
+			lbl := humanizeActionLabel(ln.Verb, ln.Target)
+			whatParts = append(whatParts, lbl)
+			sentenceParts = append(sentenceParts, strings.ToLower(lbl))
 			if len(antiBypass) == 0 && len(ln.Hops) > 0 {
 				antiBypass = ln.Hops[len(ln.Hops)-1].AntiBypass
 			}
@@ -419,26 +438,31 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 	}
 	what := strings.Join(whatParts, " · ")
 	if what == "" {
-		what = nonEmptyOr(r.TargetPattern, "Custom protection")
+		what = humanizeActionLabel("Block", nonEmptyOr(r.TargetPattern, "Custom protection"))
 	}
 	title := what
 	if len(condHops) > 0 {
 		var hopLabels []string
 		for _, ch := range condHops {
-			hopLabels = append(hopLabels, strings.TrimSpace(ch.Verb+" "+ch.Target))
+			if lbl := formatConditionHopTitleLabel(ch); lbl != "" {
+				hopLabels = append(hopLabels, lbl)
+			}
 		}
-		title = strings.Join(hopLabels, " → ") + " → " + what
+		if len(hopLabels) > 0 {
+			title = strings.Join(hopLabels, " → ") + " → " + what
+		}
 	}
 	wherePhrase := "across all spaces"
 	if !isGlobal {
 		wherePhrase = "in " + where
 	}
 	sentence := fmt.Sprintf("%s cannot %s %s.", who, strings.Join(sentenceParts, " or "), wherePhrase)
-	if len(condHops) > 0 && len(sentenceParts) > 0 {
+	if ruleEffect == "allow" && len(sentenceParts) > 0 {
+		sentence = fmt.Sprintf("Exception: %s may %s %s.", who, strings.Join(sentenceParts, " or "), wherePhrase)
+	} else if len(condHops) > 0 && len(sentenceParts) > 0 {
 		var condWords []string
 		for _, ch := range condHops {
-			phrase := stripLeadingIfWhenWord(strings.TrimSpace(ch.Verb + " " + ch.Target))
-			condWords = append(condWords, strings.ToLower(phrase))
+			condWords = append(condWords, strings.ToLower(formatConditionHopTitleLabel(ch)))
 		}
 		sentence = fmt.Sprintf("If %s, %s cannot %s %s.", strings.Join(condWords, " → "), who, strings.Join(sentenceParts, " or "), wherePhrase)
 	} else if len(sentenceParts) == 0 {
@@ -456,6 +480,8 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 		What:         what,
 		Where:        where,
 		Scope:        scope,
+		Zone:         ruleZone,
+		Effect:       ruleEffect,
 		HopCount:     maxHops,
 		IsNested:     isNested,
 		UsesRuleIDs:  usedIDs,
@@ -536,14 +562,33 @@ func parseBoundaryLanes(src, fallbackKind, fallbackTarget string) ([]ExplorerLan
 	}
 
 	if len(lanes) == 0 && strings.TrimSpace(fallbackTarget) != "" {
-		meta, ok := templateMetaByID(fallbackKind)
-		tool := fallbackKind
-		if ok {
-			tool = firstNonEmptyStr(meta.verb, meta.tool)
-		}
+		tool := fallbackToolForKind(fallbackKind)
 		lanes = append(lanes, makeLane(tool, verbForTool(tool), fallbackTarget))
 	}
 	return lanes, condHops, usedIDs
+}
+
+func fallbackToolForKind(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "forbid_cmd", "shell":
+		return "shell"
+	case "forbid_write", "file_write":
+		return "file_write"
+	case "forbid_read", "file_read":
+		return "file_read"
+	case "forbid_delete", "file_delete", "delete":
+		return "DEL"
+	case "forbid_network", "network":
+		return "network"
+	case "forbid_mcp", "mcp":
+		return "mcp"
+	case "forbid_door", "door", "door_unlock":
+		return "door"
+	case "forbid_untrusted_memory", "memory_export":
+		return "memory_export"
+	default:
+		return kind
+	}
 }
 
 func extractBlockBodiesLex(src, openTag string) []string {

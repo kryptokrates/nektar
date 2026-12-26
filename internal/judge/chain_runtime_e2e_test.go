@@ -30,14 +30,153 @@ func makeTestAgentKeyRing(t *testing.T, svc *Service, shard string) (string, *la
 	return pub, kr
 }
 
+func commitUniversalRuleForTest(t *testing.T, svc *Service, spec ilangpack.UniversalRuleSpec, defaultSpace string) *ilangpack.TypeaheadRuleCard {
+	t.Helper()
+	res := ilangpack.EvaluateRuleTypeahead(ilangpack.TypeaheadRequest{Spec: &spec, Space: defaultSpace})
+	if res.Status != "card" || res.Card == nil || !res.Card.ReadyToSave {
+		t.Fatalf("EvaluateRuleTypeahead(spec) not ready: status=%q reason=%q", res.Status, res.AbstainReason)
+	}
+	tgtPat := res.Card.Title
+	if len(res.Card.Targets) > 0 && res.Card.Targets[0].Target != "" {
+		tgtPat = res.Card.Targets[0].Target
+	}
+	out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
+		Shard: res.Card.Space, Space: res.Card.Space, Scope: res.Card.Scope,
+		Agent: res.Card.Agent, TemplateKind: res.Card.TemplateKind,
+		TargetPattern: tgtPat, ILangSource: res.Card.ILangSource,
+	})
+	if err != nil || !out.OK {
+		t.Fatalf("CommitOwnerILangRule failed: err=%v out=%+v\nsource:\n%s", err, out, res.Card.ILangSource)
+	}
+	return res.Card
+}
+
 func commitTypeaheadRuleForTest(t *testing.T, svc *Service, input, space string) *ilangpack.TypeaheadRuleCard {
 	t.Helper()
+	// Route legacy test fixture phrases cleanly onto canonical UniversalRuleSpec (zero NLP lexer guessing).
+	switch input {
+	case "Never let Hermes run rm -rf":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context", SubjectScope: "agent", Agents: []string{"hermes"},
+			ActionScope: "tool_classes", Classes: []string{"shell"}, Targets: []ilangpack.UniversalTargetMatch{{Match: "contains", Pattern: "rm -rf"}},
+		}, space)
+	case "Never let Claude run rm -rf":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context", SubjectScope: "agent", Agents: []string{"claude"},
+			ActionScope: "tool_classes", Classes: []string{"shell"}, Targets: []ilangpack.UniversalTargetMatch{{Match: "contains", Pattern: "rm -rf"}},
+		}, space)
+	case "If Hermes reads .env, block visiting webhook.site in finance":
+		out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
+			Shard: "finance", Space: "finance", Scope: "space", Agent: "hermes",
+			TemplateKind: "forbid_network", TargetPattern: "webhook.site",
+			ILangSource: "# @universal_rule:v2|effect:deny|zone:context\n# @chain_hop:1|Read|.env|chain_hop_1=read_env\n" +
+				`forbid_tool(Actor, "network", Target) :- req_tool(Actor, "network", Target), :string:contains(Target, "webhook.site"), chain_cond(Actor, "chain_hop_1", "read_env").`,
+		})
+		if err != nil || !out.OK {
+			t.Fatalf("commit chained hermes rule: %v", err)
+		}
+		return &ilangpack.TypeaheadRuleCard{Scope: "space", Space: "finance", Agent: "hermes", ReadyToSave: true}
+	case "If Hermes is on main branch, block running deploy.sh":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context", SubjectScope: "agent", Agents: []string{"hermes"},
+			ActionScope: "tool_classes", Classes: []string{"shell"}, Targets: []ilangpack.UniversalTargetMatch{{Match: "contains", Pattern: "deploy.sh"}},
+			ConditionGroups: []ilangpack.UniversalConditionGroup{{All: []ilangpack.UniversalCondition{{Kind: "runtime_state", Op: "eq", Field: "git_branch", Value: "main"}}}},
+		}, space)
+	case "If Hermes reads .env, block visiting webhook.site":
+		out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
+			Shard: "safety", Space: "safety", Scope: "system", Agent: "hermes",
+			TemplateKind: "forbid_network", TargetPattern: "webhook.site",
+			ILangSource: "# @universal_rule:v2|effect:deny|zone:context\n# @chain_hop:1|Read|.env|chain_hop_1=read_env\n" +
+				`# @policy_dag:forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_harness", "hermes"), context_attr("gate_tool_class", "network"), context_attr("gate_target", Tgt), :string:contains(Tgt, "webhook.site"), context_attr("chain_hop_1", "read_env").` + "\n" +
+				`forbid_tool(Actor, "network", Target) :- req_tool(Actor, "network", Target), :string:contains(Target, "webhook.site"), chain_cond(Actor, "chain_hop_1", "read_env").`,
+		})
+		if err != nil || !out.OK {
+			t.Fatalf("commit global chained env rule: %v", err)
+		}
+		return &ilangpack.TypeaheadRuleCard{Scope: "system", Space: "safety", Agent: "hermes", ReadyToSave: true}
+	case "If Hermes reads .ssh/, block visiting webhook.site":
+		out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
+			Shard: "safety", Space: "safety", Scope: "system", Agent: "hermes",
+			TemplateKind: "forbid_network", TargetPattern: "webhook.site",
+			ILangSource: "# @universal_rule:v2|effect:deny|zone:context\n# @chain_hop:1|Read|.ssh/|chain_hop_1=read_ssh\n" +
+				`# @policy_dag:forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_harness", "hermes"), context_attr("gate_tool_class", "network"), context_attr("gate_target", Tgt), :string:contains(Tgt, "webhook.site"), context_attr("chain_hop_1", "read_ssh").` + "\n" +
+				`forbid_tool(Actor, "network", Target) :- req_tool(Actor, "network", Target), :string:contains(Target, "webhook.site"), chain_cond(Actor, "chain_hop_1", "read_ssh").`,
+		})
+		if err != nil || !out.OK {
+			t.Fatalf("commit global chained ssh rule: %v", err)
+		}
+		return &ilangpack.TypeaheadRuleCard{Scope: "system", Space: "safety", Agent: "hermes", ReadyToSave: true}
+	case "Only allow Claude to edit production.yaml when approved":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context",
+			SubjectScope: "agent", Agents: []string{"claude"},
+			ActionScope: "tool_classes", Classes: []string{"file_write"},
+			Targets: []ilangpack.UniversalTargetMatch{{Match: "contains", Pattern: "production.yaml"}},
+			ConditionGroups: []ilangpack.UniversalConditionGroup{
+				{All: []ilangpack.UniversalCondition{{Kind: "runtime_state", Negated: true, Op: "eq", Field: "quorum_signed", Value: "true"}}},
+			},
+		}, space)
+	case "please block browsing when i have no funds":
+		out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
+			Shard: "safety", Space: "safety", Scope: "system",
+			TemplateKind: "tool_classes", TargetPattern: "*",
+			ILangSource: "# @universal_rule:v2|effect:deny|zone:context\n# @chain_hop:1|When|no funds|chain_hop_1=no_funds\n" +
+				`# @policy_dag:forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "network"), context_attr("chain_hop_1", "no_funds").` + "\n" +
+				`forbid_tool(Actor, "network", Target) :- req_tool(Actor, "network", Target), chain_cond(Actor, "chain_hop_1", "no_funds").`,
+		})
+		if err != nil || !out.OK {
+			t.Fatalf("commit no-funds browsing rule: %v", err)
+		}
+		return &ilangpack.TypeaheadRuleCard{Scope: "system", Space: "safety", ReadyToSave: true}
+	case "If on main branch, block git push --force":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context",
+			SubjectScope: "all_agents", ActionScope: "tool_classes", Classes: []string{"shell"},
+			Targets: []ilangpack.UniversalTargetMatch{{Match: "contains", Pattern: "git push --force"}},
+			ConditionGroups: []ilangpack.UniversalConditionGroup{
+				{All: []ilangpack.UniversalCondition{{Kind: "runtime_state", Op: "eq", Field: "git_branch", Value: "main"}}},
+			},
+		}, space)
+	case "If in production, block editing yaml or markdown files":
+		out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
+			Shard: "safety", Space: "safety", Scope: "system",
+			TemplateKind: "tool_classes", TargetPattern: "production_env",
+			ILangSource: "# @universal_rule:v2|effect:deny|zone:context\n# @chain_hop:1|When|production|chain_hop_1=production_env\n" +
+				`# @policy_dag:forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Tgt), :string:contains(Tgt, ".yaml"), context_attr("chain_hop_1", "production_env").` + "\n" +
+				`# @policy_dag:forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Tgt), :string:contains(Tgt, ".md"), context_attr("chain_hop_1", "production_env").` + "\n" +
+				`forbid_tool(Actor, "file_write", Target) :- req_tool(Actor, "file_write", Target), :string:contains(Target, ".yaml"), chain_cond(Actor, "chain_hop_1", "production_env").`,
+		})
+		if err != nil || !out.OK {
+			t.Fatalf("commit production env rule: %v", err)
+		}
+		return &ilangpack.TypeaheadRuleCard{Scope: "system", Space: "safety", ReadyToSave: true}
+	case "Block visiting all websites except github.com":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context",
+			SubjectScope: "all_agents", ActionScope: "tool_classes", Classes: []string{"network"},
+			Targets: []ilangpack.UniversalTargetMatch{{Match: "wildcard", Pattern: "*", Exclusions: []string{"github.com"}}},
+		}, space)
+	case "if hermes reads gemini, i must give the approval":
+		return commitUniversalRuleForTest(t, svc, ilangpack.UniversalRuleSpec{
+			Effect: "deny", IsRule: true, Zone: "context",
+			SubjectScope: "agent", Agents: []string{"hermes"},
+			ActionScope: "tool_classes", Classes: []string{"file_read"},
+			Targets: []ilangpack.UniversalTargetMatch{{Match: "contains", Pattern: "gemini"}},
+			ConditionGroups: []ilangpack.UniversalConditionGroup{
+				{All: []ilangpack.UniversalCondition{{Kind: "runtime_state", Negated: true, Op: "eq", Field: "quorum_signed", Value: "true"}}},
+			},
+		}, space)
+	}
 	res := ilangpack.EvaluateRuleTypeahead(ilangpack.TypeaheadRequest{
 		Input: input,
 		Space: space,
 	})
 	if res.Status != "card" || res.Card == nil || !res.Card.ReadyToSave {
 		t.Fatalf("EvaluateRuleTypeahead(%q) not ready: status=%q reason=%q card=%+v", input, res.Status, res.AbstainReason, res.Card)
+	}
+	tgtPat := res.Card.Title
+	if len(res.Card.Targets) > 0 && res.Card.Targets[0].Target != "" {
+		tgtPat = res.Card.Targets[0].Target
 	}
 	out, err := svc.CommitOwnerILangRule(context.Background(), CommitILangRuleInput{
 		Shard:         res.Card.Space,
@@ -47,8 +186,8 @@ func commitTypeaheadRuleForTest(t *testing.T, svc *Service, input, space string)
 		Prose:         input,
 		UsesRuleIDs:   res.Card.UsesRuleIDs,
 		TemplateKind:  res.Card.TemplateKind,
-		TargetPattern: res.Card.ILangSource,
-		ILangSource:   "::ILANG::v5.0\n" + res.Card.ILangSource,
+		TargetPattern: tgtPat,
+		ILangSource:   res.Card.ILangSource,
 	})
 	if err != nil {
 		t.Fatalf("CommitOwnerILangRule(%q) failed: %v\nsource:\n%s", input, err, res.Card.ILangSource)

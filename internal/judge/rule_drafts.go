@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/ilangpack"
+	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 	"github.com/kryptokrates/nektar/internal/render"
 )
 
@@ -175,20 +176,28 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 		res.PolicyRoot = dag.RootHex()
 		res.RuleCount = len(committedPolicy)
 	} else {
+		_, _, isUni := ilangpack.ParseUniversalRuleSource(in.ILangSource)
+		targetShards := []string{targetShard}
+		if scope == "system" && isUni {
+			targetShards = []string{"safety", DefaultGovernanceImmuneShard}
+		}
 		guardedLaw = ilangpack.AttachCustomRuleRevocationGuard(unit.AllLawBookRules(), ruleID)
-		if len(guardedLaw) > 0 {
+		for _, ts := range targetShards {
+			if len(guardedLaw) == 0 {
+				break
+			}
 			if slices.ContainsFunc(guardedLaw, func(cl string) bool { return strings.Contains(cl, "untrusted_channel(") }) {
-				_, _ = s.AssertFact(ctx, AssertFactInput{Shard: targetShard, Tier: 0, Domain: "general", Atoms: baselineGovernancePublicFacts[:10]})
+				_, _ = s.AssertFact(ctx, AssertFactInput{Shard: ts, Tier: 0, Domain: "general", Atoms: baselineGovernancePublicFacts[:10]})
 			}
-			cr, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: targetShard, Tier: 0, Domain: "general", Rules: guardedLaw})
+			cr, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: ts, Tier: 0, Domain: "general", Rules: guardedLaw})
 			if rErr != nil {
-				return nil, fmt.Errorf("commit lawbook rules: %w", rErr)
+				return nil, fmt.Errorf("commit lawbook rules (%s): %w", ts, rErr)
 			}
-			if cr != nil {
+			if cr != nil && ts == targetShard {
 				res.RulesRoot = cr.RulesRoot
 			}
-			res.RuleCount = len(guardedLaw)
 		}
+		res.RuleCount = len(guardedLaw)
 	}
 	if res.RuleCount == 0 {
 		return nil, errors.New("ilang: rule compiled 0 enforceable clauses for selected scope")
@@ -214,7 +223,7 @@ func (s *Service) CommitOwnerILangRule(ctx context.Context, in CommitILangRuleIn
 
 func (s *Service) resolveOrAllocateCustomRuleID(requested string) string {
 	cand := strings.TrimSpace(requested)
-	if cand != "" && len(cand) <= 64 && isSafeCustomRuleID(cand) {
+	if cand != "" && len(cand) <= 64 && gatectx.IsSafeCustomRuleID(cand) {
 		conflict := false
 		for _, r := range s.loadAllOwnerCustomRules() {
 			if r.RuleID == cand {
@@ -227,19 +236,6 @@ func (s *Service) resolveOrAllocateCustomRuleID(requested string) string {
 		}
 	}
 	return ilangpack.NewRandomID("crule_")
-}
-
-func isSafeCustomRuleID(id string) bool {
-	for i := 0; i < len(id); i++ {
-		if !isRuleIDByte(id[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func isRuleIDByte(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 
 // DecideRuleDraft approves (compiling and arming as owner) or dismisses a pending RuleDraft.

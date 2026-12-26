@@ -2,63 +2,48 @@ package judge
 
 import (
 	"context"
+	"strings"
+
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/judge/gatectx"
 )
 
 const DefaultGovernanceImmuneShard = "governance"
 
-var baselineGovernancePublicFacts = []string{
-	`untrusted_channel("web")`,
-	`untrusted_channel("telegram")`,
-	`untrusted_channel("discord")`,
-	`untrusted_channel("slack")`,
-	`untrusted_channel("whatsapp")`,
-	`untrusted_channel("cron")`,
-	`untrusted_channel("autopilot")`,
-	`untrusted_channel("untrusted")`,
-	`untrusted_channel("external")`,
-	`untrusted_channel("import")`,
-	`protected_brain_path("soul/soul.md")`,
-	`protected_brain_path("soul/agent.md")`,
-	`protected_brain_path("BRAIN.md")`,
-	`protected_brain_path("AGENTS.md")`,
-	`protected_brain_path("CLAUDE.md")`,
-	`protected_brain_path("GEMINI.md")`,
-	`protected_brain_path(".cursorrules")`,
-	`protected_brain_path("MEMORY.md")`,
-	`protected_brain_path("memory/MEMORY.md")`,
-}
+var (
+	baselineGovernancePublicFacts = gatectx.BaselineGovernancePublicFacts
+	baselineGovernancePublicRules = gatectx.BaselineGovernancePublicRules
+)
 
-var baselineGovernancePublicRules = []string{
-	`forbid_memory_op("write", Actor, Space, Target) :- req_memory_op("write", Actor, Space, Target), untrusted_channel(Actor), protected_brain_path(Target).`,
-	`forbid_memory_op("unseal", Actor, Space, Target) :- req_memory_op("unseal", Actor, Space, Target), untrusted_channel(Actor).`,
-	`forbid_memory_op("export", Actor, Space, Target) :- req_memory_op("export", Actor, Space, Target), untrusted_channel(Actor).`,
-	`forbid_memory_op(Op, Actor, Space, Target) :- req_memory_op(Op, Actor, Space, Target), revoked(Actor).`,
-	`allow_write(Actor, Space, Target) :- req_memory_op("write", Actor, Space, Target), !forbid_memory_op("write", Actor, Space, Target).`,
-	`allow_unseal(Actor, Space, Target) :- req_memory_op("unseal", Actor, Space, Target), !forbid_memory_op("unseal", Actor, Space, Target).`,
-	`allow_export(Actor, Space, Target) :- req_memory_op("export", Actor, Space, Target), !forbid_memory_op("export", Actor, Space, Target).`,
-}
-
-// EnsureBaselineGovernanceImmuneShard seeds the default Public-zone (0) Rules memory-governance
-// rules on the "governance" shard if that shard has not yet been initialized, enabling nektar-memory's
-// CheckPolicyGate (-require-judge-gate) to work out-of-the-box on first boot.
+// EnsureBaselineGovernanceImmuneShard seeds default Public-zone (0) governance rules on first boot.
 func (s *Service) EnsureBaselineGovernanceImmuneShard(ctx context.Context) error {
-	if s == nil {
+	if s == nil || s.HasAllShardRulesAtTier(ctx, DefaultGovernanceImmuneShard, 0, baselineGovernancePublicRules) {
 		return nil
 	}
-	if s.HasAllShardRulesAtTier(ctx, DefaultGovernanceImmuneShard, 0, baselineGovernancePublicRules) {
-		return nil
-	}
-	if _, err := s.AssertFact(ctx, AssertFactInput{
-		Shard: DefaultGovernanceImmuneShard,
-		Tier:  0,
-		Atoms: baselineGovernancePublicFacts,
-	}); err != nil {
+	if _, err := s.AssertFact(ctx, AssertFactInput{Shard: DefaultGovernanceImmuneShard, Tier: 0, Atoms: baselineGovernancePublicFacts}); err != nil {
 		return err
 	}
-	_, err := s.CommitRules(ctx, CommitRulesInput{
-		Shard: DefaultGovernanceImmuneShard,
-		Tier:  0,
-		Rules: baselineGovernancePublicRules,
-	})
+	_, err := s.CommitRules(ctx, CommitRulesInput{Shard: DefaultGovernanceImmuneShard, Tier: 0, Rules: baselineGovernancePublicRules})
 	return err
+}
+
+func (s *Service) buildRuntimeEnvForAdjudicate(in AdjudicateInput, shard string, kr *lattice.KeyRing, issuerPub string, nowUnix int64) []string {
+	var issuedFallback int64
+	pub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex))
+	if pub == "" && kr != nil {
+		pub = strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+	}
+	if pub != "" && s != nil && s.db != nil {
+		for _, rec := range s.replayAccessPasses("") {
+			if rec.Status != "revoked" && strings.EqualFold(strings.TrimSpace(rec.RecipientPubHex), pub) && rec.IssuedAt > 0 {
+				issuedFallback = rec.IssuedAt
+			}
+		}
+	}
+	return gatectx.BuildServerRuntimeFacts(gatectx.RuntimeEnvInput{
+		Shard: shard, IssuerPubHex: issuerPub, AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
+		AuthenticatedDockClient: in.AuthenticatedDockClient, RequireExplicitKeyRing: in.RequireExplicitKeyRing,
+		HasExplicitKeyRing: in.KeyRing != nil, BoundHarness: s.resolveBoundCallerHarness(in, kr),
+		IssuedAtFallback: issuedFallback, NowUnix: nowUnix, KeyRing: kr,
+	})
 }

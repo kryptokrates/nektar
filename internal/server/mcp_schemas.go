@@ -29,7 +29,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 			"properties": map[string]any{
 				"action": map[string]any{
 					"type":        "string",
-					"description": "list|status|schema|state|transitions|add_facts|add_rules|export_json (default: list, or add_facts/add_rules when atoms/rules are provided)",
+					"description": "list|status|schema|rule_schema|state|transitions|add_facts|add_rules|draft_rule|list_drafts|export_json (default: list)",
 				},
 				"space":              spaceProp,
 				"zone":               zoneProp,
@@ -39,6 +39,10 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"rules":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Stratified Mangle Horn clauses ending with . for action=add_rules"},
 				"annotation":         map[string]any{"type": "string"},
 				"entries":            map[string]any{"type": "array", "items": entrySchema, "description": "Batch multi-zone fact or rule groups in 1 call"},
+				"spec":               map[string]any{"type": "object", "description": "UniversalRuleSpec DNF JSON for action=draft_rule (see rule_schema)"},
+				"prose":              map[string]any{"type": "string", "description": "Plain-English rule summary for action=draft_rule"},
+				"scope":              map[string]any{"type": "string", "description": "system|space for action=draft_rule"},
+				"ilangSource":        map[string]any{"type": "string", "description": "Optional iLang source for action=draft_rule"},
 				"includeRules":       map[string]any{"type": "boolean"},
 				"includeTransitions": map[string]any{"type": "boolean"},
 			},

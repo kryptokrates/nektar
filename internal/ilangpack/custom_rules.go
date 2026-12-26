@@ -167,6 +167,17 @@ func CompileDraftPreview(shard, src, lang string) (*ilangcore.CompiledUnit, []re
 // CompileDraftPreviewForScope compiles src and explains ONLY the clauses applicable to scope
 // ("system" -> PolicyDAGRules; "space" -> LawBookRules; "" -> union for generic agent drafts).
 func CompileDraftPreviewForScope(shard, scope, src, lang string) (*ilangcore.CompiledUnit, []render.RuleExplanation, error) {
+	if meta, clauses, polClauses, isUni := ParseUniversalRuleSourceWithPolicy(src); isUni {
+		tier := UniversalRuleTier(meta.Zone)
+		if err := ValidateUniversalMangleClauses(tier, clauses); err != nil {
+			return nil, nil, err
+		}
+		unit := &ilangcore.CompiledUnit{LawBookRulesL0: clauses, PolicyDAGRules: polClauses}
+		if strings.TrimSpace(lang) == "" {
+			lang = "en"
+		}
+		return unit, render.ExplainMangleClauses(clauses, lang), nil
+	}
 	ownerPreviewSrc := PromoteDraftSourceToOwner(src)
 	unit, err := CompileAndValidate(ownerPreviewSrc, ilangcore.CompileOptions{
 		Shard:                 shard,

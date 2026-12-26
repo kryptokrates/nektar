@@ -243,9 +243,10 @@ func (s *Service) checkDoorProhibitionEntailed(ctx context.Context, shard, calle
 		fmt.Sprintf(`revoked_device(%q)`, callerPub),
 	} {
 		res, err := s.Adjudicate(ctx, AdjudicateInput{
-			Shard:      shard,
-			QueryAtom:  q,
-			QueryFacts: []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
+			Shard:                     shard,
+			QueryAtom:                 q,
+			QueryFacts:                []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
+			AuthenticatedCallerPubHex: callerPub,
 		})
 		if err == nil && res != nil && res.Verdict == protocol.VerdictProven {
 			return true, q
@@ -589,10 +590,11 @@ func (s *Service) proveAndEmitDoorVerdict(
 	qAtom := fmt.Sprintf(`can_unlock_door(%q, %q, %q)`, callerPub, vault, doorIdent)
 	pAtom := fmt.Sprintf(`forbid_door(%q, %q, %q)`, callerPub, vault, doorIdent)
 	adjRes, err := s.Adjudicate(ctx, AdjudicateInput{
-		Shard:                shard,
-		QueryAtom:            qAtom,
-		ProhibitionQueryAtom: pAtom,
-		QueryFacts:           []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
+		Shard:                     shard,
+		QueryAtom:                 qAtom,
+		ProhibitionQueryAtom:      pAtom,
+		QueryFacts:                []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
+		AuthenticatedCallerPubHex: callerPub,
 		ContextAttrs: map[string]string{
 			"door_space": space,
 			"door_vault": vault,

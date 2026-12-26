@@ -57,9 +57,9 @@ Expose one calm, wallet-free **Memory & Rules** experience across IDEs, 24/7 ass
 - **I4 — Zero Fabricated Receipts Across Plugins:** Outbound replies reject unverified or synthetic `nektarr1.*` tokens.
   - Chokepoints: `nektar-hermes` (`verify_receipt_token`, `on_transform_llm_output`), `nektar-obsidian` (`RamSecretVault`, `formatLockedStub`).
   - Evidence: `TestOutboundReceiptGuard`, `TestNektarNativeToolsAndApprovalGate`, `TestCrossClientSeams_CodexClaudeObsidianHermes`.
-- **I5 — Zero-Key Typeahead Abstention & Human-Gated Save:** Typeahead abstains on questions/stubs, never auto-arms rules, gates **Save** on deterministic Mangle compile, and defaults to offline local routing.
+- **I5 — Zero-Key Schema Abstention & Human-Gated Save:** Authoring abstains on questions/complex prose without AI, compiles simple blocks or guided DNF specs offline, never auto-arms rules, and gates **Save** on deterministic Mangle validation.
   - Chokepoints: `nektar/internal/ilangpack` (`EvaluateRuleTypeahead`, `BuildUnifiedRulesOverview`), `nektar/internal/server` (`App.Handler`).
-  - Evidence: `TestTypeaheadAbstainsAndLocksTemplateCompoundSlots`, `TestTypeaheadMultiHopChainedRulesAndOverview`, `TestTypeaheadHTTPAndOptionalDecisionEndpointFallback`.
+  - Evidence: `TestUniversalRuleSchemaDNFAndAgentAgeAllTools`, `TestUniversalRuleRejectsBadJSONAndSemanticErrorsWithFixHint`, `TestRulesSchemaFastPathGuidedSpecAndBundle`.
 
 ## 5. Scope Boundaries & Operator Recovery
 

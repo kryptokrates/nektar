@@ -5,16 +5,37 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
+const HomeLeaseFile = sysutil.HomeLeaseFile
+
 var (
-	heldLocksMu sync.Mutex
-	heldLocks   = make(map[string]int)
+	ErrHomeLeased       = sysutil.ErrHomeLeased
+	takeHomeLeaseFlag   atomic.Bool
+	identifyCurrentHost = sysutil.DefaultIdentifyHomeLeaseHost
+	heldLocksMu         sync.Mutex
+	heldLocks           = make(map[string]int)
 )
+
+func SetTakeHomeLease(take bool) { takeHomeLeaseFlag.Store(take) }
+
+func ReadHomeLease(home string) (*sysutil.HomeLease, error) { return sysutil.ReadHomeLease(home) }
+
+func currentHomeLeaseOptions() sysutil.HomeLeaseOptions {
+	return sysutil.HomeLeaseOptions{
+		TakeLease: takeHomeLeaseFlag.Load() || strings.TrimSpace(os.Getenv("NEKTAR_TAKE_LEASE")) == "1",
+		HostID:    strings.TrimSpace(os.Getenv("NEKTAR_HOST_ID")),
+		Override:  "--take-lease (or NEKTAR_TAKE_LEASE=1)",
+		Identify:  identifyCurrentHost,
+	}
+}
 
 func cleanLockKey(dataDir string) string {
 	if abs, err := filepath.Abs(dataDir); err == nil {
@@ -64,7 +85,7 @@ func acquireInstanceLock(dataDir, listenAddr string) (func(), error) {
 		_ = f.Close()
 		return nil, describeLockConflict(lockPath, dataDir, err)
 	}
-	if leaseErr := VerifyAndRefreshHomeLease(dataDir, currentHomeLeaseOptions()); leaseErr != nil {
+	if leaseErr := sysutil.VerifyAndRefreshHomeLease(dataDir, currentHomeLeaseOptions()); leaseErr != nil {
 		_ = unlockFileExclusive(f)
 		_ = f.Close()
 		return nil, leaseErr

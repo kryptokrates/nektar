@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
+	"github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -55,6 +56,8 @@ func cmdWallet(args []string) error {
 		return walletLedger(rest)
 	case "payments":
 		return walletPayments(rest)
+	case "payee":
+		return walletPayee(rest)
 	case "low-alert":
 		return walletLowAlert(rest)
 	case "spendguard":
@@ -107,6 +110,7 @@ Advanced & Custody Commands:
   nektar wallet utxos [--basket all|default|reserve|fuel]        List raw UTXOs by basket, keyKind (brc29|fund|custom) and maturity
   nektar wallet actions [--limit 20]                             List recent BRC-100 actions and settlement status
   nektar wallet payments [--limit 50]                            Show settled payment telemetry and low-balance alert threshold
+  nektar wallet payee <key -out FILE | settle <payments.jsonl>>  Export LightBSV host payee key or settle payments.jsonl into pool
   nektar wallet sync                                             Sync SPV proofs, external deposits & stale holds
   nektar wallet sweep --to <dest> [--dry-run]                    Sweep all spendable funds with dry-run fee & chunk preview
   nektar wallet consolidate [--below 10000] [--max 100]          Merge small fragmented coins into clean reserve outputs
@@ -311,4 +315,17 @@ func walletSync(args []string) error {
 	return runWalletOp(*dataDir, *netName, walletLiveCall{method: http.MethodPost, path: "/v1/wallet/sync", body: map[string]any{}, strict: true}, func(tb *server.Toolbox, ctx context.Context) (any, error) {
 		return tb.ExecWalletSync(ctx)
 	})
+}
+
+func walletPayee(args []string) error {
+	ctx := context.Background()
+	net := resolveEffectiveNetworkForDir("", "")
+	dir := defaultDataDirForNetwork(net)
+	return wallet.RunPayeeCLI(ctx, "nektar", dir, filepath.Join(dir, "wallet"), os.Stdout, os.Stderr, func(oCtx context.Context) (*wallet.Engine, func(), error) {
+		rt, err := openRuntime(oCtx, "", dir, DefaultLocalPort)
+		if err != nil {
+			return nil, nil, err
+		}
+		return rt.mem.Chain().Engine(), rt.closeFn, nil
+	}, args)
 }

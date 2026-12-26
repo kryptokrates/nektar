@@ -40,34 +40,61 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 		return nil, err
 	}
 
+	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), target.Space, "adopted")
 	var payRes *nwallet.SendResult
 	if target.PriceSats > 0 {
 		if e.mem == nil || e.mem.Chain() == nil {
 			return nil, errors.New("market buy: wallet chain port required for paid purchase")
 		}
-		res, sErr := e.mem.Chain().Send(ctx, nwallet.SendArgs{
-			ToIdentityKey: target.SellerPubHex,
-			Satoshis:      target.PriceSats,
-			Description:   fmt.Sprintf("Nektar Market: %s (%s)", summarizeFragmentRefs(target), target.OfferID),
-		})
-		if sErr != nil {
-			return nil, fmt.Errorf("market buy payment failed: %w", sErr)
+		desc := fmt.Sprintf("Nektar Market: %s (%s)", summarizeFragmentRefs(target), target.OfferID)
+		tx, fee, spend, builtRes, alreadyBroadcast, bErr := e.mem.Chain().BuildBRC29Tx(ctx, target.SellerPubHex, target.PriceSats, desc)
+		if bErr != nil {
+			return nil, fmt.Errorf("market buy payment build failed: %w", bErr)
 		}
-		payRes = res
-		if e.mem.DB() != nil {
+		txid := tx.TxID().String()
+		if !alreadyBroadcast {
+			if sgErr := e.mem.Chain().CheckAndRecordSpendGuard(txid, fee, spend); sgErr != nil {
+				_ = e.mem.Chain().AbortNoSend(ctx, txid)
+				return nil, fmt.Errorf("market buy SpendGuard blocked: %w", sgErr)
+			}
+		}
+		adopted, originOK := e.deliverAndAdoptListing(ctx, target, targetSpace)
+		if !adopted && target.PacketBase64 == "" && strings.HasPrefix(target.ChirpURL, "chirp://") {
+			if !alreadyBroadcast {
+				_ = e.mem.Chain().AbortNoSend(ctx, txid)
+				_ = e.mem.Chain().RefundSpendGuard(txid)
+			}
+			return nil, fmt.Errorf("market buy: fragment delivery or quarantine validation failed for %s (zero satoshis broadcast or charged)", target.OfferID)
+		}
+		if !alreadyBroadcast {
+			if _, brErr := e.mem.Chain().Broadcast(ctx, tx, fee, spend); brErr != nil {
+				return nil, fmt.Errorf("market buy settlement broadcast failed: %w", brErr)
+			}
+		}
+		payRes = builtRes
+		if e.mem.DB() != nil && payRes != nil {
 			_ = e.mem.DB().RecordPayment(store.PaymentRecord{
 				Direction: store.PaymentDirOut,
-				Sats:      res.Satoshis,
+				Sats:      payRes.Satoshis,
 				Space:     firstNonEmpty(in.TargetSpace, target.Space, "personal"),
 				OfferID:   target.OfferID,
-				TxID:      res.TxID,
+				TxID:      payRes.TxID,
 				Kind:      store.PaymentKindPool,
 			})
 		}
+		return e.recordCompletedBuy(target, targetSpace, payRes, adopted, originOK), nil
 	}
 
-	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), target.Space, "adopted")
 	adopted, originOK := e.deliverAndAdoptListing(ctx, target, targetSpace)
+	return e.recordCompletedBuy(target, targetSpace, nil, adopted, originOK), nil
+}
+
+func (e *Engine) recordCompletedBuy(
+	target *MarketListingRecord,
+	targetSpace string,
+	payRes *nwallet.SendResult,
+	adopted, originOK bool,
+) map[string]any {
 	now := time.Now().Unix()
 
 	var txid, dPrefix, dSuffix string
@@ -102,7 +129,7 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 		OfferID:            target.OfferID,
 		CounterpartyHandle: sellerHdl,
 		CounterpartyPubHex: target.SellerPubHex,
-		HubURL:             firstNonEmpty(in.HubURL, firstSliceItem(target.ConfirmedHubs)),
+		HubURL:             firstSliceItem(target.ConfirmedHubs),
 		GrossSats:          target.PriceSats + feeSats,
 		FeeSats:            feeSats,
 		NetSats:            target.PriceSats,
@@ -140,7 +167,7 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 		"txid":         txid,
 		"adopted":      adopted,
 	})
-	return map[string]any{"ok": true, "listing": purchasedCopy, "ledgerEntry": entry, "adopted": adopted}, nil
+	return map[string]any{"ok": true, "listing": purchasedCopy, "ledgerEntry": entry, "adopted": adopted}
 }
 
 type preparedArtifact struct {

@@ -13,6 +13,7 @@ var (
 	ErrOfferRulesRootMismatch = offers.ErrOfferRulesRootMismatch
 	ErrOfferProviderTripped   = offers.ErrOfferProviderTripped
 	ErrOfferPayeeMismatch     = offers.ErrOfferPayeeMismatch
+	ErrOfferPaymentHeld       = offers.ErrOfferPaymentHeld
 	ErrInvalidQueryFact       = offers.ErrInvalidQueryFact
 	ErrOfferNotMounted        = offers.ErrOfferNotMounted
 )
@@ -22,6 +23,7 @@ type (
 	PublishServiceOfferInput = offers.PublishInput
 	HubDiscoveredOffer       = offers.DiscoveredOffer
 	BRC105PayHeaderFunc      = offers.BRC105PayHeaderFunc
+	BRC105UnbroadcastPayFunc = offers.BRC105UnbroadcastPayFunc
 	QueryPaidOfferInput      = offers.QueryInput
 	TrustedOfferMount        = offers.TrustedMount
 	PublicMemorySnippet      = offers.PublicMemorySnippet

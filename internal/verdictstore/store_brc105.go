@@ -107,11 +107,16 @@ var brc29PaymentProtocol = sdkwallet.Protocol{
 	Protocol:      "3241645161d8",
 }
 
-// BuildBRC105PaymentHeaderWithMemo builds an unbroadcast (`NoSend`) SPV AtomicBEEF BRC-105 payment header
-// using unique BRC-29 derived P2PKH keys (payee-broadcasts-once on HTTP 200 fulfillment, eliminating F-1 fund burn).
+// BuildBRC105PaymentHeaderWithMemo builds an unbroadcast SPV AtomicBEEF BRC-105 payment header
+// using unique BRC-29 derived P2PKH keys (payee-broadcasts-once on HTTP 200 fulfillment) and promotes
+// local change outputs for sequential multi-call chaining; callers needing HTTP-abort rollback use BuildUnbroadcastBRC105PaymentWithMemo.
 func BuildBRC105PaymentHeaderWithMemo(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64, memo string) (string, error) {
 	ub, err := BuildUnbroadcastBRC105PaymentWithMemo(ctx, buyerChain, sellerPubHex, sats, memo)
 	if err != nil {
+		return "", err
+	}
+	if err := ub.Settle(ctx); err != nil {
+		_ = ub.Abort(ctx)
 		return "", err
 	}
 	return ub.Header, nil

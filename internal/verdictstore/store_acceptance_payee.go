@@ -102,7 +102,7 @@ func BuildUnbroadcastBRC105PaymentWithMemo(
 	}
 
 	lockScript := script.Script(lockBytes)
-	tx, beef, feeSats, spendSats, err := buyerChain.BuildFundedTxWithMeta(
+	tx, beef, feeSats, _, err := buyerChain.BuildFundedTxWithMeta(
 		ctx,
 		[]*transaction.TransactionOutput{{Satoshis: sats, LockingScript: &lockScript}},
 		fmt.Sprintf("nektar BRC-105 verdict payment (%d sats)", sats),
@@ -112,9 +112,14 @@ func BuildUnbroadcastBRC105PaymentWithMemo(
 		return nil, err
 	}
 	txid := tx.TxID().String()
-	if sgErr := buyerChain.CheckAndRecordSpendGuard(txid, feeSats, spendSats); sgErr != nil {
-		_ = buyerChain.AbortNoSend(ctx, txid)
-		return nil, sgErr
+	var resID string
+	if sg := buyerChain.SpendGuard(); sg != nil {
+		var sgErr error
+		resID, sgErr = sg.Reserve(feeSats, sats)
+		if sgErr != nil {
+			_ = buyerChain.AbortNoSend(ctx, txid)
+			return nil, sgErr
+		}
 	}
 	if tx.MerklePath != nil || len(beef) == 0 {
 		if fresh, bErr := chain.SafeAtomicBEEF(tx); bErr == nil && len(fresh) > 0 {
@@ -129,20 +134,28 @@ func BuildUnbroadcastBRC105PaymentWithMemo(
 		Transaction:       base64.StdEncoding.EncodeToString(beef),
 	})
 	if err != nil {
+		if sg := buyerChain.SpendGuard(); sg != nil && resID != "" {
+			sg.CancelReservation(resID)
+		}
 		_ = buyerChain.AbortNoSend(ctx, txid)
-		_ = buyerChain.RefundSpendGuard(txid)
 		return nil, err
 	}
 	return &UnbroadcastBRC105Payment{
 		Header: string(rawJSON),
 		TxID:   txid,
 		Settle: func(sCtx context.Context) error {
+			if sg := buyerChain.SpendGuard(); sg != nil && resID != "" {
+				sg.CancelReservation(resID)
+				resID = ""
+			}
 			return buyerChain.MarkNoSendSubmitted(sCtx, txid)
 		},
 		Abort: func(aCtx context.Context) error {
-			aErr := buyerChain.AbortNoSend(aCtx, txid)
-			rErr := buyerChain.RefundSpendGuard(txid)
-			return errors.Join(aErr, rErr)
+			if sg := buyerChain.SpendGuard(); sg != nil && resID != "" {
+				sg.CancelReservation(resID)
+				resID = ""
+			}
+			return buyerChain.AbortNoSend(aCtx, txid)
 		},
 	}, nil
 }

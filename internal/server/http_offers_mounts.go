@@ -161,8 +161,12 @@ func (tb *Toolbox) execAskMountedOracle(ctx context.Context, req askMountedOracl
 		QueryFacts:   req.QueryFacts,
 		PublicQuery:  strings.TrimSpace(req.Query),
 		MaxPriceSats: capSats,
-		PayBRC105: func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
-			return verdictstore.BuildBRC105PaymentHeaderWithMemo(pCtx, tb.mem.Chain(), payeePubHex, sats, memo)
+		PayUnbroadcast: func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, func(context.Context) error, func(context.Context) error, error) {
+			ub, uErr := verdictstore.BuildUnbroadcastBRC105PaymentWithMemo(pCtx, tb.mem.Chain(), payeePubHex, sats, memo)
+			if uErr != nil {
+				return "", nil, nil, uErr
+			}
+			return ub.Header, ub.Settle, ub.Abort, nil
 		},
 	})
 	if err != nil {

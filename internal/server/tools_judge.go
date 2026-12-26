@@ -533,8 +533,12 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 	if maxPrice == 0 {
 		maxPrice = 100
 	}
-	payFn := func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
-		return verdictstore.BuildBRC105PaymentHeaderWithMemo(pCtx, tb.mem.Chain(), payeePubHex, sats, memo)
+	payUnbroadcastFn := func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, func(context.Context) error, func(context.Context) error, error) {
+		ub, uErr := verdictstore.BuildUnbroadcastBRC105PaymentWithMemo(pCtx, tb.mem.Chain(), payeePubHex, sats, memo)
+		if uErr != nil {
+			return "", nil, nil, uErr
+		}
+		return ub.Header, ub.Settle, ub.Abort, nil
 	}
 	toCompact := func(pr *judge.QueryPaidOfferResult) MCPAdjudicateCompactResult {
 		var out MCPAdjudicateCompactResult
@@ -568,11 +572,11 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 			batchCap = maxPrice * uint64(len(batchItems))
 		}
 		br, err := tb.mem.QueryPaidHubOfferBatch(ctx, judge.QueryPaidOfferBatchInput{
-			HubURL:       hubURL,
-			OfferID:      offerID,
-			Queries:      batchItems,
-			MaxPriceSats: batchCap,
-			PayBRC105:    payFn,
+			HubURL:         hubURL,
+			OfferID:        offerID,
+			Queries:        batchItems,
+			MaxPriceSats:   batchCap,
+			PayUnbroadcast: payUnbroadcastFn,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("adjudicate paid batch offer %q: %w", offerID, err)
@@ -602,7 +606,7 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 		ProhibitionQueryAtom: in.ProhibitionQueryAtom,
 		QueryFacts:           in.QueryFacts,
 		MaxPriceSats:         maxPrice,
-		PayBRC105:            payFn,
+		PayUnbroadcast:       payUnbroadcastFn,
 	})
 	if err != nil {
 		return nil, err

@@ -23,14 +23,15 @@ import (
 )
 
 type paidBRC105CallSpec struct {
-	offer         *hub.RulebookServiceOffer
-	endpointURL   string
-	reqBytes      []byte
-	maxReadBytes  int64
-	expectedPrice uint64
-	maxPriceSats  uint64
-	memoPrefix    string
-	payBRC105     BRC105PayHeaderFunc
+	offer          *hub.RulebookServiceOffer
+	endpointURL    string
+	reqBytes       []byte
+	maxReadBytes   int64
+	expectedPrice  uint64
+	maxPriceSats   uint64
+	memoPrefix     string
+	payBRC105      BRC105PayHeaderFunc
+	payUnbroadcast BRC105UnbroadcastPayFunc
 }
 
 type paidBRC105CallOutcome struct {
@@ -82,29 +83,56 @@ func (s *Service) executePaidBRC105OfferCall(ctx context.Context, spec paidBRC10
 		if payee != "" && !strings.EqualFold(payee, spec.offer.PayeePubHex) {
 			return nil, fmt.Errorf("%w (402 payee=%s, manifest payee=%s)", ErrOfferPayeeMismatch, payee, spec.offer.PayeePubHex)
 		}
-		if spec.payBRC105 == nil {
+		if spec.payUnbroadcast == nil && spec.payBRC105 == nil {
 			return nil, errors.New("memory: BRC-105 payment builder callback required for paid offer")
 		}
 		memo := fmt.Sprintf("%s%s|%s|%s", spec.memoPrefix, spec.offer.ID, spec.offer.RulesRoot[:16], qHash[:16])
-		payHdr, pErr := spec.payBRC105(ctx, spec.offer.PayeePubHex, reqSats, memo)
+		var payHdr string
+		var settleFn, abortFn func(context.Context) error
+		var pErr error
+		if spec.payUnbroadcast != nil {
+			payHdr, settleFn, abortFn, pErr = spec.payUnbroadcast(ctx, spec.offer.PayeePubHex, reqSats, memo)
+		} else {
+			payHdr, pErr = spec.payBRC105(ctx, spec.offer.PayeePubHex, reqSats, memo)
+		}
 		if pErr != nil {
 			return nil, fmt.Errorf("memory: build BRC-105 payment: %w", pErr)
+		}
+		abortOnFail := func() {
+			if abortFn != nil {
+				_ = abortFn(context.WithoutCancel(ctx))
+			}
 		}
 		resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
 		// Retry with the exact same payHdr (zero extra sats) on transient 502/503/504 tunnel timeouts.
 		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
 			select {
 			case <-ctx.Done():
+				abortOnFail()
 				return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", ctx.Err())
 			case <-time.After(time.Duration(attempt) * time.Second):
 			}
 			resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
 		}
 		if err != nil {
+			abortOnFail()
 			return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", err)
 		}
+		if resp.StatusCode == http.StatusAccepted {
+			if settleFn != nil {
+				_ = settleFn(ctx)
+			}
+			return nil, fmt.Errorf("%w: txid=%s %s", ErrOfferPaymentHeld, strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid")), strings.TrimSpace(string(respBody)))
+		}
+		if resp.StatusCode != http.StatusOK {
+			abortOnFail()
+			return nil, fmt.Errorf("memory: provider returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		}
+		if settleFn != nil {
+			_ = settleFn(ctx)
+		}
 		paidSats = reqSats
-		if ps, pErr := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-paid")), 10, 64); pErr == nil && ps > 0 {
+		if ps, psErr := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-paid")), 10, 64); psErr == nil && ps > 0 {
 			paidSats = ps
 		}
 	}
@@ -270,13 +298,14 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		return nil, err
 	}
 	callOut, err := s.executePaidBRC105OfferCall(ctx, paidBRC105CallSpec{
-		offer:         offer,
-		endpointURL:   offer.AdjudicateURL,
-		reqBytes:      reqBytes,
-		maxReadBytes:  4 << 20,
-		expectedPrice: offer.VerdictPriceSats,
-		maxPriceSats:  in.MaxPriceSats,
-		payBRC105:     in.PayBRC105,
+		offer:          offer,
+		endpointURL:    offer.AdjudicateURL,
+		reqBytes:       reqBytes,
+		maxReadBytes:   4 << 20,
+		expectedPrice:  offer.VerdictPriceSats,
+		maxPriceSats:   in.MaxPriceSats,
+		payBRC105:      in.PayBRC105,
+		payUnbroadcast: in.PayUnbroadcast,
 	})
 	if err != nil {
 		return nil, err
@@ -298,11 +327,12 @@ type QueryPaidOfferBatchItem struct {
 
 // QueryPaidOfferBatchInput evaluates 1..32 queries against an external Hub offer in ONE HTTP call and ONE BRC-105 BSV TX.
 type QueryPaidOfferBatchInput struct {
-	HubURL       string                    `json:"hubUrl"`
-	OfferID      string                    `json:"offerId"`
-	Queries      []QueryPaidOfferBatchItem `json:"queries"`
-	MaxPriceSats uint64                    `json:"maxPriceSats"`
-	PayBRC105    BRC105PayHeaderFunc       `json:"-"`
+	HubURL         string                    `json:"hubUrl"`
+	OfferID        string                    `json:"offerId"`
+	Queries        []QueryPaidOfferBatchItem `json:"queries"`
+	MaxPriceSats   uint64                    `json:"maxPriceSats"`
+	PayBRC105      BRC105PayHeaderFunc       `json:"-"`
+	PayUnbroadcast BRC105UnbroadcastPayFunc  `json:"-"`
 }
 
 // QueryPaidOfferBatchResult returns all offline-verified verdicts for an Atomic Batch-402 call.
@@ -378,14 +408,15 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 		return nil, err
 	}
 	callOut, err := s.executePaidBRC105OfferCall(ctx, paidBRC105CallSpec{
-		offer:         offer,
-		endpointURL:   batchURL,
-		reqBytes:      reqBytes,
-		maxReadBytes:  8 << 20,
-		expectedPrice: expectedTotal,
-		maxPriceSats:  in.MaxPriceSats,
-		memoPrefix:    "batch:",
-		payBRC105:     in.PayBRC105,
+		offer:          offer,
+		endpointURL:    batchURL,
+		reqBytes:       reqBytes,
+		maxReadBytes:   8 << 20,
+		expectedPrice:  expectedTotal,
+		maxPriceSats:   in.MaxPriceSats,
+		memoPrefix:     "batch:",
+		payBRC105:      in.PayBRC105,
+		payUnbroadcast: in.PayUnbroadcast,
 	})
 	if err != nil {
 		return nil, err

@@ -391,13 +391,19 @@ func (a *App) handleHubOfferQueryPaid(w http.ResponseWriter, r *http.Request) {
 			in.HubURL = targets[0]
 		}
 	}
-	in.PayBRC105 = func(ctx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
-		return verdictstore.BuildBRC105PaymentHeaderWithMemo(ctx, a.mem.Chain(), payeePubHex, sats, memo)
+	in.PayUnbroadcast = func(ctx context.Context, payeePubHex string, sats uint64, memo string) (string, func(context.Context) error, func(context.Context) error, error) {
+		ub, uErr := verdictstore.BuildUnbroadcastBRC105PaymentWithMemo(ctx, a.mem.Chain(), payeePubHex, sats, memo)
+		if uErr != nil {
+			return "", nil, nil, uErr
+		}
+		return ub.Header, ub.Settle, ub.Abort, nil
 	}
 	res, err := a.mem.QueryPaidHubOffer(r.Context(), in)
 	if err != nil {
 		code := http.StatusUnprocessableEntity
 		switch {
+		case errors.Is(err, judge.ErrOfferPaymentHeld):
+			code = http.StatusAccepted
 		case errors.Is(err, judge.ErrOfferPriceExceedsCap), errors.Is(err, judge.ErrOfferPayeeMismatch):
 			code = http.StatusPaymentRequired
 		case errors.Is(err, judge.ErrOfferProviderTripped), errors.Is(err, judge.ErrOfferRulesRootMismatch):

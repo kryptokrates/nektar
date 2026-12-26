@@ -31,6 +31,8 @@ var (
 	ErrOfferProviderTripped = errors.New("ERR_OFFER_PROVIDER_TRIPPED: provider locally circuit-broken after prior verification mismatch")
 	// ErrOfferPayeeMismatch is returned fail-closed when an HTTP 402 payee diverges from the signed Hub offer's payeePubHex.
 	ErrOfferPayeeMismatch = errors.New("ERR_OFFER_PAYEE_MISMATCH: HTTP 402 payee pubkey does not match signed Hub offer")
+	// ErrOfferPaymentHeld is returned when a provider answers HTTP 202 ERR_PAYMENT_HELD awaiting block confirmation.
+	ErrOfferPaymentHeld = errors.New("ERR_PAYMENT_HELD: payment accepted and held awaiting block confirmation (do not pay again)")
 	// ErrInvalidQueryFact is returned fail-closed when a caller passes malformed or non-input queryFacts.
 	ErrInvalidQueryFact = errors.New("ERR_INVALID_QUERY_FACT: caller queryFacts must be strict ground Mangle atoms prefixed with input_, req_, case_ or explicitly declared via caller_input_pred/2")
 )
@@ -83,16 +85,25 @@ type DiscoveredOffer struct {
 // BRC105PayHeaderFunc builds a funded, SpendGuard-checked BRC-105 x-bsv-payment header.
 type BRC105PayHeaderFunc func(ctx context.Context, payeePubHex string, sats uint64, memo string) (string, error)
 
+// BRC105UnbroadcastPayFunc builds an unbroadcast (`NoSend`) BRC-105 payment header with settle/abort lifecycle callbacks.
+type BRC105UnbroadcastPayFunc func(ctx context.Context, payeePubHex string, sats uint64, memo string) (
+	header string,
+	settle func(context.Context) error,
+	abort func(context.Context) error,
+	err error,
+)
+
 // QueryInput executes one pay-per-use adjudication against an external provider discovered via a Hub.
 type QueryInput struct {
-	HubURL               string              `json:"hubUrl"`
-	OfferID              string              `json:"offerId"`
-	QueryAtom            string              `json:"queryAtom"`
-	ProhibitionQueryAtom string              `json:"prohibitionQueryAtom,omitempty"`
-	QueryFacts           []string            `json:"queryFacts,omitempty"`
-	PublicQuery          string              `json:"publicQuery,omitempty"`
-	MaxPriceSats         uint64              `json:"maxPriceSats"`
-	PayBRC105            BRC105PayHeaderFunc `json:"-"`
+	HubURL               string                   `json:"hubUrl"`
+	OfferID              string                   `json:"offerId"`
+	QueryAtom            string                   `json:"queryAtom"`
+	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts           []string                 `json:"queryFacts,omitempty"`
+	PublicQuery          string                   `json:"publicQuery,omitempty"`
+	MaxPriceSats         uint64                   `json:"maxPriceSats"`
+	PayBRC105            BRC105PayHeaderFunc      `json:"-"`
+	PayUnbroadcast       BRC105UnbroadcastPayFunc `json:"-"`
 }
 
 // IsCallerInputPrefixPred reports whether pred uses a standard caller-input prefix (`input_`, `req_`, `case_`).

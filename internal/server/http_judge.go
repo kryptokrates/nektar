@@ -404,7 +404,7 @@ func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
 	for _, g := range in.Grants {
 		for _, t := range g.AllowedTiers {
 			if t >= 80 || t < 0 {
-				writeErr(w, http.StatusBadRequest, errors.New("handoff KeyRing cannot include Locked Vault tier (>= 80)"))
+				writeErr(w, http.StatusBadRequest, errors.New("Clearance KeyRing cannot include Vault Access Level (>= 80)"))
 				return
 			}
 		}

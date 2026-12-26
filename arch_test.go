@@ -41,10 +41,11 @@ var packageLayer = map[string]int{
 	// Layer 4: Formal Rules & Live Oracle Store (BRC-105).
 	"verdictstore": 4,
 
-	// Layer 5: HTTP / MCP server transport, Cobra CLI scaffolding & optional Rule Authoring NLP.
+	// Layer 5: HTTP / MCP server transport, Cobra CLI scaffolding, Live Connection Prober & optional Rule Authoring NLP.
 	"server":    5,
 	"cli":       5,
 	"authornlp": 5,
+	"connprobe": 5,
 
 	// Layer 6: end-to-end integration tests.
 	"e2e": 6,
@@ -314,7 +315,6 @@ func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
 		"github.com/kryptokrates/nektar-core/abox":           true,
 		"github.com/kryptokrates/nektar-core/archive":        true,
 		"github.com/kryptokrates/nektar-core/artifactsig":    true,
-		"github.com/kryptokrates/nektar-core/buildinfo":      true,
 		"github.com/kryptokrates/nektar-core/contracts":      true,
 		"github.com/kryptokrates/nektar-core/core":           true,
 		"github.com/kryptokrates/nektar-core/guard":          true,
@@ -322,9 +322,7 @@ func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
 		"github.com/kryptokrates/nektar-core/merkle":         true,
 		"github.com/kryptokrates/nektar-core/protocol":       true,
 		"github.com/kryptokrates/nektar-core/receipt":        true,
-		"github.com/kryptokrates/nektar-core/sqliteutil":     true, // pulled transitively via bstack <- lattice/clearance_transport.go
-		"github.com/kryptokrates/nektar-core/sysutil":        true, // pulled transitively via bstack <- lattice/clearance_transport.go
-		"github.com/kryptokrates/nektar-core/bstack":         true, // pulled transitively via nektar-core/lattice/clearance_transport.go
+		"github.com/kryptokrates/nektar-core/sysutil":        true,
 	}
 	forbiddenTransitive := []string{
 		"modernc.org/sqlite",
@@ -334,13 +332,15 @@ func TestArchVerifyCoreImportGraphFrozen(t *testing.T) {
 		"github.com/lightwebinc/bdns",
 		"github.com/modelcontextprotocol/go-sdk",
 		"github.com/kryptokrates/nektar-memory",
+		"github.com/kryptokrates/nektar-core/bstack",
+		"github.com/kryptokrates/nektar-core/sqliteutil",
 		"github.com/consensys/gnark",
 		"github.com/cedar-policy/cedar-go",
 		"github.com/tetratelabs/wazero",
 	}
 
 	deps := strings.Fields(string(out))
-	const maxTransitivePackages = 370 // +5 internal leaf packages from core split (net -3 external deps)
+	const maxTransitivePackages = 325 // ratcheted down from 370 after decoupling lattice/clearance_transport.go
 	if len(deps) > maxTransitivePackages {
 		t.Errorf("internal/verifycore transitive package count grew to %d (max %d) — audit newly linked imports before raising ceiling", len(deps), maxTransitivePackages)
 	}
@@ -547,7 +547,8 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"judge":        {"glasswall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "shellcanon": true, "verifycore": true},
 		"verdictstore": {"ilangpack": true, "judge": true},
 		"authornlp":    {"ilangpack": true},
-		"server":       {"authornlp": true, "glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
+		"connprobe":    {},
+		"server":       {"authornlp": true, "connprobe": true, "glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
 		"cli":          {"glasswall": true, "reasoning": true},
 		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
 	}

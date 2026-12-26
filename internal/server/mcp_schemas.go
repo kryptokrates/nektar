@@ -6,7 +6,7 @@ package server
 func compactJudgeInputSchema(toolName string) map[string]any {
 	zoneProp := map[string]any{
 		"type":        "string",
-		"description": "Access Zone: context (private across local AI agents) | public (safe to share & base bans) | vault (isolated secrets)",
+		"description": "Access Level: context (private across local AI agents) | public (safe to share & base bans) | vault (isolated secrets)",
 	}
 	spaceProp := map[string]any{
 		"type":        "string",
@@ -80,7 +80,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"causalParentDecisions": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional 64-hex parent decision/transition hashes for causal chains (§16)"},
 				"maxZone":               zoneProp,
 				"atAnchor":              map[string]any{"type": "integer", "description": "Optional historical batch number for replay"},
-				"keyRing":               map[string]any{"type": "object", "description": "Optional scoped Handoff Key JSON"},
+				"keyRing":               map[string]any{"type": "object", "description": "Optional scoped Clearance KeyRing JSON"},
 			},
 		}
 	case "verify":

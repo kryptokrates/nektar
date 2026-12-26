@@ -102,7 +102,7 @@ func BenchmarkPolicyDAGAuthorize(b *testing.B) {
 	r := policy.Resource{Type: "Fragment", ID: "ops#1", Level: 3, Shard: "ops", Class: "general"}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		d, err := policy.Authorize(policy.DefaultPolicySet, p, "read", r)
+		d, err := policy.AuthorizeWithContextMap(policy.DefaultPolicySet, p, "read", r, nil)
 		if err != nil || !d.Allow {
 			b.Fatalf("authorize failed: %+v %v", d, err)
 		}

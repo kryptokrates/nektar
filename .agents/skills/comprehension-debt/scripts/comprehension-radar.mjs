@@ -99,7 +99,7 @@ const NEKTAR_TIERS = {
 
 // Thesis-role classification aligned with docs/specs/00-product-thesis.md (§3 & §6):
 // - CORE_WEDGE: Pillars 1+2 (Brain + Rules across daytime IDEs & 24/7 assistants)
-// - CONTINUITY_TEAM: Pillar 3 (Scoped Handoff Keys / KeyRing)
+// - CONTINUITY_TEAM: Pillar 3 (Scoped Clearance KeyRings / KeyRing)
 // - CREATOR_EXPANSION: Deferred experimental packages outside active 00-05 specs (05-runtime-storage-and-anchoring.md)
 // - BANNED_OFF_THESIS: Deleted autonomous crypto-banking packages (TestArchNoOffThesisPackagesReintroduced; flag immediately if recreated!)
 const NEKTAR_THESIS_ROLES = {
@@ -753,7 +753,7 @@ function computeHotspots(repos, ledger, opts) {
       else if (!hasSpecCard) intentDeficit += 0.18;
       if (lowAdversarialTests) intentDeficit += 0.25;
 
-      // Ledger Git-Tree Drift check
+      // Ledger Git-Tree SHA comparison
       let ledgerStatus = 'UNCALIBRATED';
       let driftDetail = null;
       let driftFactor = 1.0;

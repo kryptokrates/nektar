@@ -206,15 +206,3 @@ func (s *Service) AuthorizeActionWithContext(
 	}
 	return policy.Decision{Allow: true}, nil
 }
-
-// AuthorizeSell evaluates Action="sell" across PolicyDAG ∧ DeonticOntology (§14).
-func (s *Service) AuthorizeSell(principal policy.Principal, resource policy.Resource, allowRawOverride bool) (policy.Decision, error) {
-	if !allowRawOverride {
-		sh := strings.ToLower(strings.TrimSpace(resource.Shard))
-		if strings.HasPrefix(sh, "code-") || strings.HasPrefix(sh, "repo-") {
-			return policy.Decision{Allow: false, Reasons: []string{"private-code-shard-sell-forbidden"}}, nil
-		}
-	}
-	ctxAttrs := map[string]string{"allowRawOverride": strconv.FormatBool(allowRawOverride)}
-	return s.AuthorizeActionWithContext(principal, "sell", resource, ctxAttrs)
-}

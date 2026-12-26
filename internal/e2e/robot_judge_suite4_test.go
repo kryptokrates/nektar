@@ -176,7 +176,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 		t.Fatalf("SECURITY FAILURE: fake BRC-105 transaction stub accepted with %d", respFake.StatusCode)
 	}
 
-	payHdr, err := verdictstore.BuildBRC105PaymentHeader(ctx, svc.Chain(), pubHex, 50)
+	payHdr, err := verdictstore.BuildBRC105PaymentHeaderWithMemo(ctx, svc.Chain(), pubHex, 50, "")
 	if err != nil {
 		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
 	}

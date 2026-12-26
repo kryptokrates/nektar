@@ -94,13 +94,13 @@ func ShouldAllowLoopbackBRC100Auth(listenAddr, publicURL, envAPITok, envOpTok, e
 }
 
 const (
-	// DefaultDockedAppClearance is the default Working Memory Access Zone (wire 25) granted
-	// to local AI apps docked via `nektar setup` / `nektar mcp` (reading Public + Working Memory,
-	// while remaining blocked from Locked Vault secrets unless explicitly unlocked).
+	// DefaultDockedAppClearance is the default Context Access Level (wire 25) granted
+	// to local AI apps docked via `nektar setup` / `nektar mcp` (reading Public + Context,
+	// while remaining blocked from Vault secrets unless explicitly unlocked).
 	DefaultDockedAppClearance = 25
 
-	// VaultUnlockedClearance is the Locked Vault Access Zone (wire 80) granted to a docked AI app
-	// only when the operator explicitly unlocks Locked Vault access for that app.
+	// VaultUnlockedClearance is the Vault Access Level (wire 80) granted to a docked AI app
+	// only when the operator explicitly unlocks Vault access for that app.
 	VaultUnlockedClearance = 80
 )
 
@@ -287,7 +287,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		} else if opts.BalanceSats > 0 || opts.TotalSats > 0 {
 			fmt.Fprintf(&b, "│ Wallet  : %s (%d sats)\n", opts.FeeAddress, opts.BalanceSats)
 		} else if opts.Network == "main" || opts.Network == "testnet" {
-			b.WriteString("│ Wallet  : optional (not needed for Memory, Rules, or free timestamping)\n")
+			b.WriteString("│ Wallet  : optional (not needed for Memory, Rules, or free Clock Anchoring)\n")
 		}
 	}
 	if opts.GeneratedTokens {

@@ -39,9 +39,9 @@ type Config struct {
 	ListenAddr          string
 	PublicURL           string
 	DataDir             string            // explicit runtime data directory (injected from CLI/config)
-	APIToken            string            // optional HTTP/agent bearer token (Public zone, wire 0)
-	DockToken           string            // optional local client bearer token (Working Memory zone, wire 25)
-	OperatorToken       string            // optional higher-privilege operator token (admin/policies/Locked Vault)
+	APIToken            string            // optional HTTP/agent bearer token (Public Access Level, wire 0)
+	DockToken           string            // optional local client bearer token (Context Access Level, wire 25)
+	OperatorToken       string            // optional higher-privilege operator token (admin/policies/Vault Access Level)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
 	ToolProfile         string            // judge (default 3-tool Rules) | strict-readonly | operator

@@ -446,9 +446,9 @@ func formatAtomPlain(a ast.Atom, lang string) string {
 		if len(args) == 2 {
 			z := plainAccessZoneLabel(args[1])
 			if lang == "de" {
-				return fmt.Sprintf("Zugriffszone von %s ist %s", args[0], z)
+				return fmt.Sprintf("Zugriffsebene von %s ist %s", args[0], z)
 			}
-			return fmt.Sprintf("Access Zone of %s is %s", args[0], z)
+			return fmt.Sprintf("Access Level of %s is %s", args[0], z)
 		}
 	case "revoked_custom_rule":
 		if len(args) == 1 {
@@ -576,14 +576,14 @@ func formatZoneExportPlain(pred, actor, space, tier, lang string) string {
 	z := plainAccessZoneLabel(tier)
 	if pred == "req_zone_export" {
 		if lang == "de" {
-			return fmt.Sprintf("%s beantragt Export aus Space %s mit Zugriffszone %s", actor, space, z)
+			return fmt.Sprintf("%s beantragt Export aus Space %s mit Zugriffsebene %s", actor, space, z)
 		}
-		return fmt.Sprintf("%s requests export from Space %s at Access Zone %s", actor, space, z)
+		return fmt.Sprintf("%s requests export from Space %s at Access Level %s", actor, space, z)
 	}
 	if lang == "de" {
-		return fmt.Sprintf("Export aus Space %s durch %s mit Zugriffszone %s", space, actor, z)
+		return fmt.Sprintf("Export aus Space %s durch %s mit Zugriffsebene %s", space, actor, z)
 	}
-	return fmt.Sprintf("export from Space %s by %s at Access Zone %s", space, actor, z)
+	return fmt.Sprintf("export from Space %s by %s at Access Level %s", space, actor, z)
 }
 
 func humanizePredicateSymbol(pred string) string {

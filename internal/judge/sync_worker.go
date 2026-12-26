@@ -352,11 +352,6 @@ func (w *SyncWorker) ensureLoopsRunning() {
 	w.loopWG.Go(func() { w.runSSELoop(loopCtx) })
 }
 
-func (w *SyncWorker) restartLoops() {
-	w.Stop()
-	w.ensureLoopsRunning()
-}
-
 // Status returns a thread-safe snapshot of current multi-device sync health.
 func (w *SyncWorker) Status() SyncStatus {
 	st := SyncStatus{}
@@ -588,7 +583,7 @@ func (w *SyncWorker) IncludeShard(shard string) error {
 	return w.persistConfigBytes(rawCfg)
 }
 
-// SetIncludeLockedVault toggles opt-in E2E multi-device syncing of Level-80 `[!LOCK]` Locked Vault notes.
+// SetIncludeLockedVault toggles opt-in E2E multi-device syncing of Level-80 `[!LOCK]` Vault fragments.
 // Secret Doors (`bsecret://`) always remain strictly device-local regardless of this flag.
 func (w *SyncWorker) SetIncludeLockedVault(include bool) error {
 	w.mu.Lock()

@@ -30,7 +30,7 @@ func TestHandoffKeyRevokeCascadesAndRotatesEpoch(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// 1. Seed Working Memory (Tier 25) facts and rule at Epoch 1.
+	// 1. Seed Context Access Level (Tier 25) facts and rule at Epoch 1.
 	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "project-nektar",
 		Tier:   25,
@@ -76,7 +76,7 @@ func TestHandoffKeyRevokeCascadesAndRotatesEpoch(t *testing.T) {
 		t.Fatalf("IssueKeyRing krEpoch1Only: %v", err)
 	}
 
-	// Pre-revocation: krRevoked evaluates PROVEN on Epoch 1 Working Memory.
+	// Pre-revocation: krRevoked evaluates PROVEN on Epoch 1 Context Access Level.
 	preRes, err := app.mem.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "project-nektar",
 		QueryAtom: `can_read_handoff("frag-1")`,

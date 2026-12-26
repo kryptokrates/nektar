@@ -108,7 +108,7 @@ func parseAccessZoneFlag(zone string, fallbackTier int) (int, error) {
 func parseAccessZonesCSV(raw string) ([]int, error) {
 	parts := parseStrCSV(raw)
 	if len(parts) == 0 {
-		return nil, errors.New("at least one Access Zone is required (e.g. public,context)")
+		return nil, errors.New("at least one Access Level is required (e.g. public,context)")
 	}
 	out := make([]int, 0, len(parts))
 	seen := make(map[int]bool, len(parts))
@@ -129,7 +129,7 @@ func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	tier := fs.Int("tier", 25, "Legacy alias for -zone")
-	zone := fs.String("zone", "", "Access Zone: public | context | vault")
+	zone := fs.String("zone", "", "Access Level: public | context | vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
@@ -193,7 +193,7 @@ func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	tier := fs.Int("tier", 25, "Legacy alias for -zone")
-	zone := fs.String("zone", "", "Access Zone: public | context | vault")
+	zone := fs.String("zone", "", "Access Level: public | context | vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
@@ -315,12 +315,12 @@ func cmdClearance(args []string) error {
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
 	minEp := fs.Uint64("min-epoch", 1, "Minimum GGM epoch bound (inclusive)")
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
-	zonesStr := fs.String("zones", "public,context", "Comma-separated allowed Access Zones (public,context)")
+	zonesStr := fs.String("zones", "public,context", "Comma-separated allowed Access Levels (public,context)")
 	tiersStr := fs.String("tiers", "", "Legacy numeric alias for -zones")
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed topics (Domains)")
 	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Space Rules (e.g. finance>finance/eu)")
 	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
-	outPath := bindOutputFlag(fs, "Optional output file path for signed Handoff Key JSON (subcommands: keygen | import-sealed)")
+	outPath := bindOutputFlag(fs, "Optional output file path for signed Clearance KeyRing JSON (subcommands: keygen | import-sealed)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
@@ -398,7 +398,7 @@ func cmdClearance(args []string) error {
 		if wErr := os.WriteFile(*outPath, raw, 0o600); wErr != nil {
 			return wErr
 		}
-		fmt.Printf("wrote signed Handoff Key (%s) to %s\n", kr.ClearanceRoot, *outPath)
+		fmt.Printf("wrote signed Clearance KeyRing (%s) to %s\n", kr.ClearanceRoot, *outPath)
 		return nil
 	}
 	return printPrettyJSON(kr)
@@ -409,7 +409,7 @@ func cmdAdjudicate(args []string) error {
 	ledger := bindLedgerFlag(fs, "Target Space name (holds the Rules)")
 	queryFlag := fs.String("query", "", "Formal ground query atom (positional '<query_atom>' also accepted)")
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
-	keyringPath := fs.String("keyring", "", "Optional path to signed Handoff Key JSON file")
+	keyringPath := fs.String("keyring", "", "Optional path to signed Clearance KeyRing JSON file")
 	credPath := fs.String("credential", "", "Optional self-custodied agent .cred.json (authenticates over BRC-104 with holder-bound KeyRing)")
 	identityPath := fs.String("identity", "", "Optional override path to agent.identity.json when using -credential")
 	serverURL := fs.String("server", "", "Judge server URL for BRC-104 -credential adjudication")
@@ -703,7 +703,7 @@ func issueClearanceViaLiveDaemon(ctx context.Context, info *server.DaemonInfo, p
 		if wErr := os.WriteFile(filepath.Clean(p.outPath), raw, 0o600); wErr != nil { //nolint:gosec // explicit operator CLI output path
 			return wErr
 		}
-		fmt.Printf("wrote signed Handoff Key to %s\n", p.outPath)
+		fmt.Printf("wrote signed Clearance KeyRing to %s\n", p.outPath)
 		return nil
 	}
 	return printPrettyJSON(out)

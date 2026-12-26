@@ -389,7 +389,7 @@ func printSyncHuman(sub string, raw []byte) {
 		if st.IncludeLockedVault {
 			zonePolicy = "Public + Context + Vault [!LOCK] (Secret Doors stay device-local)"
 		}
-		fmt.Printf("Access Zones: %s\n", zonePolicy)
+		fmt.Printf("Access Levels: %s\n", zonePolicy)
 		fmt.Printf("Synced Spaces: %d | Memory spaces: %d | Devices: %d\n", st.SyncedShards, st.SyncedMemorySpaces, len(st.Devices))
 		for _, d := range st.Devices {
 			tag := "active"

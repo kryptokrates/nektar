@@ -48,7 +48,7 @@ func TestBRC105MainnetZeroConfPolicyAndPaymentExceptions(t *testing.T) {
 	if got, _ := vsMain.ConfigSnapshot()["acceptZeroConf"].(bool); got {
 		t.Fatal("expected mainnet BRC-105 oracle to default acceptZeroConf=false")
 	}
-	handler := vsMain.MeteredAdjudicateMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := vsMain.MeteredAdjudicateMiddlewareWithValidator(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"verdict":"PROVEN"}`))
 	}))
@@ -117,11 +117,11 @@ func TestBRC105MainnetZeroConfPolicyAndPaymentExceptions(t *testing.T) {
 	if got, _ := vsStrictPrice.ConfigSnapshot()["acceptZeroConf"].(bool); !got {
 		t.Fatal("expected explicit AllowZeroConf=true to report acceptZeroConf=true")
 	}
-	underpaidHdr, err := BuildBRC105PaymentHeader(ctx, memPort, sellerPubHex, 25)
+	underpaidHdr, err := BuildBRC105PaymentHeaderWithMemo(ctx, memPort, sellerPubHex, 25, "")
 	if err != nil {
 		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
 	}
-	hUnder := vsStrictPrice.MeteredAdjudicateMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	hUnder := vsStrictPrice.MeteredAdjudicateMiddlewareWithValidator(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	reqUnder := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(`{"queryAtom":"ok(1)"}`))

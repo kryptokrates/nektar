@@ -159,7 +159,7 @@ func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier 
 		return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents may write Public or Context rules/facts (zone=\"public\" or \"context\"), never Vault")
 	}
 	if anchorSpend {
-		return errors.New("ERR_OPERATOR_REQUIRED: explicit on-chain spend anchoring requires human CLI or operator authentication (0-sat Hub timestamping runs automatically)")
+		return errors.New("ERR_OPERATOR_REQUIRED: explicit on-chain spend anchoring requires human CLI or operator authentication (0-sat Hub Clock Anchoring runs automatically)")
 	}
 	return nil
 }
@@ -171,12 +171,12 @@ func validateDockedKeyRingNoVault(kr *lattice.KeyRing) error {
 	for _, g := range kr.Grants {
 		for tier := range g.TierEpochSeeds {
 			if tier >= 80 || tier < 0 {
-				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Locked Vault zones via Handoff Key")
+				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Vault Access Level via Clearance KeyRing")
 			}
 		}
 		for _, tier := range g.Scope.AllowedTiers {
 			if tier >= 80 || tier < 0 {
-				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Locked Vault zones via Handoff Key")
+				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Vault Access Level via Clearance KeyRing")
 			}
 		}
 	}
@@ -297,12 +297,12 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 		if len(rawSpec) > 0 && !bytes.Equal(rawSpec, []byte("null")) {
 			spec, fixHint, err := ilangpack.ParseAndValidateUniversalRuleJSON(rawSpec)
 			if err != nil {
-				return nil, fmt.Errorf("ERR_INVALID_RULE_SPEC: %v (fix: %s — call rules(action=\"rule_schema\") for the DNF JSON Schema)", err, fixHint)
+				return nil, fmt.Errorf("ERR_INVALID_RULE_SPEC: %w (fix: %s — call rules(action=\"rule_schema\") for the DNF JSON Schema)", err, fixHint)
 			}
 			defaultSpace := firstNonEmpty(strings.TrimSpace(in.Space), strings.TrimSpace(in.Shard), "personal")
 			card, compileHint, cErr := ilangpack.CompileUniversalRule(spec, ilangpack.CompileSpecOptions{DefaultSpace: defaultSpace})
 			if cErr != nil {
-				return nil, fmt.Errorf("ERR_INVALID_RULE_SPEC: %v (fix: %s)", cErr, compileHint)
+				return nil, fmt.Errorf("ERR_INVALID_RULE_SPEC: %w (fix: %s)", cErr, compileHint)
 			}
 			if card == nil || !card.ReadyToSave {
 				return nil, fmt.Errorf("ERR_NOT_A_RULE: %s", firstNonEmpty(compileHint, "Set isRule=true to queue an enforceable rule draft."))

@@ -82,7 +82,7 @@
           <div class="rail-group">
             <div class="rail-group-title">Share &amp; sync</div>
             <div class="rail-links">
-              <a href="#share">Handoff Keys &amp; sync</a>
+              <a href="#share">Clearance KeyRings &amp; sync</a>
               <a href="#creators">Creator exchange</a>
             </div>
           </div>
@@ -112,19 +112,19 @@
 
         <div class="docs-pillars" aria-label="Three core guarantees">
           <a class="docs-pillar" href="#memory">
-            <div class="docs-pillar-kicker">01 · Memory</div>
+            <div class="docs-pillar-kicker">01 · Immutable Memory</div>
             <div class="docs-pillar-title">One memory</div>
-            <div class="docs-pillar-desc">Every agent reads the same Git-versioned notes with &lt;2 ms live code-drift checks.</div>
+            <div class="docs-pillar-desc">Every agent reads the same Git-versioned Memory Fragments with &lt;2 ms live Contextual Drift checks.</div>
           </a>
           <a class="docs-pillar" href="#immune">
-            <div class="docs-pillar-kicker">02 · Rules</div>
+            <div class="docs-pillar-kicker">02 · Policy Graph</div>
             <div class="docs-pillar-title">Can't be poisoned</div>
             <div class="docs-pillar-desc">Deterministic rules outside the AI return strictly <code>PROVEN</code>, <code>DENIED</code>, or <code>UNPROVABLE</code>.</div>
           </a>
           <a class="docs-pillar" href="#secrets">
-            <div class="docs-pillar-kicker">03 · Access Zones</div>
+            <div class="docs-pillar-kicker">03 · Access Lattice</div>
             <div class="docs-pillar-title">Never leaks</div>
-            <div class="docs-pillar-desc"><code>Context</code>, <code>Public</code>, and a separate <code>Vault</code> isolate <code>[!LOCK]</code> secrets and API keys.</div>
+            <div class="docs-pillar-desc"><code>Context</code>, <code>Public</code>, and a separate <code>Vault</code> Access Level isolate <code>[!LOCK]</code> secrets and API keys.</div>
           </a>
         </div>
 
@@ -155,15 +155,15 @@ nektar demo -open</pre>
           <div class="callout">
             <div class="callout-title">$0 forever · Plain Markdown exit · Offline survival</div>
             <p>
-              Local <strong>Memory</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.receipt.json</code>, <code>MemoryPacket</code> JSON, and <code>nektar-lawbook/json</code> snapshots still verify 100% offline in the local Nektar app or <code>nektar verify</code>.
+              Local <strong>Immutable Memory</strong>, <strong>Policy Graph Rules</strong>, offline verification, <strong>Clearance KeyRings</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored <strong>Clock Anchoring</strong> (32-byte anonymous Memory Anchor only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.receipt.json</code> Reconstructive Certificates, <code>MemoryPacket</code> Delegated Graph Instances, and <code>nektar-lawbook/json</code> snapshots still verify 100% offline in the local Nektar app or <code>nektar verify</code>.
             </p>
           </div>
 
           <details class="docs-details">
             <summary>How it fits together: two tiny headless daemons (~22 MB RAM)</summary>
             <ul>
-              <li><strong>Memory (<code>nektar-memory</code>, <code>:18422</code>):</strong> Encrypted Git-versioned notes, &lt;5 ms search, &lt;2 ms code-drift checks, <code>[!LOCK]</code> isolation, Secret Doors, Proof Cards, and 6 MCP tools.</li>
-              <li><strong>Rules (<code>nektar</code>, <code>:18420</code>):</strong> Deterministic rule engine, pre-tool Rules, protected system rules, scoped Handoff Keys, offline verifier, and 3 MCP tools.</li>
+              <li><strong>Immutable Memory (<code>nektar-memory</code>, <code>:18422</code>):</strong> Encrypted Git-versioned Memory Fragments, &lt;5 ms search, &lt;2 ms Contextual Drift checks, <code>[!LOCK]</code> Vault isolation, Secret Doors, <code>MemoryPacket</code> Delegated Graph Instances, and 6 MCP tools.</li>
+              <li><strong>Policy Graph Rules (<code>nektar</code>, <code>:18420</code>):</strong> Deterministic rule engine, pre-tool Rules, protected system rules, scoped Clearance KeyRings, offline verifier, and 3 MCP tools.</li>
             </ul>
             <p><code>nektar mcp</code> combines both into one <strong>9-tool</strong> MCP server over stdio. Keeping storage and rules in separate processes prevents untrusted chat notes from modifying your safety rules.</p>
           </details>
@@ -270,7 +270,7 @@ nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allo
           <h3 id="write-rules">Custom deterministic rules (3 verdicts only)</h3>
           <ul>
             <li><strong><code>PROVEN</code></strong> — Derived from your saved facts and rules, with a standalone proof.</li>
-            <li><strong><code>DENIED</code></strong> — Triggered by a base <code>Public</code> prohibition rule (higher zones can never override base bans).</li>
+            <li><strong><code>DENIED</code></strong> — Triggered by a base <code>Public</code> prohibition rule (higher Access Levels can never override base bans).</li>
             <li><strong><code>UNPROVABLE</code></strong> — Hard silence. Missing facts never turn into a guess.</li>
           </ul>
           <div class="docs-code">
@@ -290,11 +290,11 @@ nektar verify verdict.receipt.json</pre>
           </p>
           <table class="docs-table">
             <thead>
-              <tr><th>Access Zone</th><th><code>zone</code> value</th><th>Who can read it</th><th>What belongs here</th></tr>
+              <tr><th>Access Level</th><th><code>zone</code> value</th><th>Who can read it</th><th>What belongs here</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Context</strong></td><td><code>context</code></td><td>Connected local agents + you</td><td>Everyday private AI context, bugfixes, and human-edited decisions (default zone).</td></tr>
-              <tr><td><strong>Public</strong></td><td><code>public</code></td><td>Safe to share externally</td><td>Reusable Memory-Packs, Proof Cards, and base Rule bans.</td></tr>
+              <tr><td><strong>Context</strong></td><td><code>context</code></td><td>Connected local agents + you</td><td>Everyday private AI context, bugfixes, and human-edited decisions (default level).</td></tr>
+              <tr><td><strong>Public</strong></td><td><code>public</code></td><td>Safe to share externally</td><td>Reusable Delegated Graph Instances (<code>MemoryPacket</code>), Reconstructive Certificates, and base Policy Graph bans.</td></tr>
               <tr><td><strong>Vault</strong></td><td><code>vault</code></td><td>You only (separated tab)</td><td><code>&gt; [!LOCK]</code> secrets and <code>bsecret://</code> keys — hidden from the AI feed, search, chat bots, and exports.</td></tr>
             </tbody>
           </table>
@@ -380,9 +380,9 @@ nektar pr verify</pre>
               <tr><th>Static resource</th><th>Returns</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>nektar://welcome</code></td><td>Starter quickstart notes and active Access Zone names.</td></tr>
+              <tr><td><code>nektar://welcome</code></td><td>Starter quickstart notes and active Access Level names.</td></tr>
               <tr><td><code>nektar://spaces</code></td><td>Compact overview of Memory Spaces and branch heads.</td></tr>
-              <tr><td><code>nektar://hygiene</code></td><td>Workspace drift, stale notes, contradictions, and Vault isolation summary.</td></tr>
+              <tr><td><code>nektar://hygiene</code></td><td>Workspace Contextual Drift, stale fragments, contradictions, and Vault isolation summary.</td></tr>
               <tr><td><code>nektar://rules</code></td><td>Local Rules, fact/rule counts, protected-rule status, and active policy root.</td></tr>
               <tr><td><code>a2ui://nektar/memory</code> · <code>ui://nektar/memory</code></td><td>Universal cross-space Memory &amp; separated Vault UI (A2UI v1.0 + MCP Apps).</td></tr>
             </tbody>
@@ -405,9 +405,9 @@ nektar pr verify</pre>
 
         <!-- 9. Share & sync -->
         <section class="docs-sec" id="share">
-          <h2>Handoff Keys &amp; encrypted sync</h2>
+          <h2>Clearance KeyRings &amp; encrypted sync</h2>
           <p>
-            Share one slice — one project, one topic, one Access Zone, and one epoch window — with an expiring Handoff Key. The Vault is never included.
+            Share one slice — one project Space, one topic Domain, one Access Level, and one epoch window — with an expiring Clearance KeyRing (<code>Privilege-Level Seeds</code>). The Vault is never included.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,context -out handoff.keyring.json
@@ -471,7 +471,7 @@ git push nektar main</pre>
         <section class="docs-sec" id="hub-operators">
           <h2>Host a Hub</h2>
           <p>
-            An optional server for teams or communities: timestamps 32-byte fingerprints, relays encrypted backups/Git syncs, and resolves <code>name@yourdomain</code> handles without ever seeing plaintext private notes.
+            An optional server for teams or communities: performs 0-sat Clock Anchoring of 32-byte Memory Anchors, relays encrypted backups/Git syncs, and resolves <code>name@yourdomain</code> handles without ever seeing plaintext private fragments.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar hub up --domain overlay.example.com
@@ -505,16 +505,17 @@ nektar doctor --mainnet --hub</pre>
               <tr><th>Term</th><th>Meaning</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Memory notes and its Rules.</td></tr>
-              <tr><td><strong>Access Zones</strong></td><td>Three one-word zones: <code>Context</code> (private AI memory + human edits), <code>Public</code> (safe to share &amp; base safety bans), and <code>Vault</code> (separated <code>[!LOCK]</code> &amp; <code>bsecret://</code> secrets).</td></tr>
-              <tr><td><strong>Rules</strong></td><td>The signed set of facts and deterministic rules enforced inside a Space.</td></tr>
-              <tr><td><strong>Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled notes against live files so stale notes are flagged immediately.</td></tr>
-              <tr><td><strong>Proof Bundle</strong></td><td>Signed offline <code>MemoryPacket</code> (<code>.json</code>), JSON Rules snapshot, or <code>.receipt.json</code> file anyone can verify in the local Nektar app or <code>nektar verify</code>.</td></tr>
-              <tr><td><strong>Proof Token</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) linking a verdict or grounded note to exact cited records.</td></tr>
-              <tr><td><strong>Handoff Key</strong></td><td>Expiring key scoped to one Space, Domain, Access Zone, and epoch window without exposing your master key.</td></tr>
+              <tr><td><strong>Immutable Memory</strong></td><td>Append-only, hash-addressed Memory Fragments shared across all connected local AI agents.</td></tr>
+              <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Memory Fragments and its Policy Graph Rules.</td></tr>
+              <tr><td><strong>Access Lattice &amp; Access Levels</strong></td><td>Three one-word Access Levels: <code>Context</code> (private AI memory + human edits), <code>Public</code> (safe to share &amp; base safety bans), and <code>Vault</code> (separated <code>[!LOCK]</code> &amp; <code>bsecret://</code> secrets).</td></tr>
+              <tr><td><strong>Policy Graph (Rules)</strong></td><td>The signed set of facts and deterministic Mangle derivation rules enforced inside a Space.</td></tr>
+              <tr><td><strong>Contextual Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled fragments against live files so stale fragments are flagged immediately.</td></tr>
+              <tr><td><strong>Delegated Graph Instance</strong></td><td>Signed offline <code>MemoryPacket</code> (<code>.json</code>) transferring a verified subgraph across users while preserving immutable Origin and <code>TransferHop</code> lineage.</td></tr>
+              <tr><td><strong>Reconstructive Certificate</strong></td><td>Selective-disclosure proof (<code>nektarr1.*</code> / <code>.receipt.json</code>) binding a verdict or grounded fragment to its Causality Trail and Merkle Inclusion Proofs.</td></tr>
+              <tr><td><strong>Clearance KeyRing</strong></td><td>Expiring key carrying Privilege-Level Seeds scoped to one Space, Domain, Access Level, and epoch window without exposing your master key.</td></tr>
               <tr><td><strong>Secret Door</strong></td><td>Encrypted credential store (<code>bsecret://</code>) replacing pasted API keys with safe <code>{{NAME}}</code> placeholders.</td></tr>
-              <tr><td><strong>Free timestamping</strong></td><td>Default 32-byte fingerprint sent to public Hubs every 20 seconds so history cannot be quietly rewritten (<code>--offline</code> disables it).</td></tr>
-              <tr><td><strong>Device sync</strong></td><td>Opt-in, end-to-end encrypted sync of rules, facts, and notes between your own machines.</td></tr>
+              <tr><td><strong>Clock Anchoring</strong></td><td>Default 32-byte Memory Anchor sent to public Hubs every 20 seconds to establish Consensus-Time so history cannot be quietly rewritten (<code>--offline</code> disables it).</td></tr>
+              <tr><td><strong>Device sync</strong></td><td>Opt-in, end-to-end encrypted sync of rules, facts, and fragment summaries between your own machines.</td></tr>
             </tbody>
           </table>
         </section>
@@ -570,16 +571,16 @@ nektar doctor --mainnet --hub</pre>
         const MCP_BRAIN = [
           {
             name: 'remember',
-            title: 'Save Memory Note',
+            title: 'Save Memory Fragment',
             badge: ['write', 'Write'],
-            desc: 'Save or supersede an encrypted Markdown note. Auto-locks <code>&gt; [!LOCK]</code> blocks.',
+            desc: 'Save or supersede an encrypted Memory Fragment. Auto-locks <code>&gt; [!LOCK]</code> blocks.',
             params: 'text*, space, zone (context|public|vault), path, branch, supersedes, cwd'
           },
           {
             name: 'recall',
-            title: 'Search Memory Notes',
+            title: 'Search Memory Fragments',
             badge: ['ro', 'Read-only'],
-            desc: 'Search across Spaces in &lt;5 ms with automatic &lt;2 ms live code-drift checks and optional graph hops.',
+            desc: 'Search across Spaces in &lt;5 ms with automatic &lt;2 ms live Contextual Drift checks and optional graph hops.',
             params: 'query, space, branch, atCommit, cwd, limit, includeGraph, includeSessions, excludeStale'
           },
           {
@@ -600,14 +601,14 @@ nektar doctor --mainnet --hub</pre>
             name: 'hygiene',
             title: 'Memory Health & Hygiene',
             badge: ['destr', 'Destructive'],
-            desc: 'Drift summary, 5-min undo queue, confirm/refute/forget, offline consolidate, secret-free audit/doors, clients, and paired sync.',
+            desc: 'Contextual Drift summary, 5-min undo queue, confirm/refute/forget, offline consolidate, secret-free audit/doors, clients, and paired sync.',
             params: 'action* (summary|verify_workspace|undo|list_undo|confirm|refute|forget|consolidate|audit|doors|clients|sync), space, seq, captureId, cwd, trigger'
           },
           {
             name: 'handoff',
             title: 'PR Proofs & Session Handoff',
             badge: ['open', 'Open-world'],
-            desc: 'Create PR proof blocks, share/adopt Proof Cards, build boot/paste packets, promote facts to Rules, and issue scoped Handoff Keys.',
+            desc: 'Create PR proof blocks, share/adopt Delegated Graph Instances (MemoryPacket), build boot/paste packets, promote facts to Rules, and issue scoped Clearance KeyRings.',
             params: 'action* (share|share_preview|adopt|boot_packet|paste_packet|handoff_review|promote_to_judge|issue_keyring|list_keyrings|revoke_keyring|simulate_view|rotate_epoch), space, zone, cardSource, targetSpace'
           }
         ];
@@ -615,9 +616,9 @@ nektar doctor --mainnet --hub</pre>
         const MCP_IMMUNE = [
           {
             name: 'rules',
-            title: 'Rules',
+            title: 'Policy Graph Rules',
             badge: ['write', 'Write · RO in strict'],
-            desc: 'List and inspect Rules by <code>space</code>, author facts and deterministic rules across Access Zones, or export signed JSON snapshots.',
+            desc: 'List and inspect Policy Graph Rules by <code>space</code>, author facts and deterministic rules across Access Levels, or export signed JSON snapshots.',
             params: 'action (list|status|schema|state|transitions|add_facts|add_rules|export_json), space, zone, maxZone, atoms, rules, entries, includeRules, includeTransitions'
           },
           {
@@ -668,9 +669,9 @@ nektar doctor --mainnet --hub</pre>
             id: 'proof',
             bin: 'nektar ',
             name: 'proof / share / pr / adopt',
-            roleText: 'Proof Bundles & GitHub PRs',
+            roleText: 'Delegated Graph Instances & GitHub PRs',
             keywords: 'proof share preview bundle packet pr verify init-ci adopt secret scrub',
-            desc: 'Preview Shared vs. Private boundaries, export signed offline MemoryPacket (.json) bundles (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external proof bundles.',
+            desc: 'Preview Shared vs. Private boundaries, export signed offline MemoryPacket (.json) Delegated Graph Instances (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external packets.',
             example: 'nektar share -preview\nnektar pr --md\nnektar adopt fix.packet.json'
           },
           {
@@ -688,16 +689,16 @@ nektar doctor --mainnet --hub</pre>
             name: 'assert / rule / adjudicate / verify',
             roleText: 'Custom rules & offline proofs',
             keywords: 'assert rule adjudicate verify proven denied unprovable receipt mangle audit',
-            desc: 'Save typed facts, add deterministic allow/deny rules, check actions outside the LLM, and verify workspace health, Proof Cards, or proofs offline.',
+            desc: 'Save typed facts, add deterministic allow/deny rules, check actions outside the LLM, and verify workspace health, Reconstructive Certificates, or MemoryPackets offline.',
             example: 'nektar assert -space finance -atom \'tx_limit("eur", 5000)\' -atom \'spend_request("a1", "eur", 4500)\'\nnektar verify verdict.receipt.json'
           },
           {
             id: 'clearance',
             bin: 'nektar ',
             name: 'clearance / ledger export',
-            roleText: 'Scoped Handoff Keys',
+            roleText: 'Scoped Clearance KeyRings',
             keywords: 'clearance keyring export snapshot scoped epoch domain zone space',
-            desc: 'Issue expiring keys scoped to one Space, Domain, Access Zone (Public / Context), and epoch window — never the Vault.',
+            desc: 'Issue expiring Clearance KeyRings scoped to one Space, Domain, Access Level (Public / Context), and epoch window — never the Vault.',
             example: 'nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,context -out handoff.keyring.json'
           },
           {
@@ -724,7 +725,7 @@ nektar doctor --mainnet --hub</pre>
             name: 'mcp / up / down / status / doctor / eval',
             roleText: 'Daemon, MCP & evals',
             keywords: 'mcp up down serve status doctor eval poison recall ops backup 18420 18422',
-            desc: 'Run the unified 9-tool stdio MCP bridge, manage background daemons, inspect timestamping health, and run offline poisoning/recall benchmarks.',
+            desc: 'Run the unified 9-tool stdio MCP bridge, manage background daemons, inspect Clock Anchoring health, and run offline poisoning/recall benchmarks.',
             example: 'nektar mcp\nnektar status\nnektar eval poison'
           },
           {
@@ -741,10 +742,10 @@ nektar doctor --mainnet --hub</pre>
         const REST_ROWS = [
           ['GET /, /v1/health, /readyz, /v1/status', 'Headless status and readiness probes on :18420 and :18422.'],
           ['POST /mcp', 'Streamable HTTP MCP endpoint (:18420 Rules, :18422 Memory; unified via nektar mcp).'],
-          ['GET /v1/spaces, /v1/hygiene/summary, POST /v1/remember, /v1/recall', 'Memory Spaces, drift hygiene, search, and notes (:18422).'],
-          ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Proof Cards and automatic work-proof promotion (:18422).'],
-          ['GET|POST /v1/lawbook/{space}/*, POST /v1/adjudicate', 'Rules state, facts/rules, scoped snapshot exports, and deterministic verdicts (:18420).'],
-          ['POST /v1/verify/*, GET /v1/verify/{token}', 'Stateless offline verification for tokens, .receipt.json bundles, and signed snapshots.'],
+          ['GET /v1/spaces, /v1/hygiene/summary, POST /v1/remember, /v1/recall', 'Memory Spaces, Contextual Drift checks, search, and fragments (:18422).'],
+          ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Delegated Graph Instances (MemoryPacket) and automatic work-proof promotion (:18422).'],
+          ['GET|POST /v1/lawbook/{space}/*, POST /v1/adjudicate', 'Policy Graph Rules state, facts/rules, scoped snapshot exports, and deterministic verdicts (:18420).'],
+          ['POST /v1/verify/*, GET /v1/verify/{token}', 'Stateless offline verification for tokens, .receipt.json Reconstructive Certificates, and signed snapshots.'],
           ['GET /v1/sync/status, POST /v1/sync/now', 'Check paired device sync state or trigger sync across already-paired devices (:18420).'],
           ['POST /v1/brain/*, GET|POST /v1/doors/{space}/*', 'Note consolidation, signed handoffs, and Secret Door status (:18422).']
         ];

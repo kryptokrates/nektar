@@ -49,7 +49,7 @@ func TestStreamingChannelVoucherDualSidedMinMeterAndReplayRejection(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	mw := vs.MeteredAdjudicateMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	mw := vs.MeteredAdjudicateMiddlewareWithValidator(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"verdict":"PROVEN"}`))
 	}))

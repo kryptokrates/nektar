@@ -80,16 +80,16 @@ func TestCustodyBackendEndToEndOverIPC(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	// 1. Working Memory KeyRing mint returns 200.
+	// 1. Context Access Level KeyRing mint returns 200.
 	wmReq := lattice.KeyRingRequest{
 		ExpiresAt: time.Now().Add(time.Hour).Unix(),
 		Grants:    []lattice.KeyRingGrantRequest{{Shard: "default", AllowedTiers: []int{0, 25}, MinEpoch: 0, MaxEpoch: 64}},
 	}
 	if code, out := post("/signer/v1/mint-keyring", signer.MintKeyRingRequest{Request: wmReq}); code != http.StatusOK || out["ok"] != true {
-		t.Fatalf("Working Memory mint failed: %d %v", code, out)
+		t.Fatalf("Context KeyRing mint failed: %d %v", code, out)
 	}
 
-	// 2. Unsigned Locked Vault KeyRing mint returns 403.
+	// 2. Unsigned Vault Access Level KeyRing mint returns 403.
 	lvReq := lattice.KeyRingRequest{
 		ExpiresAt: time.Now().Add(time.Hour).Unix(),
 		Grants:    []lattice.KeyRingGrantRequest{{Shard: "default", AllowedTiers: []int{80}, MinEpoch: 0, MaxEpoch: 64}},

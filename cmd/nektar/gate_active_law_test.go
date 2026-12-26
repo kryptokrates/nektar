@@ -54,8 +54,8 @@ func TestPromotedFragmentMechanicallyBlocksDisobeyingGateToolCall(t *testing.T) 
 	}
 	t.Cleanup(func() { mem.Close() })
 
-	// Working Memory (Tier 25) tries to allow all shell commands, while a promoted Memory Fragment
-	// (`project/nektar#42`) commits a base Public-zone (Tier 0) Rule prohibition.
+	// Context Access Level (Tier 25) tries to allow all shell commands, while a promoted Memory Fragment
+	// (`project/nektar#42`) commits a base Public-level (Tier 0) Rule prohibition.
 	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "safety",
 		Tier:   25,
@@ -64,7 +64,7 @@ func TestPromotedFragmentMechanicallyBlocksDisobeyingGateToolCall(t *testing.T) 
 			`allow_tool(P, "shell", T) :- req_tool(P, "shell", T).`,
 		},
 	}); err != nil {
-		t.Fatalf("CommitRules Working Memory allow: %v", err)
+		t.Fatalf("CommitRules Context allow: %v", err)
 	}
 
 	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{

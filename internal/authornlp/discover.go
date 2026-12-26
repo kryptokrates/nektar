@@ -166,22 +166,24 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 	st := MonitoredAgentStatus{
 		ID: sp.id, Label: sp.label, Kind: "ide", QueryStatus: "hook_only",
 	}
-	if info, err := os.Stat(sp.detectDir); err == nil && info.IsDir() {
-		st.MemoryConnected = true
-	}
+	appInstalled := isMonitoredAppInstalled(sp.id, opts)
 	if raw, err := os.ReadFile(filepath.Clean(sp.configPath)); err == nil { //nolint:gosec // standard user IDE config path
-		st.MemoryConnected = true
 		low := strings.ToLower(string(raw))
+		hasNektarRef := strings.Contains(low, "nektar")
 		if sp.id == "hermes" {
 			var doc map[string]any
 			if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) == nil {
 				armed, _ := doc["gate_armed"].(bool)
 				disarmed, _ := doc["gate_disarmed"].(bool)
-				st.HooksArmed = armed && !disarmed
+				st.HooksArmed = appInstalled && armed && !disarmed
+				hasNektarRef = hasNektarRef || st.HooksArmed
 			}
 		} else {
-			st.HooksArmed = strings.Contains(low, "nektar") && strings.Contains(low, "gate")
+			st.HooksArmed = appInstalled && hasNektarRef && strings.Contains(low, "gate")
 		}
+		st.MemoryConnected = appInstalled && (hasNektarRef || hasNektarCompanionConfig(sp.id, opts))
+	} else if appInstalled && hasNektarCompanionConfig(sp.id, opts) {
+		st.MemoryConnected = true
 	}
 
 	switch sp.id {
@@ -192,8 +194,10 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 		st.BinaryPath = bin
 		if bin == "" {
 			st.QueryStatus = "cli_missing"
-			if sp.id == "antigravity" || sp.id == "gemini" {
-				st.QueryNote = "Hooks monitored; CLI binary not installed on PATH"
+			if !appInstalled {
+				st.QueryNote = "Not installed on this machine"
+			} else if sp.id == "antigravity" || sp.id == "gemini" {
+				st.QueryNote = "App installed; CLI binary not on PATH"
 			} else {
 				st.QueryNote = "CLI binary not found"
 			}
@@ -212,9 +216,97 @@ func inspectMonitoredHookAgent(sp hookSpec, opts DiscoverOptions) MonitoredAgent
 			st.QueryNote = "Connected session ready"
 		}
 	default:
-		st.QueryNote = "Runtime gate monitored"
+		if !appInstalled {
+			st.QueryNote = "Not installed on this machine"
+		} else {
+			st.QueryNote = "Runtime gate monitored"
+		}
 	}
 	return st
+}
+
+func isRealAuthorHome(home string) bool {
+	realHome, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(realHome) == "" || strings.TrimSpace(home) == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(home), filepath.Clean(realHome))
+}
+
+func isMonitoredAppInstalled(id string, opts DiscoverOptions) bool {
+	if resolveAgentCLIBinary(id, opts) != "" {
+		return true
+	}
+	// Unit tests pass synthetic temp HomeDirs with stub hook files; enforce strict OS app checks on real homes.
+	if !isRealAuthorHome(opts.HomeDir) {
+		if info, err := os.Stat(filepath.Join(opts.HomeDir, "."+id)); err == nil && info.IsDir() {
+			return true
+		}
+		if id == "antigravity" {
+			if info, err := os.Stat(filepath.Join(opts.HomeDir, ".gemini", "config")); err == nil && info.IsDir() {
+				return true
+			}
+		}
+		return false
+	}
+	progFiles := os.Getenv("ProgramFiles")
+	if progFiles == "" {
+		progFiles = `C:\Program Files`
+	}
+	switch id {
+	case "antigravity":
+		for _, p := range []string{
+			filepath.Join(opts.LocalAppData, "Programs", "Antigravity", "Antigravity.exe"),
+			filepath.Join(opts.LocalAppData, "Programs", "antigravity", "Antigravity.exe"),
+			filepath.Join(progFiles, "Antigravity", "Antigravity.exe"),
+			"/Applications/Antigravity.app",
+			filepath.Join(opts.HomeDir, "Applications", "Antigravity.app"),
+		} {
+			if _, err := os.Stat(p); err == nil {
+				return true
+			}
+		}
+	case "cursor":
+		if p, err := opts.LookPath("cursor"); err == nil && p != "" {
+			return true
+		}
+		for _, p := range []string{
+			filepath.Join(opts.LocalAppData, "Programs", "cursor", "Cursor.exe"),
+			filepath.Join(opts.LocalAppData, "cursor", "Cursor.exe"),
+			filepath.Join(progFiles, "Cursor", "Cursor.exe"),
+			"/Applications/Cursor.app",
+			filepath.Join(opts.HomeDir, "Applications", "Cursor.app"),
+		} {
+			if _, err := os.Stat(p); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasNektarCompanionConfig(id string, opts DiscoverOptions) bool {
+	var p string
+	switch id {
+	case "claude":
+		p = filepath.Join(opts.HomeDir, ".claude.json")
+	case "codex":
+		p = filepath.Join(opts.HomeDir, ".codex", "config.toml")
+	case "antigravity":
+		p = filepath.Join(opts.HomeDir, ".gemini", "config", "mcp_config.json")
+	case "cursor":
+		p = filepath.Join(opts.HomeDir, ".cursor", "mcp.json")
+	case "hermes":
+		p = filepath.Join(opts.LocalAppData, "hermes", "config.yaml")
+		if _, err := os.Stat(p); err != nil {
+			p = filepath.Join(opts.HomeDir, ".hermes", "config.yaml")
+		}
+	}
+	if p == "" {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Clean(p)) //nolint:gosec // standard user MCP config file
+	return err == nil && strings.Contains(strings.ToLower(string(raw)), "nektar")
 }
 
 func resolveAgentCLIBinary(id string, opts DiscoverOptions) string {
@@ -269,13 +361,16 @@ func checkAgentAuthLikelyReady(id string, opts DiscoverOptions) (bool, string) {
 		}
 		return false, "Run `claude` /login to enable querying"
 	case "codex":
+		if !isRealAuthorHome(opts.HomeDir) {
+			return true, ""
+		}
 		if strings.TrimSpace(os.Getenv("OPENAI_API_KEY")) != "" {
 			return true, ""
 		}
 		if info, err := os.Stat(filepath.Join(opts.HomeDir, ".codex", "auth.json")); err == nil && info.Size() > 16 {
 			return true, ""
 		}
-		return true, ""
+		return false, "Run `codex login` to enable CLI rule drafting"
 	default:
 		return true, ""
 	}

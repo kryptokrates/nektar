@@ -16,6 +16,7 @@ import (
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-frontend/localapp"
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/connprobe"
 	"github.com/kryptokrates/nektar/internal/glasswall"
 
 	"github.com/kryptokrates/nektar-core/protocol"
@@ -134,16 +135,19 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 	}
 	cfg.ConnectAgent = func(ctx context.Context, agentID string) (string, error) {
 		setupArgs := []string{"setup", "--json"}
-		if clean := strings.TrimSpace(agentID); clean != "" {
+		clean := strings.TrimSpace(agentID)
+		if clean != "" {
 			setupArgs = append(setupArgs, clean)
 		}
 		if _, err := runSelfCLICaptured(ctx, setupArgs...); err != nil {
 			return "", err
 		}
-		if clean := strings.TrimSpace(agentID); clean != "" {
-			return "Connected & protected " + clean, nil
+		selfExe, _ := os.Executable()
+		connprobe.PinInstalledClientExecutables("", selfExe, findLocalMemoryCompanionBinary(selfExe), clean)
+		if clean != "" {
+			return "Connected and verified " + clean, nil
 		}
-		return "Connected & protected detected AI agents", nil
+		return "Connected and verified installed AI agents", nil
 	}
 	runRuleCheck := func(ctx context.Context, space, tool, input string) (localapp.RuleTestResult, error) {
 		out, err := runSelfCLICaptured(ctx, cli.BuildTestRuleArgsWithTool(input, tool, space, effNet, opts.DataDir)...)
@@ -270,7 +274,7 @@ func applyLocalRuleMode(dataDir string, mode localapp.RuleMode, freezeArg string
 	if mode == localapp.ModeOffline {
 		if strings.EqualFold(strings.TrimSpace(freezeArg), "off") || strings.EqualFold(strings.TrimSpace(freezeArg), "online") {
 			_ = os.Remove(offlineSentinel)
-			return "Online mode: free 32-byte Hub timestamping resumed", nil
+			return "Online mode: free 32-byte Hub Clock Anchoring resumed", nil
 		}
 		if err := os.MkdirAll(filepath.Dir(offlineSentinel), 0o700); err != nil {
 			return "", err
@@ -335,7 +339,7 @@ func runInteractiveHomeOpts(opts cli.RootOptions) error {
 func runInteractiveHome(args []string) error {
 	fs := flag.NewFlagSet("nektar", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
-	tabFlag := fs.String("tab", "", "Initial sheet (live|memory|rules|proofs|agents)")
+	tabFlag := fs.String("tab", "", "Initial sheet (live|memory|vault|rules|proofs|wallet|agents)")
 	trayOnly := fs.Bool("tray", false, "Start minimized in the Windows System Tray")
 	openUI := fs.Bool("open", false, "Open the native Nektar Control Panel window")
 	refresh := fs.Duration("refresh", 5*time.Second, "Auto-refresh interval")

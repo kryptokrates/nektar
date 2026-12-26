@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/cli"
+	"github.com/kryptokrates/nektar/internal/connprobe"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -99,6 +100,13 @@ Flags:
 		cmd.Env = env
 		if raw, cErr := cmd.Output(); cErr == nil {
 			_ = json.Unmarshal(raw, &memSetupOut)
+		}
+		if !*dryRun {
+			targetFilter := ""
+			if len(pos) == 1 && pos[0] != "auto" {
+				targetFilter = pos[0]
+			}
+			connprobe.PinInstalledClientExecutables(strings.TrimSpace(*homeFlag), selfExe, compBin, targetFilter)
 		}
 	}
 

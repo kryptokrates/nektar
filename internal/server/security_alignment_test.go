@@ -84,7 +84,7 @@ func TestLawBookRoutesAndPoolEvaluateEnforceOperatorAuthAndCheckoutToken(t *test
 		}
 	}
 
-	// 2. Non-operator /schema request asking for maxTier=100 MUST be clamped to <= 25 (no Locked Vault leak).
+	// 2. Non-operator /schema request asking for maxTier=100 MUST be clamped to <= 25 (no Vault Access Level leak).
 	reqSc, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/lawbook/sec/schema?maxTier=100", nil)
 	reqSc.Header.Set("Authorization", "Bearer "+dockTok)
 	respSc, err := ts.Client().Do(reqSc)

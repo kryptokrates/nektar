@@ -1,5 +1,5 @@
-// Command nektar-signer is the isolated §7 custody daemon (arXiv:2506.13246) holding wallet
-// master keys, Locked Vault decryption, KeyRing minting, and BSV signing outside nektar-memory.
+// Command nektar-signer is the isolated §7 custody daemon (arXiv:2506.13246v1) holding wallet
+// master keys, Vault Access Level decryption, Clearance KeyRing minting, and BSV signing outside nektar-memory.
 // Default build is pure-Go CGO_ENABLED=0; optional -tags libsecp256k1 links exclusively here.
 package main
 

@@ -55,8 +55,8 @@ func TestTieredMonotonicityRejectsHigherTierBanTriggerFactsAndAllowsNegatedAllow
 		t.Fatalf("expected positive allowlist fact negated in L0 forbid rule to be allowed at Tier 25, got %v", err)
 	}
 
-	// 4. Tier-25 Working Memory domain facts are allowed when all allow paths fire at Tier >= 25,
-	//    but hiding a ban trigger at Tier 80 (Locked Vault) above a Tier-25 allow path MUST be rejected!
+	// 4. Tier-25 Context domain facts are allowed when all allow paths fire at Tier >= 25,
+	//    but hiding a ban trigger at Tier 80 (Vault) above a Tier-25 allow path MUST be rejected!
 	err = ValidateTieredMonotonicityClosure(
 		map[int][]string{
 			25: {`request_action("hermes", "rm_rf_root")`, `dangerous_action("rm_rf_root")`},

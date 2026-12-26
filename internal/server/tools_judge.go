@@ -20,8 +20,8 @@ import (
 
 // --- 3 Memory-First Rules MCP Tools (default "judge" profile) ---
 type MCPAssertFactEntry struct {
-	Zone        string                        `json:"zone,omitempty" jsonschema:"Access Zone: public | context | vault"`
-	Tier        int                           `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Context, 80=Vault)"`
+	Zone        string                        `json:"zone,omitempty" jsonschema:"Access Level: public | context | vault"`
+	Tier        int                           `json:"tier,omitempty" jsonschema:"Access Level (0=Public / base bans, 25=Context, 80=Vault)"`
 	Domain      string                        `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                        `json:"path,omitempty" jsonschema:"Optional logical Git path"`
 	Atoms       []string                      `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms"`
@@ -35,8 +35,8 @@ type MCPAssertFactInput struct {
 	Space       string                        `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
 	Ledger      string                        `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard       string                        `json:"shard,omitempty" jsonschema:"Alias for space"`
-	Zone        string                        `json:"zone,omitempty" jsonschema:"Access Zone: public | context | vault"`
-	Tier        int                           `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Context, 80=Vault)"`
+	Zone        string                        `json:"zone,omitempty" jsonschema:"Access Level: public | context | vault"`
+	Tier        int                           `json:"tier,omitempty" jsonschema:"Access Level (0=Public / base bans, 25=Context, 80=Vault)"`
 	Domain      string                        `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                        `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
 	Atoms       []string                      `json:"atoms,omitempty" jsonschema:"PRIMARY: strict ground Mangle Datalog atoms, e.g. [\"allergy(\\\"maya\\\", \\\"penicillin\\\")\", \"med_request(\\\"maya\\\", \\\"ibuprofen\\\", 400)\"] (raw prose rejected)"`
@@ -50,7 +50,7 @@ type MCPAssertFactInput struct {
 }
 type MCPCommitRuleEntry struct {
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default) | policy"`
-	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | context | vault"`
+	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Level: public | context | vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0..100)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
@@ -67,7 +67,7 @@ type MCPCommitRuleInput struct {
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
-	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | context | vault"`
+	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Level: public | context | vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier for Horn clauses (0..100)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
@@ -106,7 +106,7 @@ type MCPAdjudicateInput struct {
 	QueryFacts            []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated without persisting them"`
 	Queries               []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Rules snapshot (or paid external Hub offer)"`
 	KeyRing               map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
-	MaxZone               string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Zone ceiling: public | context | vault"`
+	MaxZone               string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Level ceiling: public | context | vault"`
 	MaxTier               *int                     `json:"maxTier,omitempty" jsonschema:"Optional operator-only CLKA tier ceiling (e.g. 25 excludes Tier 80 secrets via a real GGM KeyRing); rejected for delegated agents"`
 	AtAnchor              *int64                   `json:"atAnchor,omitempty" jsonschema:"Optional historical anchor batch N for deterministic time-travel replay"`
 	PolicyPrincipal       *policy.Principal        `json:"policyPrincipal,omitempty" jsonschema:"Optional PolicyDAG principal"`
@@ -137,7 +137,7 @@ type MCPLedgerInput struct {
 	Category           string                    `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
 	AdjudicateURL      string                    `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
 	Tunnel             bool                      `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
-	MaxPublicTier      *int                      `json:"maxPublicTier,omitempty" jsonschema:"Highest Access Zone reachable by external paid callers (default: 0 Public; 25 Context; Vault >= 80 rejected)"`
+	MaxPublicTier      *int                      `json:"maxPublicTier,omitempty" jsonschema:"Highest Access Level reachable by external paid callers (default: 0 Public; 25 Context; Vault >= 80 rejected)"`
 	VerdictPriceSats   uint64                    `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer or deploy_rulebook)"`
 	ABoxMode           string                    `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer or deploy_rulebook"`
 	TTLSeconds         int64                     `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer or deploy_rulebook)"`

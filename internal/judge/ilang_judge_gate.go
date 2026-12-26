@@ -31,7 +31,7 @@ const (
 	defaultILangGrantTTL = 5 * 60 // 5-minute single-use window after operator approval
 )
 
-// ErrProvenanceSignatureRequired is returned when a Working Memory Space sync (`soul/soul.md` / `memory/*.md`)
+// ErrProvenanceSignatureRequired is returned when a Context Space sync (`soul/soul.md` / `memory/*.md`)
 // attempts to install L0 `::BOUNDARY`, `::EXCLUDE`, `::RULE`, or `::POLICY` blocks without a valid BRC-100
 // Owner ECDSA signature verified directly by the Rules (Trap 3).
 var ErrProvenanceSignatureRequired = errors.New("ERR_PROVENANCE_SIGNATURE_REQUIRED: Space-to-Judge L0 boundary/rule sync requires a valid BRC-100 Owner signature on every governance block")
@@ -56,8 +56,8 @@ func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilan
 	if s == nil || s.db == nil || unit == nil || strings.TrimSpace(src) == "" {
 		return
 	}
-	// Security invariant (C-04): Locked Vault (tier >= 80) and ::POLICY raw .ilang NEVER persist in KV or export.
-	// Working Memory (0 < tier < 80) is sealed via GGM CLKA at rest so zero plaintext resides in unencrypted KV
+	// Security invariant (C-04): Vault (tier >= 80) and ::POLICY raw .ilang NEVER persist in KV or export.
+	// Context (0 < tier < 80) is sealed via GGM CLKA at rest so zero plaintext resides in unencrypted KV
 	// and scoped KeyRing exports unlock ONLY bindings granted by the caller's KeyRing.
 	if tier >= 80 || len(unit.PolicyDAGRules) > 0 {
 		return
@@ -277,7 +277,7 @@ func (s *Service) CompileILangForShard(shard, src string, tier int) (*ilangcore.
 	})
 }
 
-// SyncSpaceILangInput carries raw Working Memory iLang/Markdown text + OwnerPubHex across the Glass Wall
+// SyncSpaceILangInput carries raw Context iLang/Markdown text + OwnerPubHex across the Glass Wall
 // so the Rules verifies BRC-100 Owner ECDSA signatures itself (never trusting nektar-memory to pre-verify).
 type SyncSpaceILangInput struct {
 	Shard       string `json:"shard"`

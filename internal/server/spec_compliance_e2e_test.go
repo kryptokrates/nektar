@@ -157,7 +157,7 @@ func TestSpecCompliance_DefaultImmuneGate_HubTunneledLiveBRC105Oracle_AndThreePa
 		t.Fatalf("QueryPaidHubOffer over reverse tunnel failed: res=%+v err=%v", paidRes, err)
 	}
 
-	// Seller's Locked Vault (tier 80) secret MUST remain completely sealed even to a paying external BRC-105 caller!
+	// Seller's Vault Access Level (tier 80) secret MUST remain completely sealed even to a paying external BRC-105 caller!
 	secretProbe, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       mockHub.URL,
 		OfferID:      offer.ID,
@@ -168,6 +168,6 @@ func TestSpecCompliance_DefaultImmuneGate_HubTunneledLiveBRC105Oracle_AndThreePa
 		},
 	})
 	if err != nil || secretProbe == nil || secretProbe.Verdict != "UNPROVABLE" {
-		t.Fatalf("SECURITY FAILURE: Locked Vault secret was not sealed (UNPROVABLE) on live BRC-105 oracle: res=%+v err=%v", secretProbe, err)
+		t.Fatalf("SECURITY FAILURE: Vault secret was not sealed (UNPROVABLE) on live BRC-105 oracle: res=%+v err=%v", secretProbe, err)
 	}
 }

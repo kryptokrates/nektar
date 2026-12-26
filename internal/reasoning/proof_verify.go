@@ -130,7 +130,7 @@ func CheckNotEntailed(facts []string, rules []string, positiveAtom string) error
 		if trimmed == "" {
 			continue
 		}
-		predHead := trimmed
+		var predHead string
 		if idx := strings.IndexByte(trimmed, '('); idx > 0 {
 			predHead = trimmed[:idx]
 		} else {

@@ -124,7 +124,7 @@ func runGlassWallStatus(ctx context.Context, args []string, deps CLIDeps) error 
 		}
 		_, _ = fmt.Fprintf(deps.Stdout, "  %-12s  %-20s  mode=%-9s  default=%-9s  learn=%s\n", r.Agent, r.Zone, r.Mode, r.Default, learnStr)
 	}
-	_, _ = fmt.Fprintln(deps.Stdout, "  crown-jewels  Always Strict         mode=strict     (Locked Vault, wallet caps, Authority, exports)")
+	_, _ = fmt.Fprintln(deps.Stdout, "  crown-jewels  Always Strict         mode=strict     (Vault Access Level, wallet caps, Authority, exports)")
 	return nil
 }
 

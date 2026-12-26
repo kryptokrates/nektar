@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/authornlp"
+	"github.com/kryptokrates/nektar/internal/connprobe"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
@@ -17,6 +18,8 @@ func (a *App) registerTypeaheadRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/rules/schema", a.withAuth(http.HandlerFunc(a.handleRulesSchema)))
 	mux.Handle("POST /v1/ilang/typeahead", a.withAuth(http.HandlerFunc(a.handleILangTypeahead)))
 	mux.Handle("GET /v1/authornlp/backends", a.withAuth(http.HandlerFunc(a.handleAuthorNLPBackends)))
+	mux.Handle("GET /v1/connections", a.withAuth(http.HandlerFunc(connprobe.HandleHTTPConnections)))
+	mux.Handle("POST /v1/connections/test", a.withAuth(http.HandlerFunc(connprobe.HandleHTTPConnections)))
 	mux.Handle("GET /v1/rules/overview", a.withAuth(http.HandlerFunc(a.handleRulesOverview)))
 	mux.Handle("GET /v1/rules/bundle", a.withOperatorAuth(http.HandlerFunc(a.handleExportRulesBundle)))
 	mux.Handle("POST /v1/rules/bundle/import", a.withOperatorAuth(http.HandlerFunc(a.handleImportRulesBundle)))

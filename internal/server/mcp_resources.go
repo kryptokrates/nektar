@@ -329,7 +329,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://memory/{space}/fragments",
 		Name:        "Space Fragment Stream",
-		Description: "Immutable hash-addressed Memory Fragments (space#seq, HDP, Access Zone, Domain, Epoch) in a Space.",
+		Description: "Immutable hash-addressed Memory Fragments (space#seq, HDP, Access Level, Domain, Epoch) in a Space.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		memName := extractMemoryFromResourceURI(req.Params.URI, "/fragments")

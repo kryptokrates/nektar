@@ -19,8 +19,6 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
-
-	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // FundToolInput drives the `fund` / `node(action=fund)` tool across MCP, REST, and CLI.
@@ -70,36 +68,11 @@ func (tb *Toolbox) ExecFund(ctx context.Context, in FundToolInput) (map[string]a
 			refreshAnchorsErr = rErr.Error()
 		}
 	}
-	bal, _ := ch.Balance(ctx)
-	spentToday, maxDay, maxFee, txCount := ch.SpendGuard().Stats()
-	out := map[string]any{
-		"network":         ch.Network(),
-		"identityPub":     ch.IdentityPubHex(),
-		"address":         addr,
-		"balanceSats":     bal.SpendableSats,
-		"confirmedSats":   bal.ConfirmedSats,
-		"unprovenSats":    bal.UnprovenSats,
-		"reservedSats":    bal.ReservedSats,
-		"utxos":           bal.SpendableCount,
-		"fuelCount":       bal.FuelCount,
-		"reserveCount":    bal.ReserveCount,
-		"defaultCount":    bal.DefaultCount,
-		"feeRateSatPerKB": ch.FeeRateSatPerKB(ctx),
-		"syncedAdded":     syncedAdded,
-		"syncedProved":    syncedProved,
-		"upgradedAnchors": upgradedAnchors,
-		"spendGuard": map[string]any{
-			"spentToday": spentToday,
-			"maxPerDay":  maxDay,
-			"maxFee":     maxFee,
-			"txCount":    txCount,
-		},
-	}
-	if addr != "" {
-		if qrSVG, qErr := sysutil.RenderQRSVG("bitcoin:" + addr); qErr == nil && qrSVG != "" {
-			out["qrSvg"] = qrSVG
-		}
-	}
+	out := tb.BuildWalletSnapshot(ctx, true)
+	out["address"] = addr
+	out["syncedAdded"] = syncedAdded
+	out["syncedProved"] = syncedProved
+	out["upgradedAnchors"] = upgradedAnchors
 	if refreshAnchorsErr != "" {
 		out["refreshAnchorProofsError"] = refreshAnchorsErr
 	}

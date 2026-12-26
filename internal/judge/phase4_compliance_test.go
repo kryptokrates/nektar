@@ -59,13 +59,9 @@ func TestPhase4UnifiedPolicyDAGAndDeonticProhibition(t *testing.T) {
 		t.Fatalf("expected signed PolicyEdgeCommitment lineage, got %+v", polRec)
 	}
 
-	// 3. Retired commercial "sell" action is denied by default; deontic prohibition blocks "disclose" even when PolicyDAG permits!
+	// 3. Deontic prohibition blocks "disclose" even when PolicyDAG permits!
 	contractor := policy.Principal{Type: "ExternalVendor", ID: "vendor:acme", Level: 50}
 	res := policy.Resource{Type: "Fragment", ID: "sales#1", Level: 10, Shard: "sales", Class: "fact", Distilled: true}
-	decSell, err := svc.AuthorizeSell(contractor, res, false)
-	if err != nil || decSell.Allow {
-		t.Fatalf("expected default PolicyDAG to deny retired AuthorizeSell, got dec=%+v err=%v", decSell, err)
-	}
 	decBefore, err := svc.AuthorizeAction(contractor, "disclose", res)
 	if err != nil || !decBefore.Allow {
 		t.Fatalf("expected AuthorizeAction(disclose) to allow distilled fragment before deontic prohibition, got dec=%+v err=%v", decBefore, err)

@@ -125,7 +125,7 @@ func goldenRecallEvalNotes() []goldenEvalNote {
 		{12, 25, "env/workstation.md", "Configured zsh dotfiles, tmux bindings, and the Obsidian Nektar plugin on the macOS laptop workstation.", false, false},
 		{13, 25, "ux/interviews.md", "Customer interviews flagged onboarding friction and confusing install copy on the website landing card.", false, false},
 		{14, 25, "memory/deleted_webhook.md", "Legacy webhook retry loop in deleted_legacy_webhook.go for double billing.", true, false},
-		{15, 80, "vault/secret_lock.md", "Locked Vault [!LOCK] executive payroll IBAN and Stripe live secret rotation instructions for HandleStripeWebhook and VerifySessionCookie.", false, false},
+		{15, 80, "vault/secret_lock.md", "Vault [!LOCK] executive payroll IBAN and Stripe live secret rotation instructions for HandleStripeWebhook and VerifySessionCookie.", false, false},
 	}
 }
 

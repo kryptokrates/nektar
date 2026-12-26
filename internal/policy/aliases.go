@@ -1,8 +1,6 @@
 package policy
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -26,10 +24,7 @@ var (
 	MakeReceipt           = guard.MakeReceipt
 )
 
-const (
-	maxCachedPolicyDAGs   = 64
-	maxLevelIsolationSpan = 10000
-)
+const maxCachedPolicyDAGs = 64
 
 var (
 	policyDAGCache, _       = lru.New[string, *PolicyDAG](maxCachedPolicyDAGs)
@@ -89,11 +84,6 @@ func Canonicalize(name, text string) (*PolicyCommitment, error) {
 	return &out, nil
 }
 
-// Authorize evaluates a Mangle PolicyDAG text document on (principal, action, resource).
-func Authorize(policyText string, principal Principal, action string, resource Resource) (Decision, error) {
-	return AuthorizeWithContextMap(policyText, principal, action, resource, nil)
-}
-
 // AuthorizeWithContextMap evaluates a Mangle PolicyDAG text document with optional string context attributes.
 func AuthorizeWithContextMap(
 	policyText string,
@@ -114,60 +104,4 @@ func AuthorizeWithContextMap(
 		return Decision{Allow: false, Reasons: []string{"mangle-policy-dag-deny"}}, nil
 	}
 	return Decision{Allow: true}, nil
-}
-
-// AuthorizeSell evaluates Action="sell" under fail-closed PolicyDAG rules enforcing resource.Distilled == true
-// and blocking private code-*/repo-* shards unless explicit operator allowRawOverride is supplied.
-func AuthorizeSell(policyText string, principal Principal, resource Resource, allowRawOverride bool) (Decision, error) {
-	if !allowRawOverride {
-		sh := strings.ToLower(strings.TrimSpace(resource.Shard))
-		if strings.HasPrefix(sh, "code-") || strings.HasPrefix(sh, "repo-") {
-			return Decision{Allow: false, Reasons: []string{"private-code-shard-sell-forbidden"}}, nil
-		}
-	}
-	ctxAttrs := map[string]string{
-		"allowRawOverride": strconv.FormatBool(allowRawOverride),
-	}
-	return AuthorizeWithContextMap(policyText, principal, "sell", resource, ctxAttrs)
-}
-
-// ProveLevelIsolation verifies structural level dominance via ProvePolicyDAGLevelIsolation
-// and sweeps [minLevel, fragmentLevel) across read/disclose probes to prove no lower-clearance
-// principal can derive access to fragmentLevel (Paper §14).
-func ProveLevelIsolation(policyText string, minLevel, fragmentLevel int64) (ok bool, checked, violations int, err error) {
-	if minLevel >= fragmentLevel {
-		return false, 0, 0, fmt.Errorf("policy: invalid level isolation range [%d, %d)", minLevel, fragmentLevel)
-	}
-	if fragmentLevel-minLevel > maxLevelIsolationSpan {
-		return false, 0, 0, fmt.Errorf("policy: level isolation span %d exceeds max %d", fragmentLevel-minLevel, maxLevelIsolationSpan)
-	}
-	dag, err := CompilePolicyDAGText(policyText)
-	if err != nil {
-		return false, 0, 0, err
-	}
-	if isoErr := ProvePolicyDAGLevelIsolation(dag); isoErr != nil {
-		violations++
-	}
-	res := Resource{
-		Type:      "Fragment",
-		ID:        "f",
-		Level:     fragmentLevel,
-		Shard:     "s",
-		Class:     "c",
-		Distilled: true,
-	}
-	for lvl := minLevel; lvl < fragmentLevel; lvl++ {
-		pr := Principal{Type: "Agent", ID: "probe", Level: lvl}
-		for _, act := range []string{"read", "disclose"} {
-			allow, aErr := dag.Authorize(pr, act, res)
-			checked++
-			if aErr != nil {
-				return false, checked, violations, aErr
-			}
-			if allow {
-				violations++
-			}
-		}
-	}
-	return violations == 0, checked, violations, nil
 }

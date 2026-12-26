@@ -43,7 +43,7 @@ func looksLikeLocalArtifactPath(p string) bool {
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar verify [note.md | proof.json | lawbook.json | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, live code drift, and safety rules.\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar verify [note.md | proof.json | lawbook.json | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, Contextual Drift, and safety rules.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	token := fs.String("token", "", "Proof token (nektarr1.* | nektarp1.*)")

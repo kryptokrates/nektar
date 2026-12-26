@@ -30,7 +30,7 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	}
 	if f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {
 		return fmt.Sprintf(
-			"explicit Handoff Key unlocked 0 of %d facts in space %q; verify space, epoch range, allowed Access Zones, and allowed Domains (default domain is %q)",
+			"explicit Clearance KeyRing unlocked 0 of %d facts in space %q; verify space, epoch range, allowed Access Levels, and allowed Domains (default domain is %q)",
 			len(f.factRecs), f.shard, lattice.DefaultDomain,
 		)
 	}
@@ -57,7 +57,7 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	}
 	if strings.TrimSpace(f.in.ProhibitionQueryAtom) == "" && f.snap != nil && len(f.snap.L0ForbidHeads) > 0 {
 		return fmt.Sprintf(
-			"query %s was not entailed; space %q defines Public-zone prohibition rules — pass prohibitionQueryAtom to emit an explicit DENIED proof when a ban applies",
+			"query %s was not entailed; space %q defines Public-level prohibition rules — pass prohibitionQueryAtom to emit an explicit DENIED proof when a ban applies",
 			f.normQuery, f.shard,
 		)
 	}

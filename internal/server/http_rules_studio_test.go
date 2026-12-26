@@ -161,14 +161,14 @@ func TestRulesStudioRoutesEndToEnd(t *testing.T) {
 	code, hermOut := doJSON(http.MethodPost, "/v1/rules/simulate", map[string]any{
 		"event": map[string]any{"actor": "hermes", "actionClass": "shell", "target": "git status", "space": "personal"},
 	})
-	if code != http.StatusOK || hermOut["verdict"] != "UNPROVABLE" || hermOut["effectiveMode"] != "strict" || hermOut["effectiveOutcome"] != "deny" || hermOut["truthNote"] == "" {
-		t.Fatalf("expected hermes UNPROVABLE + strict deny + truthNote, got code=%d out=%+v", code, hermOut)
+	if code != http.StatusOK || hermOut["verdict"] != "UNPROVABLE" || hermOut["effectiveMode"] != "strict" || hermOut["effectiveOutcome"] != "block_strict_unprovable" || hermOut["truthNote"] == "" {
+		t.Fatalf("expected hermes UNPROVABLE + strict block_strict_unprovable + truthNote, got code=%d out=%+v", code, hermOut)
 	}
 	code, dayOut := doJSON(http.MethodPost, "/v1/rules/simulate", map[string]any{
 		"event": map[string]any{"actor": "claude", "actionClass": "shell", "target": "git status", "space": "personal"},
 	})
-	if code != http.StatusOK || dayOut["verdict"] != "UNPROVABLE" || dayOut["effectiveMode"] != "guardrail" || dayOut["effectiveOutcome"] != "allow_unverified" {
-		t.Fatalf("expected claude UNPROVABLE + guardrail allow_unverified, got code=%d out=%+v", code, dayOut)
+	if code != http.StatusOK || dayOut["verdict"] != "UNPROVABLE" || dayOut["effectiveMode"] != "guardrail" || dayOut["effectiveOutcome"] != "pass_unverified" {
+		t.Fatalf("expected claude UNPROVABLE + guardrail pass_unverified, got code=%d out=%+v", code, dayOut)
 	}
 
 	// 6. shellcanon AST compound command decomposition + draftGrant allow_tool simulation & crown-jewel refusal.
@@ -184,8 +184,8 @@ func TestRulesStudioRoutesEndToEnd(t *testing.T) {
 		"event":      map[string]any{"actor": "hermes", "actionClass": "shell", "target": "git status", "space": "personal"},
 		"draftGrant": map[string]any{"agent": "hermes", "space": "personal", "toolClass": "shell", "prefix": "git status"},
 	})
-	if code != http.StatusOK || grantSim["verdict"] != "PROVEN" || grantSim["effectiveOutcome"] != "allow" {
-		t.Fatalf("expected draftGrant on git status to derive PROVEN, got code=%d out=%+v", code, grantSim)
+	if code != http.StatusOK || grantSim["verdict"] != "PROVEN" || grantSim["effectiveOutcome"] != "allow_proven" {
+		t.Fatalf("expected draftGrant on git status to derive PROVEN allow_proven, got code=%d out=%+v", code, grantSim)
 	}
 	code, crownAn := doJSON(http.MethodPost, "/v1/rules/analyze", map[string]any{
 		"space":      "personal",
@@ -198,21 +198,21 @@ func TestRulesStudioRoutesEndToEnd(t *testing.T) {
 	// 7. Vault slash subpath draftSpec require_approval + segment-boundary isolation (aws/prod/* vs aws/prod_test/*).
 	vaultApprovalDraft := ilangpack.UniversalRuleSpec{
 		Effect: "require_approval", IsRule: true, Zone: "context", Space: "personal",
-		SubjectScope: "all_agents", ActionScope: "secret_doors",
+		SubjectScope: "all_agents", ActionScope: "doors",
 		Targets: []ilangpack.UniversalTargetMatch{{Match: "prefix", Pattern: "aws/prod/*"}},
 	}
 	code, prodSim := doJSON(http.MethodPost, "/v1/rules/simulate", map[string]any{
-		"event":     map[string]any{"actor": "claude", "actionClass": "secret_door", "target": "aws/prod/STRIPE_KEY", "space": "personal"},
+		"event":     map[string]any{"actor": "claude", "actionScope": "doors", "actionClass": "door_unlock", "target": "aws/prod/STRIPE_KEY", "space": "personal"},
 		"draftSpec": vaultApprovalDraft,
 	})
-	if code != http.StatusOK || prodSim["vaultPosture"] != "require_approval" {
-		t.Fatalf("expected aws/prod/STRIPE_KEY vaultPosture=require_approval, got code=%d out=%+v", code, prodSim)
+	if code != http.StatusOK || prodSim["effectiveOutcome"] != "require_approval" || prodSim["winnerRuleId"] != "_draft_spec" {
+		t.Fatalf("expected aws/prod/STRIPE_KEY matched by _draft_spec require_approval, got code=%d out=%+v", code, prodSim)
 	}
 	code, sibSim := doJSON(http.MethodPost, "/v1/rules/simulate", map[string]any{
-		"event":     map[string]any{"actor": "claude", "actionClass": "secret_door", "target": "aws/prod_test/STRIPE_KEY", "space": "personal"},
+		"event":     map[string]any{"actor": "claude", "actionScope": "doors", "actionClass": "door_unlock", "target": "aws/prod_test/STRIPE_KEY", "space": "personal"},
 		"draftSpec": vaultApprovalDraft,
 	})
-	if code != http.StatusOK || sibSim["verdict"] != "UNPROVABLE" || sibSim["vaultPosture"] == "require_approval" {
-		t.Fatalf("expected sibling aws/prod_test/STRIPE_KEY not to match aws/prod/*, got code=%d out=%+v", code, sibSim)
+	if code != http.StatusOK || sibSim["verdict"] != "UNPROVABLE" || sibSim["winnerRuleId"] == "_draft_spec" {
+		t.Fatalf("expected sibling aws/prod_test/STRIPE_KEY not to match _draft_spec aws/prod/*, got code=%d out=%+v", code, sibSim)
 	}
 }

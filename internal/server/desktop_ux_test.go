@@ -23,8 +23,8 @@ func TestStartupBannerEmbeddedAndUncertainDelivery(t *testing.T) {
 	if strings.Contains(embBanner, "Scan to fund") || strings.Contains(embBanner, "█") || strings.Contains(embBanner, "Fee Key") || strings.Contains(embBanner, "local Memories") {
 		t.Fatalf("startup banner must not print terminal QR or legacy wording:\n%s", embBanner)
 	}
-	if strings.Count(embBanner, "/mcp") != 1 || !strings.Contains(embBanner, "free timestamping") {
-		t.Fatalf("startup banner must print MCP once and quiet optional-wallet free timestamping hint:\n%s", embBanner)
+	if strings.Count(embBanner, "/mcp") != 1 || !strings.Contains(embBanner, "free Clock Anchoring") {
+		t.Fatalf("startup banner must print MCP once and quiet optional-wallet free Clock Anchoring hint:\n%s", embBanner)
 	}
 
 	// 2. Uncertain broadcast -> HTTP 502 + BRC-326 uncertain-delivery (retry=check-first).

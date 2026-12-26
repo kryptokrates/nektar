@@ -66,7 +66,7 @@ func TestVerdictStoreBRC105MeteringAndDurableAntiReplay(t *testing.T) {
 	}
 
 	// 1. BRC-105 pay-per-verdict middleware: 402 unpaid, 402 on fake stub, 200 with real SPV AtomicBEEF (and 402 on replay)!
-	handler := vs.MeteredAdjudicateMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := vs.MeteredAdjudicateMiddlewareWithValidator(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"verdict":"PROVEN"}`))
 	}))
@@ -87,7 +87,7 @@ func TestVerdictStoreBRC105MeteringAndDurableAntiReplay(t *testing.T) {
 	}
 
 	// Real funded & SPV-verified AtomicBEEF BRC-105 payment -> HTTP 200, then replay -> HTTP 402!
-	payHeader, err := BuildBRC105PaymentHeader(ctx, port, sellerPubHex, 25)
+	payHeader, err := BuildBRC105PaymentHeaderWithMemo(ctx, port, sellerPubHex, 25, "")
 	if err != nil {
 		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestVerdictStoreBRC105MeteringAndDurableAntiReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New restarted store: %v", err)
 	}
-	restartedHandler := restarted.MeteredAdjudicateMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	restartedHandler := restarted.MeteredAdjudicateMiddlewareWithValidator(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"verdict":"PROVEN"}`))
 	}))
@@ -217,7 +217,7 @@ func TestBRC105RejectValidateBeforeChargeAndCrossQueryReplay409(t *testing.T) {
 		_, _ = w.Write([]byte(`{"verdict":"PROVEN","seq":1}`))
 	}))
 
-	payHeader, err := BuildBRC105PaymentHeader(ctx, port, sellerPubHex, 25)
+	payHeader, err := BuildBRC105PaymentHeaderWithMemo(ctx, port, sellerPubHex, 25, "")
 	if err != nil {
 		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
 	}

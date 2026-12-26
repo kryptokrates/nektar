@@ -181,7 +181,7 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		ClearanceLevel: 25,
 	})
 
-	// Seed a Locked Vault secret fact as operator on user shard "project-alpha".
+	// Seed a Vault Access Level secret fact as operator on user shard "project-alpha".
 	if _, err := tb.ExecRules(opCtx, MCPRulesInput{
 		Action: "add_facts",
 		Ledger: "project-alpha",
@@ -191,8 +191,8 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		t.Fatalf("operator seed locked_vault fact: %v", err)
 	}
 
-	// 1. Docked local agent CAN list Rules, author user facts/rules in Public & Working Memory,
-	//    adjudicate without an explicit KeyRing (automatically capped at Working Memory), and export scoped .zip!
+	// 1. Docked local agent CAN list Rules, author user facts/rules in Public & Context Access Levels,
+	//    adjudicate without an explicit KeyRing (automatically capped at Context), and export scoped JSON!
 	if _, err := tb.ExecRules(dockCtx, MCPRulesInput{Action: "list"}); err != nil {
 		t.Fatalf("docked rules(list) failed: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		t.Fatalf("docked rules(add_rules, entries) failed: %v", err)
 	}
 
-	// Operator also commits a Locked Vault rule to prove docked adjudication CANNOT derive Locked Vault secrets!
+	// Operator also commits a Vault rule to prove docked adjudication CANNOT derive Vault secrets!
 	if _, err := tb.ExecRules(opCtx, MCPRulesInput{
 		Action: "add_rules",
 		Ledger: "project-alpha",
@@ -240,13 +240,13 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		t.Fatalf("unexpected docked batch adjudicate result: %#v", adjRaw)
 	}
 	if adjBatch.Results[0].Verdict != "PROVEN" {
-		t.Fatalf("expected Working Memory query PROVEN for docked agent, got %s", adjBatch.Results[0].Verdict)
+		t.Fatalf("expected Context query PROVEN for docked agent, got %s", adjBatch.Results[0].Verdict)
 	}
 	if adjBatch.Results[1].Verdict != "UNPROVABLE" {
-		t.Fatalf("SECURITY FAILURE: docked agent derived Locked Vault secret rule (got %s, want UNPROVABLE)", adjBatch.Results[1].Verdict)
+		t.Fatalf("SECURITY FAILURE: docked agent derived Vault secret rule (got %s, want UNPROVABLE)", adjBatch.Results[1].Verdict)
 	}
 
-	// Scoped JSON export succeeds for docked agent (auto-bounded to Public + Working Memory) and verifies offline!
+	// Scoped JSON export succeeds for docked agent (auto-bounded to Public + Context) and verifies offline!
 	expRaw, err := tb.ExecRules(dockCtx, MCPRulesInput{Action: "export_json", Ledger: "project-alpha"})
 	if err != nil {
 		t.Fatalf("docked rules(export_json) failed: %v", err)
@@ -260,7 +260,7 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 		t.Fatalf("docked verify(lawBookJson) failed: %v", err)
 	}
 	if strings.Contains(strings.ToUpper(mustJSONStr(verLB)), `"PROVEN"`) {
-		t.Fatalf("SECURITY FAILURE: Locked Vault secret leaked into docked export_json: %s", mustJSONStr(verLB))
+		t.Fatalf("SECURITY FAILURE: Vault secret leaked into docked export_json: %s", mustJSONStr(verLB))
 	}
 
 	// Cross-daemon companion verify + Markdown PR proof verify both work for docked agent!
@@ -300,21 +300,21 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 	}); pErr == nil || !strings.Contains(pErr.Error(), "ERR_BOOT_SHIELD_LOCKED") {
 		t.Fatalf("SECURITY FAILURE: docked agent mutated global PolicyDAG: err=%v", pErr)
 	}
-	// (c) Locked Vault writes & reads are blocked!
+	// (c) Vault Access Level writes & reads are blocked!
 	if _, vErr := tb.ExecRules(dockCtx, MCPRulesInput{
 		Action: "add_facts",
 		Ledger: "project-alpha",
 		Zone:   "locked_vault",
 		Atoms:  []string{`leaked("no")`},
 	}); vErr == nil || !strings.Contains(vErr.Error(), "ERR_LOCKED_VAULT_PROTECTED") {
-		t.Fatalf("SECURITY FAILURE: docked agent wrote to Locked Vault: err=%v", vErr)
+		t.Fatalf("SECURITY FAILURE: docked agent wrote to Vault: err=%v", vErr)
 	}
 	if _, vrErr := tb.ExecAdjudicate(dockCtx, MCPAdjudicateInput{
 		Ledger:    "project-alpha",
 		MaxZone:   "locked_vault",
 		QueryAtom: `allow_vault_spend("alice", 5000)`,
 	}); vrErr == nil || !strings.Contains(vrErr.Error(), "ERR_LOCKED_VAULT_PROTECTED") {
-		t.Fatalf("SECURITY FAILURE: docked agent bypassed Locked Vault ceiling on adjudicate: err=%v", vrErr)
+		t.Fatalf("SECURITY FAILURE: docked agent bypassed Vault ceiling on adjudicate: err=%v", vrErr)
 	}
 	// (d) Arbitrary host filesystem JSON path reads & autonomous BSV spends are blocked!
 	if _, fsErr := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{LawBookJSONPath: "C:/secret.json"}); fsErr == nil || !strings.Contains(fsErr.Error(), "ERR_OPERATOR_REQUIRED") {

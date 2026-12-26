@@ -301,8 +301,8 @@ Deterministic Rules & PreToolUse Gate:
   serve       Run headless Nektar MCP & HTTP server in foreground (127.0.0.1:18420; --testnet :18430)
   assert      Save typed ground facts into encrypted Rules
   rule        Add deterministic allow/deny Mangle Datalog rules into tiered Rules
-  policy      Commit a base Public-zone safety blocklist with conflict detection
-  clearance   Mint a scoped, expiring Handoff Key (Space, Domain, Access Zone, date window)
+  policy      Commit a base Public-level Policy Graph safety blocklist with conflict detection
+  clearance   Mint a scoped, expiring Clearance KeyRing (Space, Domain, Access Level, epoch window)
   adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
   gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
   ledger      Inspect Rules history, decision logs, timestamps, or export signed JSON snapshots

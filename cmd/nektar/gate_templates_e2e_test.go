@@ -60,7 +60,7 @@ func TestEightZeroLLMTemplatesBlockInSystemAndSpaceScopesWithASTAndRevocation(t 
 				`allow_tool(P, C, T) :- req_tool(P, C, T), !forbid_tool(P, C, T).`,
 			},
 		}); err != nil {
-			t.Fatalf("seed Working Memory allow_tool on %s: %v", sh, err)
+			t.Fatalf("seed Context allow_tool on %s: %v", sh, err)
 		}
 	}
 
@@ -256,7 +256,7 @@ func TestEightZeroLLMTemplatesBlockInSystemAndSpaceScopesWithASTAndRevocation(t 
 		}
 	}
 
-	// Templates #7 (Secret Door) and #8 (Untrusted Bot Memory / Access Zone export cap):
+	// Templates #7 (Secret Door) and #8 (Untrusted Bot Memory / Access Level export cap):
 	doorRes, err := mem.CommitOwnerILangRule(ctx, judge.CommitILangRuleInput{
 		Shard:         projSpace,
 		Scope:         "space",
@@ -291,7 +291,7 @@ func TestEightZeroLLMTemplatesBlockInSystemAndSpaceScopesWithASTAndRevocation(t 
 	if err != nil {
 		t.Fatalf("CommitOwnerILangRule(forbid_untrusted_memory): %v", err)
 	}
-	// Verify plain-English Access Zone / untrusted channel phrasing (no raw jargon leak):
+	// Verify plain-English Access Level / untrusted channel phrasing (no raw jargon leak):
 	if len(memRes.ExplainedRules) == 0 || !strings.Contains(memRes.ExplainedRules[0].PlainSentence, "untrusted") {
 		t.Fatalf("expected plain-English explanation mentioning untrusted channel, got %+v", memRes.ExplainedRules)
 	}

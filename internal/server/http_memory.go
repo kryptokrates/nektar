@@ -79,40 +79,9 @@ func (a *App) handlePublicCard(w http.ResponseWriter, r *http.Request) {
 	netName := a.mem.Chain().Network()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Nektar Agent Card</title>
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Nektar">
-<meta property="og:title" content="Nektar — Memory &amp; Rules">
-<meta property="og:description" content="%v checkable proofs · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
-<meta property="og:image" content="https://nektar.run/og-card.jpg?v=3">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:site" content="@nektardotrun">
-<meta name="twitter:title" content="Nektar — Memory &amp; Rules">
-<meta name="twitter:description" content="%v checkable proofs · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional).">
-<meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3">
-<script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>
-<style>:root{color-scheme:dark;--bg:#141110;--card:#1d1a18;--line:#3a2f28;--ink:#f4efe6;--mut:#9e958a;--amber:#f59e0b}
-@media (prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#faf8f5;--card:#ffffff;--line:#e5ddd3;--ink:#1c1714;--mut:#6c6258;--amber:#b45309}}
-:root[data-theme=light]{color-scheme:light;--bg:#faf8f5;--card:#ffffff;--line:#e5ddd3;--ink:#1c1714;--mut:#6c6258;--amber:#b45309}
-body{font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:1rem;background:var(--bg);color:var(--ink)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.5rem;margin-bottom:1rem}
-h1{color:var(--amber);margin:0 0 .4rem}.sub{color:var(--mut);margin-top:0}code{color:var(--amber);word-break:break-all}a{color:var(--amber)}
-pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.75rem;overflow-x:auto;font-size:.82rem}</style></head><body>
-<div class="card"><h1>Nektar Memory &amp; Rules</h1>
-<p class="sub">One shared, drift-checked memory and deterministic Rules for your AI agents (optional creator Live Oracles on BSV).</p>
-<p><strong>Identity:</strong> <code>%s</code></p>
-<p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p>
-<p><strong>Checkable Proofs:</strong> %v · <strong>Earned:</strong> %v sats</p>
-<p><small>%s</small></p></div>
-<div class="card"><h3>Dock your AI agents in 25 seconds</h3>
-<p>Give Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw shared, poison-proof memory &amp; proofs in 1 command:</p>
-<pre>curl -fsSL https://nektar.run/install.sh | sh</pre>
-<p><small><a href="https://nektar.run">nektar.run ↗</a> · <a href="https://github.com/kryptokrates/nektar">GitHub &amp; Windows installer ↗</a></small></p></div></body></html>`,
-		card["receiptCount"], card["earnedSats"], html.EscapeString(netName),
-		card["receiptCount"], card["earnedSats"], html.EscapeString(netName),
-		html.EscapeString(idPub),
-		html.EscapeString(netName),
-		card["receiptCount"], card["earnedSats"], html.EscapeString(reasoning.TruthNote),
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Nektar Agent Card</title><meta property="og:type" content="website"><meta property="og:site_name" content="Nektar"><meta property="og:title" content="Nektar — Memory &amp; Rules"><meta property="og:description" content="%v checkable proofs · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional)."><meta property="og:image" content="https://nektar.run/og-card.jpg?v=3"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:site" content="@nektardotrun"><meta name="twitter:title" content="Nektar — Memory &amp; Rules"><meta name="twitter:description" content="%v checkable proofs · Shared drift-checked memory &amp; deterministic Rules (%v sats on BSV %s optional)."><meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3"><script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script><style>:root{color-scheme:dark;--bg:#141110;--card:#1d1a18;--line:#3a2f28;--ink:#f4efe6;--mut:#9e958a;--amber:#f59e0b}@media (prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#faf8f5;--card:#ffffff;--line:#e5ddd3;--ink:#1c1714;--mut:#6c6258;--amber:#b45309}}:root[data-theme=light]{color-scheme:light;--bg:#faf8f5;--card:#ffffff;--line:#e5ddd3;--ink:#1c1714;--mut:#6c6258;--amber:#b45309}body{font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:1rem;background:var(--bg);color:var(--ink)}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.5rem;margin-bottom:1rem}h1{color:var(--amber);margin:0 0 .4rem}.sub{color:var(--mut);margin-top:0}code{color:var(--amber);word-break:break-all}a{color:var(--amber)}pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.75rem;overflow-x:auto;font-size:.82rem}</style></head><body><div class="card"><h1>Nektar Memory &amp; Rules</h1><p class="sub">One shared, drift-checked memory and deterministic Rules for your AI agents (optional creator Live Oracles on BSV).</p><p><strong>Identity:</strong> <code>%s</code></p><p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p><p><strong>Checkable Proofs:</strong> %v · <strong>Earned:</strong> %v sats</p><p><small>%s</small></p></div><div class="card"><h3>Dock your AI agents in 25 seconds</h3><p>Give Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw shared, poison-proof memory &amp; proofs in 1 command:</p><pre>curl -fsSL https://nektar.run/install.sh | sh</pre><p><small><a href="https://nektar.run">nektar.run ↗</a> · <a href="https://github.com/kryptokrates/nektar">GitHub &amp; Windows installer ↗</a></small></p></div></body></html>`,
+		card["receiptCount"], card["earnedSats"], html.EscapeString(netName), card["receiptCount"], card["earnedSats"], html.EscapeString(netName),
+		html.EscapeString(idPub), html.EscapeString(netName), card["receiptCount"], card["earnedSats"], html.EscapeString(reasoning.TruthNote),
 	)
 }
 
@@ -227,44 +196,8 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 			ver = compVer
 		}
 	}
-	if a.denyList != nil && ver != nil {
-		if reason, blocked := a.denyList.Check(policy.DenyKindSHA256, ver.ReceiptHash); blocked {
-			a.denyList.WriteHTTP451(w, reason)
-			return
-		}
-		if ver.Receipt != nil && ver.Receipt.IssuerPub != "" {
-			if reason, blocked := a.denyList.Check(policy.DenyKindPubKey, ver.Receipt.IssuerPub); blocked {
-				a.denyList.WriteHTTP451(w, reason)
-				return
-			}
-		}
-		if ver.Receipt != nil && a.mem != nil && a.mem.DB() != nil {
-			for _, ref := range ver.Receipt.FragmentRefs {
-				f, fErr := a.mem.DB().GetFragment(ref.Shard, ref.Seq) //nolint:contextcheck // store.DB has no ctx
-				if fErr != nil {
-					continue
-				}
-				var prov core.Provenance
-				if len(f.Provenance) > 0 {
-					if parsed, pErr := core.ParseProvenance(f.Provenance); pErr == nil {
-						prov = parsed
-					}
-				}
-				for _, pair := range [][2]string{
-					{policy.DenyKindTxID, f.AnchorTxID},
-					{policy.DenyKindSHA256, f.Leaf},
-					{policy.DenyKindSHA256, f.CommitHash},
-					{policy.DenyKindPubKey, prov.SignerPub},
-				} {
-					if pair[1] != "" {
-						if reason, blocked := a.denyList.Check(pair[0], pair[1]); blocked {
-							a.denyList.WriteHTTP451(w, reason)
-							return
-						}
-					}
-				}
-			}
-		}
+	if ver != nil && a.checkReceiptVerificationDenyList(w, ver) {
+		return
 	}
 	if ver != nil && ver.Receipt != nil && ver.Receipt.PrivateCitations && !isAuthed {
 		redacted := *ver.Receipt
@@ -333,29 +266,21 @@ func (a *App) resolveCompanionMemoryTarget() (*url.URL, string) {
 	if a.mem != nil && a.mem.Chain() != nil && strings.TrimSpace(a.mem.Chain().Network()) != "" {
 		netName = strings.ToLower(strings.TrimSpace(a.mem.Chain().Network()))
 	}
+	defURL, sub := "http://127.0.0.1:18422", "main"
+	if netName == "testnet" {
+		defURL, sub = "http://127.0.0.1:18432", "test"
+	}
 	rawURL := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
 	if rawURL == "" {
-		if netName == "testnet" {
-			rawURL = "http://127.0.0.1:18432"
-		} else {
-			rawURL = "http://127.0.0.1:18422"
-		}
+		rawURL = defURL
 	}
 	u, err := url.Parse(strings.TrimRight(rawURL, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !isLoopbackURL(u.String()) {
-		if netName == "testnet" {
-			u, _ = url.Parse("http://127.0.0.1:18432")
-		} else {
-			u, _ = url.Parse("http://127.0.0.1:18422")
-		}
+		u, _ = url.Parse(defURL)
 	}
 	tok := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_TOKEN"))
 	if tok == "" {
 		if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
-			sub := "main"
-			if netName == "testnet" {
-				sub = "test"
-			}
 			if rawTok, rErr := os.ReadFile(filepath.Join(home, ".nektar-memory", sub, "http-token")); rErr == nil {
 				tok = strings.TrimSpace(string(rawTok))
 			}
@@ -413,37 +338,56 @@ func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *judge.
 	return nil
 }
 
-func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *judge.AuditBundle, receiptHash string) bool {
+func (a *App) checkDenyPairs(w http.ResponseWriter, pairs [][2]string) bool {
 	if a.denyList == nil {
 		return false
 	}
-	if reason, blocked := a.denyList.Check(policy.DenyKindSHA256, receiptHash); blocked {
-		a.denyList.WriteHTTP451(w, reason)
-		return true
-	}
-	if bundle.Receipt.IssuerPub != "" {
-		if reason, blocked := a.denyList.Check(policy.DenyKindPubKey, bundle.Receipt.IssuerPub); blocked {
-			a.denyList.WriteHTTP451(w, reason)
-			return true
-		}
-	}
-	for _, ev := range bundle.Citations {
-		anchorTxID := ""
-		if ev.Proof != nil {
-			anchorTxID = ev.Proof.Anchor.TxID
-		}
-		for _, pair := range [][2]string{
-			{policy.DenyKindTxID, anchorTxID},
-			{policy.DenyKindSHA256, ev.Leaf},
-			{policy.DenyKindSHA256, ev.CommitHash},
-		} {
-			if pair[1] == "" {
-				continue
-			}
-			if reason, blocked := a.denyList.Check(pair[0], pair[1]); blocked {
+	for _, p := range pairs {
+		if p[1] != "" {
+			if reason, blocked := a.denyList.Check(p[0], p[1]); blocked {
 				a.denyList.WriteHTTP451(w, reason)
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func (a *App) checkReceiptVerificationDenyList(w http.ResponseWriter, ver *judge.ReceiptVerification) bool {
+	issuerPub := ""
+	if ver.Receipt != nil {
+		issuerPub = ver.Receipt.IssuerPub
+	}
+	if a.checkDenyPairs(w, [][2]string{{policy.DenyKindSHA256, ver.ReceiptHash}, {policy.DenyKindPubKey, issuerPub}}) {
+		return true
+	}
+	if ver.Receipt == nil || a.mem == nil || a.mem.DB() == nil || a.denyList == nil {
+		return false
+	}
+	for _, ref := range ver.Receipt.FragmentRefs {
+		f, err := a.mem.DB().GetFragment(ref.Shard, ref.Seq) //nolint:contextcheck // store.DB has no ctx
+		if err != nil {
+			continue
+		}
+		prov, _ := core.ParseProvenance(f.Provenance)
+		if a.checkDenyPairs(w, [][2]string{{policy.DenyKindTxID, f.AnchorTxID}, {policy.DenyKindSHA256, f.Leaf}, {policy.DenyKindSHA256, f.CommitHash}, {policy.DenyKindPubKey, prov.SignerPub}}) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *judge.AuditBundle, receiptHash string) bool {
+	if a.checkDenyPairs(w, [][2]string{{policy.DenyKindSHA256, receiptHash}, {policy.DenyKindPubKey, bundle.Receipt.IssuerPub}}) {
+		return true
+	}
+	for _, ev := range bundle.Citations {
+		txID := ""
+		if ev.Proof != nil {
+			txID = ev.Proof.Anchor.TxID
+		}
+		if a.checkDenyPairs(w, [][2]string{{policy.DenyKindTxID, txID}, {policy.DenyKindSHA256, ev.Leaf}, {policy.DenyKindSHA256, ev.CommitHash}}) {
+			return true
 		}
 	}
 	return false
@@ -468,13 +412,8 @@ func buildAuditBundleCitationViews(bundle *judge.AuditBundle) []map[string]any {
 			preview = preview[:240] + "…"
 		}
 		entry := map[string]any{
-			"shard":           ev.Shard,
-			"seq":             ev.Seq,
-			"anchorTxId":      txid,
-			"blockHeight":     height,
-			"commitHash":      ev.CommitHash,
-			"unanchoredDraft": ev.UnanchoredDraft,
-			"preview":         preview,
+			"shard": ev.Shard, "seq": ev.Seq, "anchorTxId": txid, "blockHeight": height,
+			"commitHash": ev.CommitHash, "unanchoredDraft": ev.UnanchoredDraft, "preview": preview,
 		}
 		if ref.Claim.HasIndex() {
 			entry["claim"] = ref.Claim.Index()

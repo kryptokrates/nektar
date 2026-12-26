@@ -50,10 +50,10 @@ func TestPolicyDAGMerkleProofsAndStructuralIsolation(t *testing.T) {
 		t.Fatal("expected ProvePolicyDAGLevelIsolation to catch missing level_ok(P, R) dominance guard")
 	}
 
-	// 4. DefaultPolicySet passes ProveLevelIsolation; shard/principal/distilled/context backdoors are ALL caught structurally!
-	ok, checked, violations, err := ProveLevelIsolation(DefaultPolicySet, 0, 5)
+	// 4. DefaultPolicySet passes structural & probe level isolation; shard/principal/distilled/context backdoors are ALL caught!
+	ok, checked, violations, err := proveLevelIsolationProbe(DefaultPolicySet, 0, 5)
 	if err != nil || !ok || violations != 0 || checked < 10 {
-		t.Fatalf("DefaultPolicySet failed ProveLevelIsolation: ok=%v checked=%d violations=%d err=%v", ok, checked, violations, err)
+		t.Fatalf("DefaultPolicySet failed level isolation probe: ok=%v checked=%d violations=%d err=%v", ok, checked, violations, err)
 	}
 
 	backdoors := []struct {
@@ -78,12 +78,37 @@ func TestPolicyDAGMerkleProofsAndStructuralIsolation(t *testing.T) {
 		},
 	}
 	for _, tc := range backdoors {
-		okB, _, violB, errB := ProveLevelIsolation(tc.pol, 0, 4)
+		okB, _, violB, errB := proveLevelIsolationProbe(tc.pol, 0, 4)
 		if errB != nil {
 			t.Fatalf("%s errored unexpectedly: %v", tc.name, errB)
 		}
 		if okB || violB == 0 {
-			t.Fatalf("ProveLevelIsolation FAILED to catch %s (ok=%v violations=%d)", tc.name, okB, violB)
+			t.Fatalf("level isolation probe FAILED to catch %s (ok=%v violations=%d)", tc.name, okB, violB)
 		}
 	}
+}
+
+func proveLevelIsolationProbe(policyText string, minLevel, fragmentLevel int64) (ok bool, checked, violations int, err error) {
+	dag, err := CompilePolicyDAGText(policyText)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	if isoErr := ProvePolicyDAGLevelIsolation(dag); isoErr != nil {
+		violations++
+	}
+	res := Resource{Type: "Fragment", ID: "f", Level: fragmentLevel, Shard: "s", Class: "c", Distilled: true}
+	for lvl := minLevel; lvl < fragmentLevel; lvl++ {
+		pr := Principal{Type: "Agent", ID: "probe", Level: lvl}
+		for _, act := range []string{"read", "disclose"} {
+			allow, aErr := dag.Authorize(pr, act, res)
+			checked++
+			if aErr != nil {
+				return false, checked, violations, aErr
+			}
+			if allow {
+				violations++
+			}
+		}
+	}
+	return violations == 0, checked, violations, nil
 }

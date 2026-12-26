@@ -100,13 +100,6 @@ type brc105PaymentEnvelope struct {
 	BeefHex          string `json:"beefHex,omitempty"`     // optional hex AtomicBEEF
 }
 
-// BuildBRC105PaymentHeader builds, SpendGuard-checks, and broadcasts a real funded AtomicBEEF BSV
-// payment transaction paying `sats` to `sellerPubHex`'s P2PKH locking script and returns the JSON
-// `x-bsv-payment` header value accepted by `MeteredAdjudicateMiddleware`.
-func BuildBRC105PaymentHeader(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64) (string, error) {
-	return BuildBRC105PaymentHeaderWithMemo(ctx, buyerChain, sellerPubHex, sats, "")
-}
-
 // BuildBRC105PaymentHeaderWithMemo builds a real SPV AtomicBEEF BRC-105 payment header, optionally
 // binding a request-specific memo (e.g. "offerId|rulesRoot|queryHash") into the derivation suffix.
 func BuildBRC105PaymentHeaderWithMemo(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64, memo string) (string, error) {
@@ -412,13 +405,6 @@ func computeBRC105RequestQueryHash(body []byte) string {
 	}
 	sum := sha256.Sum256(trimmed)
 	return hex.EncodeToString(sum[:])
-}
-
-// MeteredAdjudicateMiddleware enforces BRC-105 HTTP 402 pay-per-verdict metering when VerdictPriceSats > 0.
-// Accepts ONLY a cryptographically SPV-verified `x-bsv-payment` AtomicBEEF header (BRC-105) or a constant-time
-// HMAC `X-Nektar-Checkout-Token` header. Supports idempotent retries for identical (txid, queryHash).
-func (s *Store) MeteredAdjudicateMiddleware(next http.Handler) http.Handler {
-	return s.MeteredAdjudicateMiddlewareWithValidator(nil, next)
 }
 
 // MeteredBatchAdjudicateMiddleware enforces Validate-Before-Charge atomic BRC-105 HTTP 402 metering for

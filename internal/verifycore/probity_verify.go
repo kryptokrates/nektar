@@ -63,7 +63,7 @@ func applyAuditBundleFinalityHonesty(out *AuditBundleVerification) {
 	switch out.Finality {
 	case "local_signed":
 		if out.LatencyNote == "" {
-			out.LatencyNote = "Locally signed only; awaiting 5-minute undo grace window and/or 20-second Hub timestamping batch (not yet settled on BSV)."
+			out.LatencyNote = "Locally signed only; awaiting 5-minute undo grace window and/or 20-second Hub Clock Anchoring batch (not yet settled on BSV)."
 		}
 	case "mempool_accepted":
 		if out.LatencyNote == "" {

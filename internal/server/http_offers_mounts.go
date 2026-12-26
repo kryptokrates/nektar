@@ -175,8 +175,8 @@ func (tb *Toolbox) execAskMountedOracle(ctx context.Context, req askMountedOracl
 	return res, nil
 }
 
-// recallPublicSpaceFromCompanion fetches strictly Level-0 Public-zone Markdown snippets from the
-// local loopback nektar-memory companion (:18422). Working Memory & Locked Vault are unreachable.
+// recallPublicSpaceFromCompanion fetches strictly Level-0 Public Access Level Markdown snippets from the
+// local loopback nektar-memory companion (:18422). Context & Vault Access Levels are unreachable.
 func (a *App) recallPublicSpaceFromCompanion(ctx context.Context, space, query string) []judge.PublicMemorySnippet {
 	sp := strings.TrimSpace(space)
 	q := strings.TrimSpace(query)

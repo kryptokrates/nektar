@@ -168,7 +168,8 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 	swB.cfg.LastPulledSeq[tsB.URL] = 1
 	_ = swB.saveConfigLocked()
 	swB.mu.Unlock()
-	swB.restartLoops()
+	swB.Stop()
+	swB.ensureLoopsRunning()
 
 	// Wait for SSE connection on Hub B to establish.
 	deadline := time.Now().Add(3 * time.Second)

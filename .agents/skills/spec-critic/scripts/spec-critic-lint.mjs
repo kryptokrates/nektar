@@ -29,7 +29,7 @@ const L1_FORBIDDEN_JARGON = [
   { label: 'low-level crypto/storage/protocol acronym', re: /\b(?:GGM|CBOR|BRC-\d+|SPV|FTS5|WAL|ECDSA|HKDF|AtomicBEEF|BUMP|MMR|CLKA|RunRepoTx|mangle-go)\b/ },
   { label: 'academic paper citation (belong in PROOFS.md)', re: /\barXiv:\d+\.\d+/i },
   { label: 'source code path', re: /\b(?:internal\/[A-Za-z0-9_/-]+|cmd\/[A-Za-z0-9_/-]+|[A-Za-z0-9_-]+\.(?:go|ts|py|mjs))\b/ },
-  { label: 'raw wire Access Zone integers', re: /\b(?:wire\s+(?:tier\s+)?(?:0|25|80)|Level\s+(?:25|80)|Tier-(?:0|25|80))\b/i },
+  { label: 'raw wire Access Level integers', re: /\b(?:wire\s+(?:tier\s+)?(?:0|25|80)|Level\s+(?:25|80)|Tier-(?:0|25|80))\b/i },
 ];
 
 const WEASEL_WORDS_RE = /\b(appropriately|gracefully|seamlessly|as needed|properly handles|handles errors properly|cleanly handles|robustly|etc\.)\b/i;

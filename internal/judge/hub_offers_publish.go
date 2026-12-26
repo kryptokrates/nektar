@@ -46,7 +46,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		maxTier = *in.MaxPublicTier
 	}
 	if maxTier < 0 || maxTier >= 80 {
-		return nil, fmt.Errorf("memory: invalid maxPublicTier %d (must be 0..79; Locked Vault secrets >= 80 can never be published)", maxTier)
+		return nil, fmt.Errorf("memory: invalid maxPublicTier %d (must be 0..79; Vault secrets >= 80 can never be published)", maxTier)
 	}
 	aboxMode := strings.ToLower(strings.TrimSpace(in.ABoxMode))
 	if aboxMode == "" {
@@ -147,7 +147,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	}
 
 	honesty := fmt.Sprintf(
-		"Private Rules hosted on provider node (pay-per-answer BRC-105 oracle). Higher Access Zones above %d are mathematically unreachable via Handoff Key isolation. Allowed zones use on-demand selective disclosure verified offline against RulesRoot.",
+		"Private Rules hosted on provider node (pay-per-answer BRC-105 oracle). Higher Access Levels above %d are mathematically unreachable via Clearance KeyRing isolation. Allowed levels use on-demand selective disclosure verified offline against RulesRoot.",
 		maxTier,
 	)
 

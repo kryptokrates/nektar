@@ -282,7 +282,7 @@ func (tb *Toolbox) ExecProvisionClearance(ctx context.Context, in ProvisionClear
 		if tb.mem.Chain().WalletInterface() == nil {
 			return nil, errors.New("BRC-100 wallet required to seal KeyRing envelope")
 		}
-		sealed, sErr := lattice.SealKeyRingForRecipient(
+		sealed, sErr := judge.SealKeyRingBbox(
 			ctx,
 			tb.mem.Chain().WalletInterface(),
 			tb.mem.Chain().IdentityPubHex(),

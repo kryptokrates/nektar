@@ -12,7 +12,7 @@ Bug fixes, AI client hooking improvements, deterministic Rules, LightBSV overlay
   - Raw `ec.PrivateKey` custody stays strictly confined to allowlisted `nektar-core` custody packages (`wallet` primary; `core`, `bstack`, `contracts`, `module`).
   - Outbound HTTP in `discovery`, `hub`, `verdictstore`, and `backup` must use SSRF-safe `core.SafeHTTPClientForNetwork` (never `http.DefaultClient`).
   - Never silently discard (`_ =`) errors on durable state, wallet, anchor, or obligation mutations.
-  - Do not expand frozen crypto-banking packages (`internal/{vault,spendpolicy,capmanifest,automaton}`) without explicit founder approval.
+  - Do not reintroduce removed off-thesis crypto-banking packages (`internal/{vault,spendpolicy,capmanifest,automaton}`) without explicit founder approval.
 - **Honesty rule:** every proof establishes *recorded + unaltered + derivable* — never that a memory's content is true. Never emit a receipt footer for an ungrounded answer.
 
 ## Areas Where Contributions Matter Most

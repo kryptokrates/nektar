@@ -166,6 +166,7 @@ func TestWalletFullParityHTTPMCPAndBRC29Packet(t *testing.T) {
 	}
 
 	// Dry-run sweep preview on Bob via MCP `node(action=sweep, dryRun=true)` leaves Bob's spendable sats untouched!
+	balBeforeDry, _ := bobPort.Balance(ctx)
 	aliceAddr, _ := alicePort.FundAddress()
 	dryRaw, err := bobTB.ExecNodeMECE(opCtx, MCPNodeInput{
 		Action: "sweep",
@@ -179,7 +180,7 @@ func TestWalletFullParityHTTPMCPAndBRC29Packet(t *testing.T) {
 		t.Fatal("nil sweep dryRun result")
 	}
 	balAfterDry, _ := bobPort.Balance(ctx)
-	if balAfterDry.SpendableSats != 4200 || balAfterDry.InternalizedSats != 4200 {
-		t.Fatalf("dry-run sweep mutated Bob balance: %+v", balAfterDry)
+	if balAfterDry.SpendableSats != balBeforeDry.SpendableSats || balAfterDry.InternalizedSats != 4200 {
+		t.Fatalf("dry-run sweep mutated Bob balance: before=%+v after=%+v", balBeforeDry, balAfterDry)
 	}
 }

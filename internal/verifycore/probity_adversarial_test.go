@@ -61,7 +61,7 @@ func (reorgRejectTracker) CurrentHeight(_ context.Context) (uint32, error) { ret
 
 // TestProbity7AttackAdversarialMatrix implements the 7 mandatory adversarial probity attacks
 // codified in Spec Card 02 (I4) and Spec Card 07 (I5):
-//  1. Substitute a note/frame (including Working Memory LatticeEpoch > 0)
+//  1. Substitute a note/frame (including Context Access Level LatticeEpoch > 0)
 //  2. Remove / truncate a trajectory segment
 //  3. Replay an earlier record / impossible NotBefore time bound
 //  4. Present a revoked signer credential (256-bit RevocationSMT inclusion)

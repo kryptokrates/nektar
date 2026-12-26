@@ -24,7 +24,7 @@ type ExportAuditOptions struct {
 	FingerTxID       string
 	AutoAnchorLaw    bool
 	AllowUnanchored  bool
-	DiscloseOnlyMe   bool // false (default) redacts raw Data on Locked Vault (wire >= 80) citations, disclosing only MPE-proven cited claims + CiphertextSHA256
+	DiscloseOnlyMe   bool // false (default) redacts raw Data on Vault Access Level (wire >= 80) citations, disclosing only MPE-proven cited claims + CiphertextSHA256
 }
 
 func (s *Service) resolveFragmentAuthorship(shard string, batchN int64, pb *contracts.ProofBundle) *contracts.AnchorAuthorship {

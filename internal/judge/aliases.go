@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"github.com/kryptokrates/nektar-core/krtransport"
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -79,6 +80,7 @@ var (
 	IsPrivilegedSchemaShard         = memengine.IsPrivilegedSchemaShard
 	IsSystemShard                   = memengine.IsSystemShard
 	OpenSealedKeyRingWithWallet     = memengine.OpenSealedKeyRingWithWallet
+	SealKeyRingBbox                 = krtransport.SealKeyRingBbox
 	RevocationKeyDigest             = memengine.RevocationKeyDigest
 	ShareableCapsulePrincipal       = memengine.ShareableCapsulePrincipal
 	ValidateExternalImportShardName = memengine.ValidateExternalImportShardName

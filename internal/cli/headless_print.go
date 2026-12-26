@@ -193,12 +193,12 @@ func MapInitialSheetName(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "brain", "memory", "notes", "spaces", "2":
 		return "brain"
-	case "rules", "rule", "shield", "packs", "3":
+	case "vault", "secrets":
+		return "vault"
+	case "rules", "rule", "shield", "packs", "3", "4":
 		return "rules"
-	case "sell":
-		return "sell"
-	case "market", "store", "wallet", "4":
-		return "market"
+	case "wallet", "market", "store", "sell":
+		return "wallet"
 	case "receipts", "proofs", "verify", "5":
 		return "receipts"
 	case "agents", "health", "6":

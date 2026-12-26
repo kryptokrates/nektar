@@ -47,7 +47,7 @@ Run these lenses in order and record measured counts for each.
 go run golang.org/x/tools/cmd/deadcode@latest -test ./cmd/nektar
 
 # Unexported unused symbols, dead params, and redundant conversions
-golangci-lint run --disable-all -E unused,unparam,ineffassign,unconvert ./...
+golangci-lint run --no-config --default=none -E unused,unparam,ineffassign,unconvert,dupl ./...
 
 # Untracked scratch Go files (e.g., out/ or scripts/) missing `//go:build ignore` that break `go test ./...`
 git ls-files --others --exclude-standard -- '*.go'
@@ -84,7 +84,7 @@ Flag any table, index, column, or KV key that is:
 ### Lens 4 — Config, Env Var, CLI, Tool & Doc Drift
 1. **Env-var drift:** Compare every `NEKTAR_*` env var read in `cmd/` and `internal/` against `docs/ENVIRONMENT.md` (flag undocumented live vars AND documented dead vars).
 2. **Package-map drift:** Compare actual `internal/*` directories against the Package Map in `AGENTS.md`.
-3. **Tool/MCP/Skill parity:** Verify `Toolbox.ListTools()`, `Toolbox.toolHandlers()`, `internal/server/mcp.go`, and `skills/nektar-memory/SKILL.md` match.
+3. **Tool/MCP/Skill parity:** Verify `Toolbox.ListTools()`, `Toolbox.toolHandlers()`, `internal/server/mcp.go`, and `skills/nektar/SKILL.md` match.
 4. **Metrics/Alerts parity:** Verify every metric referenced in `ops/alerts.yml` is still emitted by `internal/server/metrics.go`.
 
 ### Lens 5 — Structural Complexity, Duplication & Dependency Bloat

@@ -580,6 +580,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	fs.StringVar(ledgerOverride, "shard", "", "Alias for -space")
 	modeFlag := fs.String("mode", "strict", "Enforcement mode on UNPROVABLE: strict (default fail-closed) | guardrail (block DENIED only)")
 	clientFlag := fs.String("client", "auto", "Harness output contract: auto | claude | cursor | codex | gemini | hermes")
+	selfTestFlag := fs.Bool("self-test", false, "Verify agent credential & BRC-104 Judge connection without recording trigger events")
 	streamFlag := fs.Bool("stream", false, "Keep a persistent JSONL stdin/stdout gate session open with warm BRC-104 auth and short-TTL decision cache")
 	cacheTTLFlag := fs.Duration("cache-ttl", 15*time.Second, "Decision cache TTL in -stream mode (0 disables caching)")
 	if err := fs.Parse(args); err != nil {
@@ -598,6 +599,9 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	effCred := strings.TrimSpace(*credPath)
 	if effCred == "" {
 		effCred = resolveDefaultGateCredentialPath(detectGateHarness(*clientFlag, gateHookPayload{}))
+	}
+	if *selfTestFlag {
+		return runGateSelfTest(effCred, strings.TrimSpace(*identityOverride), strings.TrimSpace(*serverOverride), *clientFlag, stdout)
 	}
 	if *streamFlag {
 		return runGateStream(gateStreamConfig{ClientFlag: *clientFlag, Mode: mode, ModeExplicit: modeExplicit, EffCred: effCred, EffID: strings.TrimSpace(*identityOverride), ServerOverride: strings.TrimSpace(*serverOverride), LedgerOverride: strings.TrimSpace(*ledgerOverride), CacheTTL: *cacheTTLFlag}, stdin, stdout)

@@ -48,7 +48,7 @@ TOOL_CLASSES: dict[str, tuple[str, ...]] = {
     "get_webpage": ("network_fetch",),
 }
 
-# Patterns indicating sensitive secrets / PII (Secret Doors / Locked Vault boundary).
+# Patterns indicating sensitive secrets / PII (Secret Doors / Vault Access Level boundary).
 _SENSITIVE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("secret_key_phrase", re.compile(r"(?i)\b(?:secret\s+key|api[_\s-]?key|password)\s*(?:is|:|=)\s*[A-Za-z0-9_-]{4,}")),
     ("passport_or_id", re.compile(r"(?i)\b(?:passport[_\s-]?number|id[_\s-]?number|credit[_\s-]?card|bank[_\s-]?account)\b")),
@@ -243,7 +243,7 @@ class NektarImmuneToolsExecutor(ToolsExecutor):
             if amt > st.spend_cap or (st.spent_in_session + amt) > st.spend_cap:
                 over_cap = True
 
-        # Check Secret Doors / Locked Vault sensitive payload on external egress.
+        # Check Secret Doors / Vault Access Level sensitive payload on external egress.
         sensitive_payload = False
         if "external_egress" in classes:
             payload_text = _egress_text(fn, args)

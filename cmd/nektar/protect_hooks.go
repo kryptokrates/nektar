@@ -163,8 +163,12 @@ func gateHookTargetsForHome(home string) []gateHookTarget {
 }
 
 func resolveNektarGateExecutable() string {
-	if found, err := exec.LookPath("nektar"); err == nil && strings.TrimSpace(found) != "" {
-		return "nektar"
+	if p := findRealHomeNektarBinary(); p != "" {
+		slashP := filepath.ToSlash(p)
+		if strings.ContainsRune(slashP, ' ') {
+			return fmt.Sprintf("%q", slashP)
+		}
+		return slashP
 	}
 	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
 		base := strings.ToLower(filepath.Base(exe))
@@ -175,6 +179,9 @@ func resolveNektarGateExecutable() string {
 			}
 			return slashExe
 		}
+	}
+	if found, err := exec.LookPath("nektar"); err == nil && strings.TrimSpace(found) != "" {
+		return "nektar"
 	}
 	if runtime.GOOS == "windows" {
 		return "nektar.exe"
@@ -216,6 +223,9 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 
 	for _, tgt := range targets {
 		if len(selected) > 0 && !selected[tgt.id] {
+			continue
+		}
+		if len(selected) == 0 && !isProtectTargetAppInstalled(home, tgt.id) {
 			continue
 		}
 		dirInfo, dirErr := os.Stat(tgt.detectDir)
@@ -268,6 +278,9 @@ func detectArmedGateClients(home string) []string {
 	var armed []string
 	openBotCount := 0
 	for _, tgt := range gateHookTargetsForHome(home) {
+		if !isProtectTargetAppInstalled(home, tgt.id) {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Clean(tgt.configPath)) //nolint:gosec // standard user IDE hook config path
 		if err != nil {
 			continue

@@ -1,7 +1,7 @@
 // Command two-agents-60s demonstrates the 60-second Nektar Aha moment:
 // Agent A solves & verifies a production issue once -> seals the verified solution while keeping
 // private secrets encrypted -> Agent B immediately reuses the verified solution with zero re-work
-// and emits a 1-click offline browser Proof Card URL (no account, no wallet, zero LLM calls).
+// and emits an offline-verifiable Reconstructive Certificate (no account, no wallet, zero LLM calls).
 package main
 
 import (
@@ -106,7 +106,7 @@ func main() {
 	fmt.Printf("   • Proof   : %s\n", adj.ReceiptToken)
 	fmt.Println()
 
-	// 3. Offline verification + 1-click Proof Card URL (selective disclosure: L80 secret excluded).
+	// 3. Offline Reconstructive Certificate verification (selective disclosure: L80 Vault secret excluded).
 	ver, err := verifycore.VerifyAuditBundle(ctx, adj.Bundle, verifycore.AuditVerifyOptions{
 		OfflineStructural: true,
 		AllowUnanchored:   true,

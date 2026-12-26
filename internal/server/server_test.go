@@ -16,6 +16,7 @@ import (
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
@@ -80,7 +81,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	p402.Body.Close()
 
 	// Valid X-BSV-Payment -> 200 OK with nektarr1.* receipt!
-	payHdr, _ := json.Marshal(BRC105PaymentHeader{TxID: "aabbcc112233", AmountSats: 100, Inputs: []string{"prevtx:0"}})
+	payHdr, _ := json.Marshal(verdictstore.MemoryPaymentClaim{TxID: "aabbcc112233", AmountSats: 100, Inputs: []string{"prevtx:0"}})
 	reqPaid, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader(adjPayload))
 	reqPaid.Header.Set("Content-Type", "application/json")
 	reqPaid.Header.Set("X-BSV-Payment", string(payHdr))

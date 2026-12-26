@@ -204,6 +204,32 @@ type renderCompileRequest struct {
 	AllowUnanchored   bool                     `json:"allowUnanchored,omitempty"`
 }
 
+func verifyBundleWithCheckpoint(
+	ctx context.Context,
+	mem *judge.Service,
+	bundle *verifycore.AuditBundle,
+	opts verifycore.AuditVerifyOptions,
+) (*verifycore.AuditBundleVerification, error) {
+	if mem != nil && bundle != nil {
+		pub := strings.TrimSpace(bundle.Receipt.IssuerPub)
+		if bundle.Adjudication != nil && strings.TrimSpace(bundle.Adjudication.SignerPub) != "" {
+			pub = strings.TrimSpace(bundle.Adjudication.SignerPub)
+		}
+		if pub != "" {
+			opts.KnownIssuerHeadSeq, opts.KnownIssuerLogRoots = mem.GetIssuerCheckpoint(pub)
+		}
+	}
+	ver, err := verifycore.VerifyAuditBundle(ctx, bundle, opts)
+	if err == nil && ver != nil && ver.OK && mem != nil && bundle != nil && bundle.Adjudication != nil {
+		if cErr := mem.RecordObservedIssuerTransition(bundle.Adjudication); cErr != nil {
+			ver.OK = false
+			ver.Verdict = "red"
+			ver.Reason = cErr.Error()
+		}
+	}
+	return ver, err
+}
+
 func (a *App) verifyRenderBundleRequest(ctx context.Context, req renderCompileRequest) (int, string, string) {
 	if req.Bundle == nil {
 		return http.StatusBadRequest, "ERR_RENDER_BUNDLE_REQUIRED",
@@ -217,7 +243,7 @@ func (a *App) verifyRenderBundleRequest(ctx context.Context, req renderCompileRe
 		memoryMode = netName == "memory"
 		tracker = a.mem.Chain().Tracker()
 	}
-	ver, err := verifycore.VerifyAuditBundle(ctx, req.Bundle, verifycore.AuditVerifyOptions{
+	ver, err := verifyBundleWithCheckpoint(ctx, a.mem, req.Bundle, verifycore.AuditVerifyOptions{
 		Tracker:           tracker,
 		OfflineStructural: memoryMode || req.OfflineStructural,
 		AllowUnanchored:   memoryMode || req.AllowUnanchored,

@@ -25,14 +25,14 @@ Enforce a deterministic boundary **outside** the LLM where untrusted web/DM inpu
   - Optional `NEKTAR_DECISION_URL` (`400 ms` fallback to local routing) scores template/slot UI proposals only — never live verdicts. Candidates must compile via `mangle-go`, back-translate 1:1 to English, pass synthetic dry-runs, and wait for human **Save**.
 - **Three Verdicts, `IssuerSeq` Transparency & Offline `verifycore`:**
   - Returns **`PROVEN`** (derivation + Merkle proof), **`DENIED`** (`Public` ban proof), or **`UNPROVABLE`** (*"Signed operator non-derivation attestation (requires full JSON Rules snapshot for independent replay)"* — mandatory `TruthNote`).
-  - Verdicts advance node-global monotonic `IssuerSeq` and rolling `IssuerLogRoot` (blind commitments for `ZeroRetention`). Offline checks flag `partial_disclosure_gap` on gaps (`KnownIssuerHeadSeq > IssuerSeq`), fail closed on equivocated `IssuerLogRoot` or truncated session chains (`REFUSED-TRUNCATED-TRAJECTORY`), and append `human_approval` events cleanly.
+  - Verdicts advance node-global monotonic `IssuerSeq` and rolling `IssuerLogRoot` (blind commitments for `ZeroRetention`). Offline checks persist local issuer checkpoints, flag `partial_disclosure_gap` (`KnownIssuerHeadSeq > IssuerSeq`), fail closed on equivocated `IssuerLogRoot` / `AdjudicationChain` or truncated session chains (`REFUSED-TRUNCATED-TRAJECTORY`), enforce `MaxOfflineAnchorAgeSec` windows, and emit `UNCHECKED_UTXO_SPENT_OFFLINE` (`Paper Limit #6`).
   - Scoped `nektar-lawbook/json` snapshots omit node-global `PolicyDAG` rules (`PolicyRoot=""`, `PolicyRuleCount=0`). One pure-Go `verifycore` package (zero SQLite, HTTP, or DNS) replays Merkle, signature, revocation-SMT, monotonicity, and consistency checks offline.
 - **Pre-Tool Execution Gate (`shellcanon` + `nektar gate`):**
   - Unwraps launchers (`env`, `command`, `nohup`, `timeout`, `xargs`, `sudo`), normalizes flag aliases (`rm -fr` → `rm -rf`, `git push +ref` → `--force`), splits compound pipelines/redirects (`curl | sh`, `eval`), and resolves ancestor symlinks.
   - Malformed stdin, unreachable **Rules** daemon, permissive caller `ilang_mode` downgrades, and protected credential/hook writes (`.env`, `.cred.json`, `.identity.json`; allowing `.env.example`/`.sample`/`.template`) fail closed.
 - **Governed Secret Doors (`bsecret://`):**
   - Inline vendor tokens and `.env` secrets harvest into `{{NAME}}` `bsecret://` placeholders (zeroing RAM, blocking raw pushes while passing `> [!LOCK]` to Vault).
-  - RAM unlock checks non-revoked device membership (`RevocationSMTRoot`), pinned owner pubkey, monotonic `handoff_seq` against `::PROGRESS` replay, single-use OTP on `Top` Doors, and fails closed if **Rules** is unreachable.
+  - RAM unlock checks non-revoked device membership (`RevocationSMTRoot`), pinned owner pubkey, monotonic `handoff_seq` against `::PROGRESS` replay, fresh ECDSA caller challenges (`<=300s`) on HTTP requests, single-use OTP on `Top` Doors, and fails closed if **Rules** is unreachable.
 
 ## 3. Hard Invariants
 

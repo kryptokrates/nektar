@@ -60,3 +60,44 @@ func verifyAdjudicationIssuerTransparency(
 	out.Transparency = tv
 	return nil
 }
+
+func mergeChainIssuerRoots(chain []protocol.AdjudicationTransition, known map[uint64]string) (map[uint64]string, uint64, error) {
+	roots := make(map[uint64]string, len(known)+len(chain))
+	for k, v := range known {
+		roots[k] = v
+	}
+	var maxSeq uint64
+	for _, ct := range chain {
+		if ct.IssuerSeq > maxSeq {
+			maxSeq = ct.IssuerSeq
+		}
+		if ct.IssuerSeq == 0 || strings.TrimSpace(ct.IssuerLogRoot) == "" {
+			continue
+		}
+		if prev, ok := roots[ct.IssuerSeq]; ok && !strings.EqualFold(prev, ct.IssuerLogRoot) {
+			return nil, 0, fmt.Errorf("AuditBundle AdjudicationChain split-view equivocation at issuerSeq %d", ct.IssuerSeq)
+		}
+		roots[ct.IssuerSeq] = ct.IssuerLogRoot
+	}
+	return roots, maxSeq, nil
+}
+
+func verifyAdjudicationIssuerTransparencyWithChain(
+	adj *protocol.AdjudicationTransition,
+	chain []protocol.AdjudicationTransition,
+	opts AuditVerifyOptions,
+	out *AuditBundleVerification,
+) error {
+	transOpts := opts
+	if len(chain) > 0 {
+		roots, maxSeq, err := mergeChainIssuerRoots(chain, transOpts.KnownIssuerLogRoots)
+		if err != nil {
+			return err
+		}
+		if maxSeq > transOpts.KnownIssuerHeadSeq {
+			transOpts.KnownIssuerHeadSeq = maxSeq
+		}
+		transOpts.KnownIssuerLogRoots = roots
+	}
+	return verifyAdjudicationIssuerTransparency(adj, transOpts, out)
+}

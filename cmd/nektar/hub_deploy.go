@@ -41,8 +41,6 @@ type hubUpConfig struct {
 	bwebSites      string
 	bsecretCrypts  string
 	borgHalls      string
-	prices         string
-	termsListen    string
 	useDocker      bool
 	hubPort        string
 	dry            bool
@@ -66,8 +64,6 @@ func parseHubUpConfig(args []string) (hubUpConfig, error) {
 	bwebSites := fs.String("bweb-site", os.Getenv("BWEB_SITES"), "Comma-separated 64-hex LightBSV bweb site IDs")
 	bsecretCrypts := fs.String("bsecret-crypts", os.Getenv("BSECRET_CRYPTS"), "Comma-separated LightBSV bsecret crypt IDs (<name>_<10letters>)")
 	borgHalls := fs.String("borg-halls", os.Getenv("BORG_HALLS"), "Comma-separated LightBSV borg hall IDs (<name>_<10letters>)")
-	prices := fs.String("prices", os.Getenv("NEKTAR_PRICES"), "Optional NEKTAR_PRICES for termsroute (e.g. history=5,export=20)")
-	termsListen := fs.String("terms-listen", os.Getenv("NEKTAR_LISTEN"), "Optional NEKTAR_LISTEN for priced termsroute.Front (e.g. :18422)")
 	portFlag := fs.String("port", envOr("NEKTAR_HUB_PORT", "18421"), "Bare-origin HTTP port")
 	dockerMode := fs.Bool("docker", false, "Deploy via Docker Compose instead of default zero-Docker native binary mode")
 	nativeMode := fs.Bool("native", true, "Zero-Docker native binary mode (default)")
@@ -113,8 +109,6 @@ func parseHubUpConfig(args []string) (hubUpConfig, error) {
 		bwebSites:      strings.TrimSpace(*bwebSites),
 		bsecretCrypts:  strings.TrimSpace(*bsecretCrypts),
 		borgHalls:      strings.TrimSpace(*borgHalls),
-		prices:         strings.TrimSpace(*prices),
-		termsListen:    strings.TrimSpace(*termsListen),
 		useDocker:      useDocker,
 		hubPort:        hubPort,
 		dry:            *dry,
@@ -160,12 +154,6 @@ func prepareHubEnvFile(cfg hubUpConfig) (envPath, envText string, profiles []str
 	}
 	if cfg.borgHalls != "" {
 		envText = upsertEnvKV(envText, "BORG_HALLS", cfg.borgHalls)
-	}
-	if cfg.prices != "" {
-		envText = upsertEnvKV(envText, "NEKTAR_PRICES", cfg.prices)
-	}
-	if cfg.termsListen != "" {
-		envText = upsertEnvKV(envText, "NEKTAR_LISTEN", cfg.termsListen)
 	}
 
 	seedPeer := "https://testnet.nektar.run"

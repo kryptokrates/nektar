@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -123,8 +124,12 @@ type Config struct {
 
 func (s *Store) allowZeroConf() bool {
 	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.allowZeroConfLocked()
+}
+
+func (s *Store) allowZeroConfLocked() bool {
 	pol := s.cfg.AllowZeroConf
-	s.mu.RUnlock()
 	if pol != nil {
 		return *pol
 	}
@@ -237,18 +242,40 @@ func (s *Store) SettlementStats() SettlementSummary {
 			out.SettledSats += rec.PaidSats
 		}
 	}
+	for _, ch := range s.replayChannelStates() {
+		if ch.SettledSats > 0 {
+			out.SettledQueries += int(min(ch.Seq, 1<<30)) // #nosec G115 -- clamped <= 1<<30
+			out.SettledSats += ch.SettledSats
+		}
+	}
 	out.ExceptionsCount = len(s.replayPaymentExceptions())
 	return out
 }
 
-// ConfigSnapshot returns the active BRC-105 live-oracle configuration (without exposing HMAC secret).
+// RecordPaymentChannelSnapshot helps internal tests inspect settled channel states deterministically.
+func (s *Store) ListPaymentChannelSnapshots() []string {
+	if s == nil || s.mem == nil || s.mem.DB() == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	states := s.replayChannelStates()
+	ids := make([]string, 0, len(states))
+	for id := range states {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
 func (s *Store) ConfigSnapshot() map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return map[string]any{
 		"verdictPriceSats":    s.cfg.VerdictPriceSats,
 		"fiatCheckoutEnabled": strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
-		"acceptZeroConf":      s.allowZeroConf(),
+		"acceptZeroConf":      s.allowZeroConfLocked(),
 		"liveOracleEnabled":   true,
+		"channelMetering":     true,
+		"dualSidedMeterRule":  "min(buyer, seller)",
 	}
 }

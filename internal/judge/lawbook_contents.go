@@ -75,7 +75,7 @@ type LawBookContents struct {
 	SignerHandle         string                   `json:"signerHandle,omitempty"`
 }
 
-// LawBookImportResult summarizes a verified, fail-closed `.zip` Rules import.
+// LawBookImportResult summarizes a verified, fail-closed `nektar-lawbook/json` Rules import.
 type LawBookImportResult struct {
 	OK             bool   `json:"ok"`
 	Shard          string `json:"shard"`
@@ -367,7 +367,7 @@ func (s *Service) ImportLawBookJSON(ctx context.Context, targetShard string, raw
 	}
 
 	// Security invariant (H-17 / Spec 03): never auto-merge policies/policy_dag.mg from an imported
-	// .zip or Hub starter pack into node-global PolicyDAG (which governs every shard and operator ACL).
+	// JSON snapshot or Hub starter pack into node-global PolicyDAG (which governs every shard and operator ACL).
 	importedPolicy := 0
 
 	st, _ := s.GetLawBookState(sh)

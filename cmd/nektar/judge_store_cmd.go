@@ -170,7 +170,7 @@ func runLiveLedgerExportZip(ctx context.Context, info *server.DaemonInfo, shard,
 	}
 	dest := strings.TrimSpace(outPath)
 	if dest == "" {
-		dest = fmt.Sprintf("nektar-lawbook-%s.zip", shard)
+		dest = fmt.Sprintf("nektar-lawbook-%s.json", shard)
 	}
 	if err := os.WriteFile(filepath.Clean(dest), rawZip, 0o600); err != nil { //nolint:gosec // explicit operator CLI output path
 		return err

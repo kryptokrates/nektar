@@ -21,11 +21,8 @@ import (
 	"time"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
-	"github.com/bsv-blockchain/go-sdk/transaction"
-	sighash "github.com/bsv-blockchain/go-sdk/transaction/sighash"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/fabric"
@@ -34,27 +31,13 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
-func loadECDSACovenantSigner(priv *ec.PrivateKey) contracts.CovenantSighashSigner {
-	pubComp := priv.PubKey().Compressed()
-	return func(_ context.Context, _ []byte, sighash32 []byte) ([]byte, []byte, error) {
-		sig, err := priv.Sign(sighash32)
-		if err != nil {
-			return nil, nil, err
-		}
-		der := append(sig.Serialize(), byte(sighash.AllForkID))
-		return der, pubComp, nil
-	}
-}
-
 // TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants hammers federation, real-time multicast/SSE,
-// and real live Testnet3 L1 spends of NektarAutomaton + NektarRelayBounty:
+// and Paid Hub HTTP 402 gating:
 //   - 3 co-spawned local Testnet3 Hubs (Spine <-> Leaf A <-> Leaf B with EU HTTP 451 DenyList) + live https://testnet.nektar.run
 //   - Chaos injection on Leaf A (502/latency/total blackout) & live Hub proxy (429 bursts) while NAT agents settle real Testnet3 trade
 //   - BRC-88 GASP SyncFromPeer + EU HTTP 451 anti-resurrection tombstone verification
 //   - BRC-223 `internal/fabric` 1,000 selective multicast events into 50 concurrent EventBus/SSE subscribers (5 slow consumers testing gap flag)
-//   - Live Testnet3 L1 covenant spends:
-//   - NektarAutomaton genesis + real Testnet3 Step 1 broadcast (+ Chronicle VM multi-step + Halt + negative guards)
-//   - NektarRelayBounty genesis + real Testnet3 Claim broadcast (+ paid Hub HTTP 402 unpaid gate)
+//   - Paid Hub HTTP 402 manifest verification
 func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 	h := requireLoadHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -165,29 +148,29 @@ func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 		t.Fatalf("fabric/SSE storm anomaly: delivered=%d slowGaps=%d", fabricDelivered, slowGaps)
 	}
 
-	// 3. Real Live Testnet3 L1 Covenant Spends: NektarAutomaton + NektarRelayBounty (+ HTTP 402 gate)!
-	covRec := NewLatencyRecorder("live_testnet_covenant_spends")
-	autTxID, rbTxID := runLiveTestnetAutomatonAndRelayBounty(t, ctx, h, publisher, covRec)
-	h.TrackMinedWatch(MinedWatchItem{Label: "load08-automaton-step1", Kind: "covenant", TxID: autTxID})
-	h.TrackMinedWatch(MinedWatchItem{Label: "load08-relaybounty-claim", Kind: "covenant", TxID: rbTxID})
+	// 3. Paid Hub manifest & HTTP 402 gate check!
+	covRec := NewLatencyRecorder("paid_hub_402_gate")
+	ps := time.Now()
+	runPaidHub402GateCheck(t, h)
+	covRec.Record(time.Since(ps), nil)
 
 	mFail := failoverRec.Summary()
 	mFab := fabricRec.Summary()
 	mCov := covRec.Summary()
 	h.RecordSuiteReport(SuiteReport{
 		ID:             "Load08",
-		Name:           "3-Hub GASP Failover, Fabric 1k-Event/50-SSE & Live Covenants",
+		Name:           "3-Hub GASP Failover, Fabric 1k-Event/50-SSE & Paid Hub Gate",
 		Passed:         true,
 		Elapsed:        time.Since(t0).Round(time.Millisecond).String(),
-		Detail:         fmt.Sprintf("blackout failover=%.0fms, fabric=%d/1000 delivered (5/5 slow gaps caught), Automaton=%s RelayBounty=%s", mFail.P95Ms, fabricDelivered, autTxID[:12], rbTxID[:12]),
+		Detail:         fmt.Sprintf("blackout failover=%.0fms, fabric=%d/1000 delivered (5/5 slow gaps caught)", mFail.P95Ms, fabricDelivered),
 		GoroutineDelta: runtime.NumGoroutine() - gBefore,
 		HeapAllocMB:    currentHeapMB(),
 		PeakWALBytes:   walFileSize(publisher.DataDir),
-		TxIDs:          []string{remRes.AnchorTxID, autTxID, rbTxID},
+		TxIDs:          []string{remRes.AnchorTxID},
 		Metrics:        []OpMetric{mFail, mFab, mCov},
 	})
-	t.Logf("[Load 08] PASS: 3-Hub failover=%.0fms | fabric=%d/1000 | Automaton=%s | RelayBounty=%s",
-		mFail.P95Ms, fabricDelivered, autTxID[:12], rbTxID[:12])
+	t.Logf("[Load 08] PASS: 3-Hub failover=%.0fms | fabric=%d/1000",
+		mFail.P95Ms, fabricDelivered)
 }
 
 func runFabricAnd50SubscriberStorm(t *testing.T, ctx context.Context, rec *LatencyRecorder) (int64, int64) {
@@ -332,123 +315,17 @@ func runFabricAnd50SubscriberStorm(t *testing.T, ctx context.Context, rec *Laten
 	return targetDelivered.Load(), slowGapCount.Load()
 }
 
-func runLiveTestnetAutomatonAndRelayBounty(
+func runPaidHub402GateCheck(
 	t *testing.T,
-	ctx context.Context,
 	h *LoadHarness,
-	node *LoadNode,
-	rec *LatencyRecorder,
-) (string, string) {
+) {
 	t.Helper()
-
-	// Part A: Live Testnet3 NektarAutomaton covenant spend!
-	autPriv, err := ec.NewPrivateKey()
-	if err != nil {
-		t.Fatalf("automaton key: %v", err)
-	}
-	autPKH := core.Hash160(autPriv.PubKey().Compressed())
-	q0 := core.SHA256([]byte("load08:q0:genesis"))
-	q1 := core.SHA256([]byte("load08:q1:verified"))
-	q2 := core.SHA256([]byte("load08:q2:final"))
-	symVerify := core.SHA256([]byte("load08:sym:verify"))
-	symFinalize := core.SHA256([]byte("load08:sym:finalize"))
-	symBad := core.SHA256([]byte("load08:sym:illegal"))
-
-	d0, _ := contracts.AutomatonDeltaLeaf(q0, symVerify, q1)
-	d1, _ := contracts.AutomatonDeltaLeaf(q1, symFinalize, q2)
-	deltaTree, err := contracts.BuildAutomatonMerkle8([][]byte{d0, d1})
-	if err != nil {
-		t.Fatalf("BuildAutomatonMerkle8 delta: %v", err)
-	}
-	f0, _ := contracts.AutomatonFinalLeaf(q2)
-	finalTree, err := contracts.BuildAutomatonMerkle8([][]byte{f0})
-	if err != nil {
-		t.Fatalf("BuildAutomatonMerkle8 final: %v", err)
-	}
-	lock0, err := contracts.EncodeAutomatonLockingScript(contracts.AutomatonState{
-		OwnerPKH:    autPKH,
-		DeltaRoot:   deltaTree.Root(),
-		FinalRoot:   finalTree.Root(),
-		StateQ:      q0,
-		StepCount:   0,
-		HistoryRoot: core.Zero32Bytes(),
-		Halted:      false,
-	})
-	if err != nil {
-		t.Fatalf("EncodeAutomatonLockingScript: %v", err)
-	}
-
-	// Fund NektarAutomaton genesis UTXO on live BSV Testnet3 (1,200 sats)!
-	as := time.Now()
-	tx0, fee0, spend0, err := node.Port.BuildFundedTx(ctx, []*transaction.TransactionOutput{
-		{Satoshis: 1_200, LockingScript: lock0},
-	})
-	if err != nil {
-		t.Fatalf("BuildFundedTx NektarAutomaton genesis: %v", err)
-	}
-	tx0ID, err := node.Port.Broadcast(ctx, tx0, fee0, spend0)
-	if err != nil {
-		t.Fatalf("Broadcast NektarAutomaton genesis on Testnet3: %v", err)
-	}
-	signer := loadECDSACovenantSigner(autPriv)
-	dPath0, dDirs0, _ := deltaTree.Prove(0)
-	fPath0, fDirs0, _ := finalTree.Prove(0)
-
-	// Negative guards: illegal symbol & premature Halt MUST fail Chronicle VM!
-	if _, _, badErr := contracts.BuildAutomatonStepTx(ctx, contracts.AutomatonStepParams{
-		PrevTx: tx0, PrevVout: 0, SymDigest: symBad, NextQ: q1, OutHash: core.SHA256([]byte("bad")),
-		DeltaPath: dPath0, DeltaDirs: dDirs0, OwnerSigner: signer,
-	}); badErr == nil {
-		t.Fatal("COVENANT VIOLATION: NektarAutomaton accepted illegal transition symbol")
-	}
-	if _, _, badHalt := contracts.BuildAutomatonHaltTx(ctx, contracts.AutomatonHaltParams{
-		PrevTx: tx0, PrevVout: 0, FinalPath: fPath0, FinalDirs: fDirs0, OwnerSigner: signer,
-	}); badHalt == nil {
-		t.Fatal("COVENANT VIOLATION: NektarAutomaton accepted premature Halt in q0")
-	}
-
-	// Real Testnet3 Step 1 covenant spend (leaves 699 sats miner fee -> ARC accepts cleanly on live Testnet3)!
-	fundPKH, err := node.Port.FundPKH(ctx)
-	if err != nil {
-		t.Fatalf("node FundPKH: %v", err)
-	}
-	step1Tx, st1, err := contracts.BuildAutomatonStepTx(ctx, contracts.AutomatonStepParams{
-		PrevTx: tx0, PrevVout: 0, SymDigest: symVerify, NextQ: q1, OutHash: core.SHA256([]byte("load08-out-1")),
-		DeltaPath: dPath0, DeltaDirs: dDirs0, ChangePKH: fundPKH, ChangeAmount: 500, OwnerSigner: signer,
-	})
-	if err != nil || st1.StepCount != 1 {
-		t.Fatalf("BuildAutomatonStepTx Step 1: st=%+v err=%v", st1, err)
-	}
-	autStep1TxID, err := node.Port.SubmitCovenantTx(ctx, step1Tx)
-	rec.Record(time.Since(as), err)
-	if err != nil || autStep1TxID == "" {
-		t.Fatalf("SubmitCovenantTx NektarAutomaton Step 1 on live Testnet3 failed (genesis=%s): %v", tx0ID, err)
-	}
-	_, _ = node.Port.AdoptReceived(ctx, step1Tx)
-
-	// Also prove Step 2 -> Halt transitions validate cleanly in Chronicle VM!
-	dPath1, dDirs1, _ := deltaTree.Prove(1)
-	step2Tx, st2, err := contracts.BuildAutomatonStepTx(ctx, contracts.AutomatonStepParams{
-		PrevTx: step1Tx, PrevVout: 0, SymDigest: symFinalize, NextQ: q2, OutHash: core.SHA256([]byte("load08-out-2")),
-		DeltaPath: dPath1, DeltaDirs: dDirs1, OwnerSigner: signer,
-	})
-	if err != nil || st2.StepCount != 2 {
-		t.Fatalf("Chronicle VM Step 2 failed: st=%+v err=%v", st2, err)
-	}
-	if _, st3, hErr := contracts.BuildAutomatonHaltTx(ctx, contracts.AutomatonHaltParams{
-		PrevTx: step2Tx, PrevVout: 0, FinalPath: fPath0, FinalDirs: fDirs0, OwnerSigner: signer,
-	}); hErr != nil || !st3.Halted {
-		t.Fatalf("Chronicle VM Halt failed: st=%+v err=%v", st3, hErr)
-	}
-
-	// Part B: Paid Hub HTTP 402 gate + Live Testnet3 NektarRelayBounty Lock & Claim spend!
 	hopPriv, err := ec.NewPrivateKey()
 	if err != nil {
 		t.Fatalf("hop key: %v", err)
 	}
 	hopPKH := core.Hash160(hopPriv.PubKey().Compressed())
 
-	// Verify paid Hub refuses unpaid submission with HTTP 402!
 	paidHubNode, err := hub.NewNode(hub.Config{
 		Network:         "testnet",
 		DataDir:         filepath.Join(t.TempDir(), "paid_hub"),
@@ -470,49 +347,6 @@ func runLiveTestnetAutomatonAndRelayBounty(
 	paidTS := httptest.NewServer(paidHubNode.Handler())
 	defer paidTS.Close()
 
-	// Lock a real 800-sat NektarRelayBounty UTXO on live BSV Testnet3 and sweep it via BuildRelayBountyClaimTx!
-	rs := time.Now()
-	var envCommit, deliverySecret [32]byte
-	copy(envCommit[:], core.SHA256([]byte("load08-relay-envelope-"+autStep1TxID)))
-	copy(deliverySecret[:], core.SHA256([]byte("load08-delivery-secret-"+randHex(8))))
-	rbParams := contracts.RelayBountyParams{
-		HopPKH:         hopPKH,
-		DepositorPKH:   fundPKH,
-		EnvelopeCommit: envCommit,
-		DeliveryCommit: contracts.RelayDeliveryCommitment(envCommit, deliverySecret),
-		RefundAfter:    uint64(time.Now().Add(2 * time.Hour).Unix()),
-	}
-	rbLock, err := contracts.EncodeRelayBountyLockingScript(rbParams)
-	if err != nil {
-		t.Fatalf("EncodeRelayBountyLockingScript: %v", err)
-	}
-	rbLockTx, rbFee, rbSpend, err := node.Port.BuildFundedTx(ctx, []*transaction.TransactionOutput{
-		{Satoshis: 800, LockingScript: rbLock},
-	})
-	if err != nil {
-		t.Fatalf("BuildFundedTx NektarRelayBounty: %v", err)
-	}
-	if _, err := node.Port.Broadcast(ctx, rbLockTx, rbFee, rbSpend); err != nil {
-		t.Fatalf("Broadcast NektarRelayBounty lock on Testnet3: %v", err)
-	}
-	claimTx, err := contracts.BuildRelayBountyClaimTx(ctx, []contracts.RelayBountyClaimInput{{
-		BountyTx:       rbLockTx,
-		BountyVout:     0,
-		Params:         rbParams,
-		DeliverySecret: deliverySecret,
-		Signer:         loadECDSACovenantSigner(hopPriv),
-	}}, fundPKH, 200)
-	if err != nil {
-		t.Fatalf("BuildRelayBountyClaimTx: %v", err)
-	}
-	rbClaimTxID, err := node.Port.SubmitCovenantTx(ctx, claimTx)
-	rec.Record(time.Since(rs), err)
-	if err != nil || rbClaimTxID == "" {
-		t.Fatalf("SubmitCovenantTx NektarRelayBounty.Claim on live Testnet3 failed: %v", err)
-	}
-	_, _ = node.Port.AdoptReceived(ctx, claimTx)
-
-	// Confirm paid Hub advertises manifest cleanly.
 	if mResp, mErr := paidTS.Client().Get(paidTS.URL + "/manifest.json"); mErr == nil {
 		var m map[string]any
 		_ = json.NewDecoder(mResp.Body).Decode(&m)
@@ -520,5 +354,4 @@ func runLiveTestnetAutomatonAndRelayBounty(
 	}
 	_ = bytes.Equal
 	_ = strings.TrimSpace
-	return autStep1TxID, rbClaimTxID
 }

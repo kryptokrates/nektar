@@ -20,22 +20,14 @@ import (
 )
 
 // BuildAndPublishServiceOffer constructs a signed Pay-Per-Use Capability Manifest for a local shard
-// (strictly excluding rules above maxPublicTier and never exporting .zip bytes), persists the local
-// shard allowlist policy, and publishes the offer to hubURL (POST /v1/offers).
+// (excluding rules above maxPublicTier), persists local allowlist policy, and publishes to hubURL.
 func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishServiceOfferInput) (*hub.RulebookServiceOffer, error) {
 	if s == nil || s.port == nil {
 		return nil, errors.New("memory: chain port required")
 	}
-	hubURL := strings.TrimRight(strings.TrimSpace(in.HubURL), "/")
-	if hubURL == "" {
-		return nil, errors.New("memory: hubUrl is required")
-	}
-	sh := strings.TrimSpace(in.Shard)
-	if sh == "" {
-		return nil, errors.New("memory: shard is required")
-	}
-	if in.VerdictPriceSats == 0 {
-		return nil, errors.New("memory: verdictPriceSats must be > 0")
+	hubURL, sh := strings.TrimRight(strings.TrimSpace(in.HubURL), "/"), strings.TrimSpace(in.Shard)
+	if hubURL == "" || sh == "" || in.VerdictPriceSats == 0 {
+		return nil, errors.New("memory: hubUrl, shard, and verdictPriceSats > 0 are required")
 	}
 	offerID := strings.ToLower(strings.TrimSpace(in.OfferID))
 	if offerID == "" {
@@ -155,9 +147,14 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	}
 
 	honesty := fmt.Sprintf(
-		"Private Rules hosted on provider node (no .zip sold). Higher Access Zones above %d are mathematically unreachable via Handoff Key isolation. Allowed zones use on-demand selective disclosure: cited clauses/facts appear in the paid AuditBundle for offline verification against RulesRoot. brc179Fingerprint is self-declared (not hardware TEE); cryptographic assurance comes from offline AuditBundle + RulesRoot verification.",
+		"Private Rules hosted on provider node (pay-per-answer BRC-105 oracle). Higher Access Zones above %d are mathematically unreachable via Handoff Key isolation. Allowed zones use on-demand selective disclosure verified offline against RulesRoot.",
 		maxTier,
 	)
+
+	policyDAGRoot := ""
+	if dag := s.PolicyDAG(); dag != nil {
+		policyDAGRoot = dag.RootHex()
+	}
 
 	offer := hub.RulebookServiceOffer{
 		Schema:                  hub.RulebookCapabilityManifestSchema,
@@ -177,7 +174,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		VerdictPriceSats:        in.VerdictPriceSats,
 		PaymentProtocol:         "BRC-105",
 		RulesRoot:               scopedRulesRoot,
-		PolicyRoot:              "",
+		PolicyRoot:              policyDAGRoot,
 		ABoxMode:                aboxMode,
 		ABoxRoot:                scopedABoxRoot,
 		Version:                 nextVersion,

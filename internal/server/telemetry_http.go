@@ -303,8 +303,8 @@ func buildHubTelemetryEntry(c discovery.HubCatalogEntry, hs promscrape.HubSnapsh
 		src = "discovered"
 	}
 	fee := "free"
-	if c.FeePreset == "termsroute" {
-		fee = "termsroute"
+	if c.FeePreset != "" && c.FeePreset != "free" {
+		fee = c.FeePreset
 	}
 	topics := c.Topics
 	if topics == nil {

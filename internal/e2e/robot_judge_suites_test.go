@@ -126,7 +126,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Adjudicate(9000): %v", err)
 	}
-	if resUnprov.Verdict != protocol.VerdictUnprovable || !resUnprov.AttestationOnly || !strings.Contains(resUnprov.HonestyNote, "Rules .zip") {
+	if resUnprov.Verdict != protocol.VerdictUnprovable || !resUnprov.AttestationOnly || !strings.Contains(resUnprov.HonestyNote, "JSON Rules snapshot") {
 		t.Fatalf("expected honest UNPROVABLE attestation, got verdict=%s attest=%v note=%q", resUnprov.Verdict, resUnprov.AttestationOnly, resUnprov.HonestyNote)
 	}
 	verUnprov, err := verifycore.VerifyAuditBundle(ctx, resUnprov.Bundle, verifycore.AuditVerifyOptions{OfflineStructural: true, AllowUnanchored: true})

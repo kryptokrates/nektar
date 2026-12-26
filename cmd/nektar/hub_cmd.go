@@ -37,7 +37,6 @@ const hubUsage = `nektar hub — Connect to, deploy, or operate a Nektar Hub (Li
   nektar hub canary [flags]             run live Hub/overlay smoke & latency canary checks
   nektar hub moderate <subcommand>      manage Hub deny/tombstone moderation (block|tombstone|unblock|list)
   nektar hub bstore-provider <subcmd>   run or init a BRC-178 CHIRP bstore storage provider (init|run)
-  nektar hub payee <subcommand>         manage termsroute paywall keys & settle payments.jsonl (key|settle)
 
 Options for 'up':
   --domain <fqdn>          Public bare domain (serves BRC-180 /manifest.json + /submit + /lookup + GASP)
@@ -46,8 +45,6 @@ Options for 'up':
   --bweb-site <64-hex>     Comma-separated LightBSV bweb site IDs to carry (tm_bweb_<site>, ls_bweb)
   --bsecret-crypts <csv>   Comma-separated LightBSV bsecret crypts (<name>_<10letters>)
   --borg-halls <csv>       Comma-separated LightBSV borg halls (<name>_<10letters>)
-  --prices <spec>          Optional NEKTAR_PRICES for termsroute (e.g. history=5,export=20,search=2)
-  --terms-listen <addr>    Optional NEKTAR_LISTEN for priced termsroute.Front (e.g. :18422)
   --port <port>            Bare-origin HTTP listen port (default: 18421)
   --docker                 Use Docker Compose stack instead of zero-Docker native binary mode
   --native                 Explicit alias for default zero-Docker native binary mode
@@ -81,11 +78,9 @@ func cmdHub(args []string) error {
 		return cmdModerate(args[1:])
 	case "bstore-provider":
 		return cmdBstoreProvider(args[1:])
-	case "payee":
-		return cmdPayee(args[1:])
 	default:
 		if !strings.HasPrefix(args[0], "-") {
-			return fmt.Errorf("unknown hub subcommand %q (expected list|join|leave|up|down|status|logs|run|canary|moderate|bstore-provider|payee; run `nektar hub --help`)", args[0])
+			return fmt.Errorf("unknown hub subcommand %q (expected list|join|leave|up|down|status|logs|run|canary|moderate|bstore-provider; run `nektar hub --help`)", args[0])
 		}
 	}
 	return cmdHubRun(args)
@@ -369,8 +364,8 @@ func cmdHubRun(args []string) error {
 		EnableBorg:       true,
 		EnableBsecret:    true,
 		EnableBstore:     true,
-		EnableBdns:       true,
-		EnableBweb:       true,
+		EnableBdns:       opts.getenv("NEKTAR_HUB_ENABLE_WEB_DNS") == "1",
+		EnableBweb:       opts.getenv("NEKTAR_HUB_ENABLE_WEB_DNS") == "1",
 		EnableFabric:     opts.fabricUDP != "",
 		FabricUDPListen:  opts.fabricUDP,
 		FabricAllowCIDRs: allowCIDRs,

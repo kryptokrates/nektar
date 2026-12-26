@@ -24,9 +24,9 @@ import (
 
 // UnprovableAttestationHonestyNote explicitly discloses that a partial UNPROVABLE receipt
 // is an operator-signed non-derivation attestation rather than an independently replayable proof
-// unless paired with a full signed `.zip` Rules snapshot.
+// unless paired with a full signed JSON Rules snapshot.
 const (
-	UnprovableAttestationHonestyNote        = "Signed operator non-derivation attestation (requires full Rules .zip snapshot for independent replay)."
+	UnprovableAttestationHonestyNote        = "Signed operator non-derivation attestation (requires full JSON Rules snapshot for independent replay)."
 	VerdictPartiallyRedactedAttestation     = "PARTIALLY_REDACTED_ATTESTATION"
 	PartiallyRedactedAttestationHonestyNote = "Signed selective-disclosure attestation: citations in higher Access Zones above MaxDisclosedTier carry SPV-verified Merkle commitments and encrypted envelopes (supply a broader Handoff Key for full offline derivation replay)."
 )
@@ -193,7 +193,7 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 	if err := verifyAuditAdjudicationAnchorBinding(ctx, bundle, opts); err != nil {
 		return err
 	}
-	if err := verifyAdjudicationIssuerTransparency(adj, opts, out); err != nil {
+	if err := verifyAdjudicationIssuerTransparencyWithChain(adj, bundle.AdjudicationChain, opts, out); err != nil {
 		return err
 	}
 	out.AdjudicationVerdict = string(adj.Verdict)

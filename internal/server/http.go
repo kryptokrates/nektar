@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lightwebinc/bcommon/payee"
 	"github.com/lightwebinc/bstore/auth104"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/singleflight"
@@ -105,12 +104,10 @@ type App struct {
 	closed    bool
 
 	auth104                        *auth104.Server
-	payMu                          sync.Mutex
 	externalAdjudicateHandler      http.Handler
 	externalAdjudicateBatchHandler http.Handler
 	tunnelMu                       sync.Mutex
 	offerTunnels                   map[string]context.CancelFunc
-	payeeClaims                    *payee.Claims
 	sessionAudit                   *bstack.SessionAuditWriter
 }
 
@@ -219,7 +216,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		stopCh:        make(chan struct{}),
 		bgCtx:         bgCtx,
 		bgCancel:      bgCancel,
-		payeeClaims:   &payee.Claims{},
 		sessionAudit:  sessionAudit,
 	}
 	app.freshness = newFreshnessManager(app)

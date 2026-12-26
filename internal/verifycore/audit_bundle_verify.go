@@ -737,6 +737,9 @@ func verifyAuditCitationsRulesAndClaims(
 	if err := populateAuditBundleTimeBounds(&workBundle, out); err != nil {
 		return fail(err.Error())
 	}
+	if err := verifyOfflineAnchorAgeWindow(&workBundle, opts); err != nil {
+		return fail(err.Error())
+	}
 	finalizeAuditBundleVerdict(bundle, out)
 	return out, nil
 }

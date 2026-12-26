@@ -93,6 +93,7 @@ func (s *Store) verifyAndConsumeCheckoutRequest(token, orderID, qHash string) (a
 }
 
 type brc105PaymentEnvelope struct {
+	TxID             string `json:"txid,omitempty"`
 	DerivationPrefix string `json:"derivationPrefix,omitempty"`
 	DerivationSuffix string `json:"derivationSuffix,omitempty"`
 	Transaction      string `json:"transaction,omitempty"` // base64 AtomicBEEF
@@ -191,6 +192,13 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 			}
 		}
 	default:
+		if txIDMem, paidMem, memErr := s.verifyMemoryClaimHeader(rawHeader, requiredSats); memErr == nil {
+			return txIDMem, paidMem, nil, nil
+		} else if errors.Is(memErr, ErrBRC105PaymentReplayed) {
+			return "", 0, nil, ErrBRC105PaymentReplayed
+		} else if strings.TrimSpace(env.TxID) != "" {
+			return "", 0, nil, memErr
+		}
 		return "", 0, nil, &brc105PaymentError{
 			Code:    "ERR_PAYMENT_INVALID",
 			Message: "Payment header is missing its AtomicBEEF transaction. Nothing was delivered or charged by this server. Attach a signed AtomicBEEF payment and retry.",
@@ -222,76 +230,9 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		s.mu.Unlock()
 	}
 	acceptZeroConf := s.allowZeroConf()
-	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
-		ExpectedAmountSats:       requiredSats,
-		AllowZeroConf:            acceptZeroConf,
-		ZeroConfMaxSats:          max(requiredSats, 10_000_000),
-		ZeroConfMaxAggregateSats: max(requiredSats*128, 100_000_000),
-		MaxUnconfirmedAncestors:  chain.DefaultMaxUnconfirmedAncestors,
-		TrackOnZeroConf:          acceptZeroConf,
-	})
-	if err != nil {
-		return "", 0, nil, &brc105PaymentError{
-			Code:            "ERR_PAYMENT_PENDING",
-			TxID:            parsedTxID,
-			QueryHash:       queryHash,
-			RequiredSats:    requiredSats,
-			DoNotPayAgain:   true,
-			RecordException: true,
-			Message:         fmt.Sprintf("We could not verify payment %s yet. Your request is on hold and nothing was delivered. Do not pay again until this payment is checked or confirmed.", parsedTxID),
-			Reason:          fmt.Sprintf("verdictstore: BRC-105 payment SPV verification failed: %v", err),
-		}
-	}
-	if pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
-		return "", 0, nil, &brc105PaymentError{
-			Code:            "ERR_PAYMENT_PENDING",
-			TxID:            parsedTxID,
-			QueryHash:       queryHash,
-			RequiredSats:    requiredSats,
-			DoNotPayAgain:   true,
-			RecordException: true,
-			Message:         fmt.Sprintf("Payment %s is still awaiting required confirmation. Your request is on hold and nothing was delivered. Please do not pay again; retry this same transaction once confirmed.", parsedTxID),
-			Reason:          "verdictstore: BRC-105 payment SPV verification failed: transaction not settled or zero-conf eligible",
-		}
-	}
-	sellerPub, err := s.mem.Chain().SigningPubKey(ctx)
-	if err != nil || sellerPub == nil {
-		return "", 0, nil, &brc105PaymentError{
-			Code:            "ERR_PAYMENT_PENDING",
-			TxID:            pv.TxID,
-			QueryHash:       queryHash,
-			RequiredSats:    requiredSats,
-			DoNotPayAgain:   true,
-			RecordException: true,
-			Message:         "Payment payee key is temporarily unavailable. Nothing was delivered and your transaction was recorded. Please do not pay again; retry shortly.",
-			Reason:          "verdictstore: seller signing pubkey unavailable",
-		}
-	}
-	wantScript := core.P2PKHLockScript(core.Hash160(sellerPub.Compressed()))
-	var observedMax uint64
-	for _, out := range pv.Tx.Outputs {
-		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, wantScript) {
-			if out.Satoshis > observedMax {
-				observedMax = out.Satoshis
-			}
-			if out.Satoshis >= requiredSats {
-				paidSats = out.Satoshis
-				break
-			}
-		}
-	}
-	if paidSats < requiredSats {
-		return "", 0, nil, &brc105PaymentError{
-			Code:            "ERR_PAYMENT_UNDERPAID",
-			TxID:            pv.TxID,
-			QueryHash:       queryHash,
-			RequiredSats:    requiredSats,
-			ObservedSats:    observedMax,
-			DoNotPayAgain:   true,
-			RecordException: true,
-			Message:         fmt.Sprintf("Payment %s paid %d sats to this node, below the %d sats required. Nothing was delivered and the mismatch was logged for reconciliation. Do not pay again until you verify the recipient and quoted amount.", pv.TxID, observedMax, requiredSats),
-			Reason:          fmt.Sprintf("verdictstore: BRC-105 payment outputs do not pay >= %d sats to judge P2PKH", requiredSats),
-		}
+	verifiedTxID, paidSats, spvErr := s.verifyLiveSPVToSeller(ctx, rawBeef, parsedTx, requiredSats, queryHash, acceptZeroConf)
+	if spvErr != nil {
+		return "", 0, nil, spvErr
 	}
 
 	s.mu.Lock()
@@ -300,43 +241,43 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 	s.pruneIdempotentBodiesLocked(nowTime)
 
 	// 1. Check strictly bounded in-memory retry cache for identical (txid, queryHash).
-	if prev, seen := s.idempotentBodies[pv.TxID]; seen {
+	if prev, seen := s.idempotentBodies[verifiedTxID]; seen {
 		if queryHash != "" && prev.QueryHash == queryHash && len(prev.ResponseBody) > 0 && nowTime.Before(prev.ExpiresAt) {
 			cp := prev
-			return pv.TxID, prev.PaidSats, &cp, nil
+			return verifiedTxID, prev.PaidSats, &cp, nil
 		}
 		if prev.QueryHash != "" {
 			return "", 0, nil, ErrBRC105PaymentReplayed
 		}
 		return "", 0, nil, &brc105PaymentError{
 			Code:          "ERR_PAYMENT_ALREADY_USED",
-			TxID:          pv.TxID,
+			TxID:          verifiedTxID,
 			DoNotPayAgain: true,
-			Message:       fmt.Sprintf("Payment %s was already processed. No second answer was issued against this transaction. Check your saved receipt, or create a new payment for a new request.", pv.TxID),
-			Reason:        fmt.Sprintf("verdictstore: BRC-105 payment txid %s already consumed", pv.TxID),
+			Message:       fmt.Sprintf("Payment %s was already processed. No second answer was issued against this transaction. Check your saved receipt, or create a new payment for a new request.", verifiedTxID),
+			Reason:        fmt.Sprintf("verdictstore: BRC-105 payment txid %s already consumed", verifiedTxID),
 		}
 	}
 
 	// 2. Durable fragment anti-replay check with two-phase claim (`inflight -> fulfilled` / `released`)
 	// so 5xx/timeout/restart before handler returns HTTP 200 does NOT permanently burn buyer's payment.
 	usedMeta := s.replayBRC105TxMeta()
-	if prevMeta, replay := usedMeta[pv.TxID]; replay {
+	if prevMeta, replay := usedMeta[verifiedTxID]; replay {
 		if prevMeta.QueryHash != "" && queryHash != "" && prevMeta.QueryHash != queryHash {
 			return "", 0, nil, ErrBRC105PaymentReplayed
 		}
 		if prevMeta.Status == "inflight" {
 			// Allow safe retry of identical (txid, queryHash) if previous attempt failed/crashed before HTTP 200.
-			return pv.TxID, prevMeta.PaidSats, nil, nil
+			return verifiedTxID, prevMeta.PaidSats, nil, nil
 		}
 		if prevMeta.QueryHash != "" {
 			return "", 0, nil, ErrBRC105PaymentReplayed
 		}
 		return "", 0, nil, &brc105PaymentError{
 			Code:          "ERR_PAYMENT_ALREADY_USED",
-			TxID:          pv.TxID,
+			TxID:          verifiedTxID,
 			DoNotPayAgain: true,
-			Message:       fmt.Sprintf("Payment %s was already processed. No second answer was issued against this transaction. Check your saved receipt, or create a new payment for a new request.", pv.TxID),
-			Reason:        fmt.Sprintf("verdictstore: BRC-105 payment txid %s already consumed", pv.TxID),
+			Message:       fmt.Sprintf("Payment %s was already processed. No second answer was issued against this transaction. Check your saved receipt, or create a new payment for a new request.", verifiedTxID),
+			Reason:        fmt.Sprintf("verdictstore: BRC-105 payment txid %s already consumed", verifiedTxID),
 		}
 	}
 
@@ -347,10 +288,10 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		CreatedAt: nowUnix,
 		Status:    "inflight",
 	}
-	if err := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindBRC105UsedTxMeta, pv.TxID, claim); err != nil {
+	if err := s.mem.AppendKeyedStateFrag(ctx, judge.AccessLogShard, kindBRC105UsedTxMeta, verifiedTxID, claim); err != nil {
 		return "", 0, nil, err
 	}
-	return pv.TxID, paidSats, nil, nil
+	return verifiedTxID, paidSats, nil, nil
 }
 
 func (s *Store) finalizeBRC105Claim(txID, queryHash string, paidSats uint64, status int) {
@@ -488,165 +429,255 @@ func (s *Store) MeteredBatchAdjudicateMiddleware(validateFn BRC105RequestValidat
 
 // MeteredAdjudicateMiddlewareWithValidator enforces bounded request body reading, Validate-Before-Charge
 // pre-flight syntax & allowlist validation, per-txid inflight deduplication, 409 ERR_PAYMENT_REPLAYED
-// cross-query replay rejection, and idempotent retry caching for identical (txid, queryHash).
+// cross-query replay rejection, streaming Paper §5 ChannelVoucher settlement, and idempotent retry caching.
 func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105RequestValidator, next http.Handler) http.Handler {
+	return s.MeteredHandlerWithPrice(nil, validateFn, next)
+}
+
+// MeteredHandlerWithPrice enforces unified BRC-105 + off-chain streaming channel metering using either
+// an explicit dynamic priceFn(r, body) or the Store's configured VerdictPriceSats / OfferPriceResolver.
+func (s *Store) MeteredHandlerWithPrice(
+	priceFn func(r *http.Request, reqBody []byte) uint64,
+	validateFn BRC105RequestValidator,
+	next http.Handler,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.mu.RLock()
-		price := s.cfg.VerdictPriceSats
-		resolver := s.offerPriceResolver
-		s.mu.RUnlock()
-		if price == 0 && resolver == nil {
-			next.ServeHTTP(w, r)
+		reqBody, price, ok := s.readAndResolveMeterPrice(w, r, priceFn)
+		if !ok {
 			return
-		}
-		var reqBody []byte
-		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-			var readErr error
-			reqBody, readErr = io.ReadAll(r.Body)
-			if readErr != nil {
-				if _, ok := errors.AsType[*http.MaxBytesError](readErr); ok {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusRequestEntityTooLarge)
-					_, _ = w.Write([]byte(`{"code":"ERR_BODY_TOO_LARGE","error":"request body exceeds 1 MiB limit"}`))
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"code":"ERR_READ_BODY","error":"failed to read request body"}`))
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(reqBody))
-		}
-		if price == 0 && resolver != nil {
-			price = resolver(r, reqBody)
 		}
 		if price == 0 {
 			next.ServeHTTP(w, r)
 			return
 		}
-
 		// Validate-Before-Charge: reject malformed queries or disallowed shards BEFORE touching checkout or x-bsv-payment!
-		queryCount := 1
-		if validateFn != nil {
-			qc, errStatus, vErr := validateFn(r, reqBody)
-			if vErr != nil {
-				if errStatus == 0 {
-					errStatus = http.StatusBadRequest
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(errStatus)
-				_ = json.NewEncoder(w).Encode(map[string]string{
-					"code":  "ERR_PREFLIGHT_VALIDATION_FAILED",
-					"error": vErr.Error(),
-				})
-				return
-			}
-			if qc > 1 {
-				queryCount = qc
-			}
+		queryCount, ok := runBRC105Preflight(w, r, reqBody, validateFn)
+		if !ok {
+			return
 		}
-
-		requiredSats := price * uint64(queryCount)
+		requiredSats := price * uint64(max(queryCount, 1)) // #nosec G115 -- guarded >= 1
 		qHash := computeBRC105RequestQueryHash(reqBody)
 
 		if chkTok := strings.TrimSpace(r.Header.Get("X-Nektar-Checkout-Token")); chkTok != "" {
-			okChk, replayedChk := s.verifyAndConsumeCheckoutRequest(chkTok, r.Header.Get("X-Nektar-Checkout-Order-Id"), qHash)
-			if replayedChk {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusConflict)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"code":  "ERR_PAYMENT_REPLAYED",
-					"error": "checkout order token already consumed",
-				})
-				return
-			}
-			if okChk {
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), checkoutAuthorizedCtxKey{}, true)))
+			if s.tryServeCheckoutToken(w, r, next, chkTok, qHash) {
 				return
 			}
 		}
-
 		var payErr *brc105PaymentError
+		if chanHdr := strings.TrimSpace(r.Header.Get("X-Nektar-Payment-Channel")); chanHdr != "" {
+			handled, chErr := s.tryServeChannelPayment(w, r, next, brc105MeterCharge{
+				Header:       chanHdr,
+				RequiredSats: requiredSats,
+				QueryCount:   queryCount,
+				QueryHash:    qHash,
+			})
+			if handled {
+				return
+			}
+			payErr = chErr
+		}
 		if payHdr := strings.TrimSpace(r.Header.Get("x-bsv-payment")); payHdr != "" {
-			peekTx := peekBRC105TxIDFromHeader(payHdr)
-			release := s.acquireBRC105TxLock(peekTx)
-			defer release()
-
-			txID, paidSats, cached, err := s.verifyBRC105PaymentHeader(r.Context(), payHdr, requiredSats, qHash)
-			if errors.Is(err, ErrBRC105PaymentReplayed) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusConflict)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"code":          "ERR_PAYMENT_REPLAYED",
-					"doNotPayAgain": true,
-					"txid":          peekTx,
-					"message":       "This payment transaction was already used for a different request. No new answer was generated and no extra charge was taken. Check your earlier receipt, or prepare a separate payment for this query.",
-					"error":         err.Error(),
-				})
+			handled, txErr := s.tryServeBRC105TxPayment(w, r, next, brc105MeterCharge{
+				Header:       payHdr,
+				RequiredSats: requiredSats,
+				QueryCount:   queryCount,
+				QueryHash:    qHash,
+			})
+			if handled {
 				return
 			}
-			if err == nil {
-				w.Header().Set("x-bsv-payment-satoshis-paid", strconv.FormatUint(paidSats, 10))
-				w.Header().Set("x-bsv-payment-txid", txID)
-				if queryCount > 1 {
-					w.Header().Set("x-nektar-batch-count", strconv.Itoa(queryCount))
-				}
-				if cached != nil {
-					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("x-bsv-payment-idempotent-replay", "true")
-					w.WriteHeader(cached.StatusCode)
-					_, _ = w.Write(cached.ResponseBody)
-					return
-				}
-				paidCtx := context.WithValue(r.Context(), brc105PaidCtxKey{}, BRC105PaymentContext{
-					TxID:       txID,
-					PaidSats:   paidSats,
-					QueryHash:  qHash,
-					QueryCount: queryCount,
-				})
-				rec := &responseCaptureWriter{ResponseWriter: w}
-				next.ServeHTTP(rec, r.WithContext(paidCtx))
-				s.finalizeBRC105Claim(txID, qHash, paidSats, rec.status)
-				s.storeBRC105IdempotentResponse(txID, qHash, paidSats, rec.status, rec.buf.Bytes())
-				return
-			}
-			if pe, ok := errors.AsType[*brc105PaymentError](err); ok {
-				payErr = pe
-				s.recordPaymentException(pe)
+			if txErr != nil {
+				payErr = txErr
 			}
 		}
-		acceptZeroConf := s.allowZeroConf()
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("x-bsv-payment-version", "1.0")
-		w.Header().Set("x-bsv-payment-protocol", "BRC-105")
-		w.Header().Set("x-bsv-payment-satoshis-required", strconv.FormatUint(requiredSats, 10))
-		w.Header().Set("x-bsv-payment-derivation-prefix", base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1")))
-		w.Header().Set("x-bsv-payment-accept-zero-conf", strconv.FormatBool(acceptZeroConf))
-		if queryCount > 1 {
-			w.Header().Set("x-nektar-batch-count", strconv.Itoa(queryCount))
-		}
-		if pub, err := s.mem.Chain().SigningPubKey(r.Context()); err == nil && pub != nil {
-			pubHex := hex.EncodeToString(pub.Compressed())
-			w.Header().Set("x-bsv-payment-payee", pubHex)
-			w.Header().Set("x-nektar-payee-pubkey", pubHex)
-		}
-		w.WriteHeader(http.StatusPaymentRequired)
-		resp := map[string]any{
-			"error":            "payment_required",
-			"protocol":         "BRC-105",
-			"satoshisRequired": requiredSats,
-			"queryCount":       queryCount,
-			"zeroConfAccepted": acceptZeroConf,
-		}
-		if payErr != nil {
-			resp["code"] = payErr.Code
-			resp["doNotPayAgain"] = payErr.DoNotPayAgain
-			resp["message"] = payErr.Message
-			if payErr.TxID != "" {
-				resp["txid"] = payErr.TxID
-			}
-		}
-		_ = json.NewEncoder(w).Encode(resp)
+		s.writeBRC105PaymentRequired(w, r, requiredSats, queryCount, payErr)
 	})
+}
+
+func (s *Store) readAndResolveMeterPrice(
+	w http.ResponseWriter,
+	r *http.Request,
+	priceFn func(r *http.Request, reqBody []byte) uint64,
+) ([]byte, uint64, bool) {
+	s.mu.RLock()
+	price := s.cfg.VerdictPriceSats
+	resolver := s.offerPriceResolver
+	s.mu.RUnlock()
+	if priceFn == nil && price == 0 && resolver == nil {
+		return nil, 0, true
+	}
+	reqBody, ok := readCappedMeterBody(w, r)
+	if !ok {
+		return nil, 0, false
+	}
+	if priceFn != nil {
+		return reqBody, priceFn(r, reqBody), true
+	}
+	if price == 0 && resolver != nil {
+		return reqBody, resolver(r, reqBody), true
+	}
+	return reqBody, price, true
+}
+
+func readCappedMeterBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.Body == nil {
+		return nil, true
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	reqBody, readErr := io.ReadAll(r.Body)
+	if readErr != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](readErr); ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = w.Write([]byte(`{"code":"ERR_BODY_TOO_LARGE","error":"request body exceeds 1 MiB limit"}`))
+			return nil, false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":"ERR_READ_BODY","error":"failed to read request body"}`))
+		return nil, false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(reqBody))
+	return reqBody, true
+}
+
+func runBRC105Preflight(w http.ResponseWriter, r *http.Request, reqBody []byte, validateFn BRC105RequestValidator) (int, bool) {
+	if validateFn == nil {
+		return 1, true
+	}
+	qc, errStatus, vErr := validateFn(r, reqBody)
+	if vErr != nil {
+		if errStatus == 0 {
+			errStatus = http.StatusBadRequest
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(errStatus)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"code":  "ERR_PREFLIGHT_VALIDATION_FAILED",
+			"error": vErr.Error(),
+		})
+		return 0, false
+	}
+	return max(qc, 1), true
+}
+
+func (s *Store) tryServeCheckoutToken(w http.ResponseWriter, r *http.Request, next http.Handler, chkTok string, qHash string) bool {
+	okChk, replayedChk := s.verifyAndConsumeCheckoutRequest(chkTok, r.Header.Get("X-Nektar-Checkout-Order-Id"), qHash)
+	if replayedChk {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code":  "ERR_PAYMENT_REPLAYED",
+			"error": "checkout order token already consumed",
+		})
+		return true
+	}
+	if okChk {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), checkoutAuthorizedCtxKey{}, true)))
+		return true
+	}
+	return false
+}
+
+type brc105MeterCharge struct {
+	Header       string
+	RequiredSats uint64
+	QueryCount   int
+	QueryHash    string
+}
+
+func (s *Store) tryServeBRC105TxPayment(
+	w http.ResponseWriter,
+	r *http.Request,
+	next http.Handler,
+	charge brc105MeterCharge,
+) (bool, *brc105PaymentError) {
+	peekTx := peekBRC105TxIDFromHeader(charge.Header)
+	release := s.acquireBRC105TxLock(peekTx)
+	defer release()
+
+	txID, paidSats, cached, err := s.verifyBRC105PaymentHeader(r.Context(), charge.Header, charge.RequiredSats, charge.QueryHash)
+	if errors.Is(err, ErrBRC105PaymentReplayed) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code":          "ERR_PAYMENT_REPLAYED",
+			"doNotPayAgain": true,
+			"txid":          peekTx,
+			"message":       "This payment transaction was already used for a different request. No new answer was generated and no extra charge was taken. Check your earlier receipt, or prepare a separate payment for this query.",
+			"error":         err.Error(),
+		})
+		return true, nil
+	}
+	if err != nil {
+		if pe, ok := errors.AsType[*brc105PaymentError](err); ok {
+			s.recordPaymentException(pe)
+			return false, pe
+		}
+		return false, nil
+	}
+	w.Header().Set("x-bsv-payment-satoshis-paid", strconv.FormatUint(paidSats, 10))
+	w.Header().Set("x-bsv-payment-txid", txID)
+	if charge.QueryCount > 1 {
+		w.Header().Set("x-nektar-batch-count", strconv.Itoa(charge.QueryCount))
+	}
+	if cached != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("x-bsv-payment-idempotent-replay", "true")
+		w.WriteHeader(cached.StatusCode)
+		_, _ = w.Write(cached.ResponseBody)
+		return true, nil
+	}
+	paidCtx := context.WithValue(r.Context(), brc105PaidCtxKey{}, BRC105PaymentContext{
+		TxID:       txID,
+		PaidSats:   paidSats,
+		QueryHash:  charge.QueryHash,
+		QueryCount: charge.QueryCount,
+	})
+	rec := &responseCaptureWriter{ResponseWriter: w}
+	next.ServeHTTP(rec, r.WithContext(paidCtx))
+	s.finalizeBRC105Claim(txID, charge.QueryHash, paidSats, rec.status)
+	s.storeBRC105IdempotentResponse(txID, charge.QueryHash, paidSats, rec.status, rec.buf.Bytes())
+	return true, nil
+}
+
+func (s *Store) writeBRC105PaymentRequired(
+	w http.ResponseWriter,
+	r *http.Request,
+	requiredSats uint64,
+	queryCount int,
+	payErr *brc105PaymentError,
+) {
+	acceptZeroConf := s.allowZeroConf()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("x-bsv-payment-version", "1.0")
+	w.Header().Set("x-bsv-payment-protocol", "BRC-105")
+	w.Header().Set("x-bsv-payment-satoshis-required", strconv.FormatUint(requiredSats, 10))
+	w.Header().Set("x-bsv-payment-derivation-prefix", base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1")))
+	w.Header().Set("x-bsv-payment-accept-zero-conf", strconv.FormatBool(acceptZeroConf))
+	if queryCount > 1 {
+		w.Header().Set("x-nektar-batch-count", strconv.Itoa(queryCount))
+	}
+	if pub, err := s.mem.Chain().SigningPubKey(r.Context()); err == nil && pub != nil {
+		pubHex := hex.EncodeToString(pub.Compressed())
+		w.Header().Set("x-bsv-payment-payee", pubHex)
+		w.Header().Set("x-nektar-payee-pubkey", pubHex)
+	}
+	w.WriteHeader(http.StatusPaymentRequired)
+	resp := map[string]any{
+		"error":            "payment_required",
+		"protocol":         "BRC-105",
+		"satoshisRequired": requiredSats,
+		"queryCount":       queryCount,
+		"zeroConfAccepted": acceptZeroConf,
+	}
+	if payErr != nil {
+		resp["code"] = payErr.Code
+		resp["doNotPayAgain"] = payErr.DoNotPayAgain
+		resp["message"] = payErr.Message
+		if payErr.TxID != "" {
+			resp["txid"] = payErr.TxID
+		}
+	}
+	_ = json.NewEncoder(w).Encode(resp)
 }

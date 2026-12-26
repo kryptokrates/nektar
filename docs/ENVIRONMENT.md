@@ -66,7 +66,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_KILL_SWITCH` / `NEKTAR_KILL` | `0` | Immediate emergency spend & broadcast halt (`1` / `true`; complements live `<dataDir>/KILL` file check) |
 | `NEKTAR_REQUIRE_JUDGE_GATE` / `NEKTAR_NO_BASELINE_SHIELD` | `1` (paired autostart) / `0` | Enforces fail-closed `:18420` Rules policy gating in `nektar-memory` and seeds baseline `Public`-zone governance bans on startup |
 | `NEKTAR_TRUSTED_PROXIES` / `NEKTAR_ALLOWED_ORIGINS` | *(loopback only)* | Trusted reverse-proxy CIDRs and explicit loopback CORS origin allowlist |
-| `NEKTAR_PAYEE_KEY` / `NEKTAR_PAYEE_KEY_FILE` | *(node identity)* | Optional separate payee public/private key configuration for BRC-105 Live Oracle settlements |
+| `NEKTAR_VERDICT_PRICE_SATS` / `NEKTAR_TOOL_PRICES` / `NEKTAR_CHECKOUT_HMAC_SECRET` | `0` / *(empty)* | Live Oracle BRC-105 / `X-Nektar-Payment-Channel` per-query pricing (`verdictstore`) and HMAC checkout secret |
 | `NEKTAR_SPONSOR_ENABLED` / `NEKTAR_SPONSOR_POW_BITS` / `NEKTAR_SPONSOR_HOURLY_CAP_SATS` / `NEKTAR_SPONSOR_DAILY_CAP_SATS` / `NEKTAR_SPONSOR_RESERVE_FLOOR_SATS` | `0` / Hub defaults | Hub-side BRC-104 Sponsored Notarization toggle, anti-spam PoW bits, hourly/daily spend caps, and reserve alert floor |
 | `NEKTAR_MAX_MTP_DRIFT_MIN` | `150` | Maximum allowed drift (minutes) between local clock and consensus BSV PoW header `MedianTimePast` |
 
@@ -78,6 +78,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_OVERLAY_ORIGIN` | *(auto)* | Bare-origin HTTPS URL for co-hosted LightBSV Overlay Hub |
 | `NEKTAR_BBOX_OFFICE` / `NEKTAR_HANDLE` | `default` / *(empty)* | NAT bbox office name and optional bfinger handle |
 | `NEKTAR_EMBED_HUB` / `NEKTAR_HUB_DIR` / `NEKTAR_HUB_PORT` | `0` / `~/.nektar-hub` / `18421` | Embedded Go Overlay Hub mount, config directory, and listen port |
+| `NEKTAR_HUB_ENABLE_WEB_DNS` | `0` | Opt-in toggle for legacy LightBSV `bdns`/`bweb` Hub modules (disabled by default) |
 | `NEKTAR_HUB_TRANSPORT` / `NEKTAR_HUB_ENGINE_LISTEN` / `NEKTAR_LISTEN` | `relay` / *(empty)* | Hub-to-Hub BRC-149 object plane relay and bare-origin engine listener |
 | `NEKTAR_HALLS` / `NEKTAR_LANES` | *(empty)* / all `a..p` | Optional Hub hall identifiers and BRC-87 shard nibble lanes |
 | `NEKTAR_HUB_BRC223_UDP` / `NEKTAR_HUB_BRC223_PUBLISH` / `NEKTAR_FABRIC_*` | *(empty)* | Optional BRC-223 UDP multicast / Fabric ingress, advertise, distribute, allow-CIDR, and upstream settings |

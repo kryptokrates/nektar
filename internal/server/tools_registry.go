@@ -261,14 +261,14 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 // (`judge` = 3 Rules tools default; `strict-readonly` = 3; `operator` = 7).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	judgeReadOnly := []ToolSpec{
-		{Name: "rules", Profile: "strict-readonly", Description: "Read-only Rules list, schema, state, transition audit history, and scoped .zip snapshot export."},
+		{Name: "rules", Profile: "strict-readonly", Description: "Read-only Rules list, schema, state, transition audit history, and scoped JSON Rules snapshot export."},
 		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
-		{Name: "verify", Profile: "strict-readonly", Description: "Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, .receipt.json AuditBundles, or signed .zip Rules archives offline."},
+		{Name: "verify", Profile: "strict-readonly", Description: "Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, .receipt.json AuditBundles, or signed nektar-lawbook/json snapshots offline."},
 	}
 	judgeCore := []ToolSpec{
-		{Name: "rules", Profile: "judge", Description: "List and inspect Rules, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
+		{Name: "rules", Profile: "judge", Description: "List and inspect Rules, author deterministic facts and Mangle rules across Access Zones, or export scoped JSON Rules snapshots."},
 		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Rules adjudication emitting PROVEN, DENIED, or UNPROVABLE with an offline-verifiable receiptToken."},
-		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Rules and Memory spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
+		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Rules and Memory spaces), PR proof Markdown, .receipt.json bundles, or signed JSON Rules snapshots offline."},
 	}
 	extended := []ToolSpec{
 		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
@@ -276,7 +276,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 	}
 	opOnly := []ToolSpec{
 		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and PolicyDAG authorization."},
-		{Name: "store", Profile: "operator", Description: "Live Pay-Per-Answer BRC-105 Oracle Config & 3-Payer Anti-Poisoning Community Markdown Pool."},
+		{Name: "store", Profile: "operator", Description: "Live Pay-Per-Answer BRC-105 Oracle config, settlement stats, and metered channel status."},
 	}
 	switch tb.profile {
 	case "strict-readonly", "readonly", "verify-only":

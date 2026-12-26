@@ -189,7 +189,7 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		if dkr != nil && b.Adjudication != nil && b.Adjudication.Shard != "" {
 			dman, _ = tb.mem.BuildGGMManifests(ctx, b.Adjudication.Shard)
 		}
-		return verifycore.VerifyAuditBundle(ctx, &b, verifycore.AuditVerifyOptions{
+		return verifyBundleWithCheckpoint(ctx, tb.mem, &b, verifycore.AuditVerifyOptions{
 			OfflineStructural:   in.OfflineStructural,
 			AllowUnanchored:     in.AllowUnanchored,
 			DisclosureKeyRing:   dkr,

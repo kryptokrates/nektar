@@ -69,10 +69,9 @@ func (tb *Toolbox) ExecPeersWithInput(ctx context.Context, in PeersToolInput) (m
 		hubs = tb.disc.ProbeHubCatalog(ctx, in.Refresh)
 	}
 	out := map[string]any{
-		"hosts":    hosts,
-		"hubs":     hubs,
-		"peers":    peers,
-		"bounties": []any{},
+		"hosts": hosts,
+		"hubs":  hubs,
+		"peers": peers,
 	}
 	if joinedURL != "" {
 		out["joinedHub"] = joinedURL

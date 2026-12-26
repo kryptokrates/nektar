@@ -49,18 +49,22 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
-	a.withPaywall(name, exec).ServeHTTP(w, r)
+	a.withToolPaywall(name, exec).ServeHTTP(w, r)
 }
 
 func (a *App) buildPublicCardSummary() map[string]any {
 	receipts, _ := a.mem.DB().ListReceipts(1000)
+	earnedSats := uint64(0)
+	if a.verdictStore != nil {
+		earnedSats = a.verdictStore.SettlementStats().SettledSats
+	}
 	return map[string]any{
 		"version":         buildinfo.CleanVersion(),
 		"protocolVersion": buildinfo.APIProtocolVersion,
 		"identityPub":     a.mem.Chain().IdentityPubHex(),
 		"network":         a.mem.Chain().Network(),
 		"receiptCount":    len(receipts),
-		"earnedSats":      uint64(0),
+		"earnedSats":      earnedSats,
 		"truthNote":       reasoning.TruthNote,
 	}
 }
@@ -536,7 +540,7 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	if a.disc != nil {
 		resolveHandlePub = a.resolveBundleSignerHandlePub(memoryMode)
 	}
-	ver, err := judge.VerifyAuditBundle(r.Context(), &bundle, judge.AuditVerifyOptions{
+	ver, err := verifyBundleWithCheckpoint(r.Context(), a.mem, &bundle, verifycore.AuditVerifyOptions{
 		Tracker:           tracker,
 		OfflineStructural: memoryMode || reqOffline,
 		AllowUnanchored:   memoryMode || reqAllowUnanchored,

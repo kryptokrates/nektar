@@ -113,6 +113,16 @@ func validateCachedPaidReceiptBundle(
 	entry *CachedPaidReceipt,
 	expectedHash string,
 ) (*verifycore.AuditBundleVerification, string) {
+	return validateCachedPaidReceiptBundleWithCheckpoints(ctx, entry, expectedHash, 0, nil)
+}
+
+func validateCachedPaidReceiptBundleWithCheckpoints(
+	ctx context.Context,
+	entry *CachedPaidReceipt,
+	expectedHash string,
+	knownHeadSeq uint64,
+	knownLogRoots map[uint64]string,
+) (*verifycore.AuditBundleVerification, string) {
 	if entry == nil || entry.Bundle == nil {
 		return nil, "cached paid receipt bundle is missing"
 	}
@@ -125,6 +135,8 @@ func validateCachedPaidReceiptBundle(
 		AllowUnanchored:      true,
 		TrustedPolicyDAGRoot: entry.ExpectedPolicyRoot,
 		ExpectedGenesisPub:   entry.ProviderPubHex,
+		KnownIssuerHeadSeq:   knownHeadSeq,
+		KnownIssuerLogRoots:  knownLogRoots,
 	})
 	if vErr != nil || vRes == nil || !vRes.OK {
 		return vRes, fmt.Sprintf("cached paid AuditBundle failed offline verification: %s", auditVerifyFailureDetail(vRes, vErr))
@@ -162,7 +174,8 @@ func (s *Service) verifyCachedPaidReceipt(
 			TruthNote:    reasoning.TruthNote,
 		}, true
 	}
-	vRes, failReason := validateCachedPaidReceiptBundle(ctx, entry, h)
+	headSeq, logRoots := s.GetIssuerCheckpoint(entry.ProviderPubHex)
+	vRes, failReason := validateCachedPaidReceiptBundleWithCheckpoints(ctx, entry, h, headSeq, logRoots)
 	if failReason != "" {
 		return &ReceiptVerification{
 			OK:           false,
@@ -208,7 +221,8 @@ func (s *Service) loadVerifiedPaidReceiptBundle(ctx context.Context, tokenOrHash
 	if !ok {
 		return nil, false
 	}
-	if _, failReason := validateCachedPaidReceiptBundle(ctx, entry, h); failReason != "" {
+	headSeq, logRoots := s.GetIssuerCheckpoint(entry.ProviderPubHex)
+	if _, failReason := validateCachedPaidReceiptBundleWithCheckpoints(ctx, entry, h, headSeq, logRoots); failReason != "" {
 		return nil, false
 	}
 	return entry.Bundle, true

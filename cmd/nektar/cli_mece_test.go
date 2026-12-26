@@ -132,7 +132,6 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"hub", "--help"},
 		{"hub", "moderate", "--help"},
 		{"hub", "bstore-provider", "--help"},
-		{"hub", "payee", "--help"},
 		{"verify", "--help"},
 		{"wallet", "--help"},
 		{"handle", "--help"},

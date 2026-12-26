@@ -39,3 +39,12 @@
 - **Signatures:** ECDSA on secp256k1 (strict BIP-66 + low-$S$ DER via `decred/dcrd/dcrec/secp256k1/v4`). **No post-quantum claim; no ZK-SNARKs.**
 - **Hashing & State Spine:** Double-SHA-256 Merkle root `R`, split v5 `HeadStepStateQ` / `AdjudicationPostStateRoot` / `SupersededSMTRoot`, and 256-bit `RevocationSMTRoot` committed inside `NektarAnchor.StateHash` via `ComputeBatchMetaHashV5`.
 - **Authenticated Encryption:** Depth-64 GGM binary-HKDF epoch interval trees + 2-party ECDH + AES-256-GCM (`SchemeGGM` / `clka-ggm-brc369`).
+
+## 4. Network Accountability & Metadata Limits (Lightweb Paper 018)
+
+Nektar distinguishes cryptographic provenance inside the payload from observable network metadata (Access Zones: `Public` `0`, `Context` `25`, `Vault` `80`):
+
+- **Limit #1 (Key continuity != identity):** Originator signatures, `KeyRing` grants, and `SignerPub` fields prove key-possession continuity, never legal/real-world personhood outside explicit `bfinger` handle bindings.
+- **Limit #2 (Chain funding graph & packet timing stay observable):** Same-transaction carrier/funding outputs and Hub envelope timing/size remain visible to network observers even when ciphertext is sealed; Space-scoped derivation keys (`SignDigestForSpace` in `nektar-core`) and epoch-rotated sync tags (`DeriveSyncGroupTagAtEpoch` in `nektar-core`) provide cross-Space key isolation primitives without claiming mixnet anonymity.
+- **Limit #3 (Valid signature != benign content):** Valid provenance, BRC-105 payment proofs, or signed headers never prove factual truth or safety of untrusted inputs (`TruthNote` honesty boundary + fail-closed poison screening apply before import).
+- **Limit #6 (Mined inclusion != unspent UTXO offline):** Offline BUMP verification proves a commitment was mined into a PoW block, not that the UTXO remains unspent at read time; offline verification explicitly reports `UNCHECKED_UTXO_SPENT_OFFLINE` and supports bounded `MaxOfflineAnchorAgeSec` windows (use `--check-retracted` online for live unspentness).

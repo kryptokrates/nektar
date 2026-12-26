@@ -21,7 +21,7 @@ func TestParseServeFlagsPropagatesListenAndPublicURL(t *testing.T) {
 		t.Fatalf("expected NEKTAR_HTTP_LISTEN=127.0.0.1:18501, got %q", got)
 	}
 	if got := os.Getenv("NEKTAR_LISTEN"); got != "" {
-		t.Fatalf("expected NEKTAR_LISTEN untouched (termsroute boundary), got %q", got)
+		t.Fatalf("expected NEKTAR_LISTEN untouched (external listener env boundary), got %q", got)
 	}
 	if got := os.Getenv("NEKTAR_PUBLIC_URL"); got != "http://127.0.0.1:18501" {
 		t.Fatalf("expected NEKTAR_PUBLIC_URL=http://127.0.0.1:18501, got %q", got)

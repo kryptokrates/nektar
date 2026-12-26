@@ -36,6 +36,7 @@ var offerTunnelAllowedInboundHeaders = []string{
 	"Content-Type",
 	"Accept",
 	"X-Bsv-Payment",
+	"X-Nektar-Payment-Channel",
 	"X-Nektar-Checkout-Token",
 }
 
@@ -50,6 +51,8 @@ var offerTunnelAllowedOutboundHeaders = []string{
 	"X-Bsv-Payment-Satoshis-Paid",
 	"X-Bsv-Payment-Txid",
 	"X-Bsv-Payment-Idempotent-Replay",
+	"X-Nektar-Meter-Voucher",
+	"X-Nektar-Meter-Agreed-Units",
 	"X-Nektar-Payee-Pubkey",
 	"X-Nektar-Payment-Protocol",
 	"X-Nektar-Checkout-Url",
@@ -264,6 +267,14 @@ func offerTunnelMetaFromContext(ctx context.Context) (offerTunnelMeta, bool) {
 }
 
 func (a *App) dispatchTunneledOfferRequest(ctx context.Context, hubHost string, tReq hub.OfferTunnelRequest) (int, map[string]string, []byte) {
+	if strings.TrimSpace(tReq.ReqID) == "" {
+		return http.StatusBadRequest, map[string]string{"Content-Type": "application/json"},
+			[]byte(`{"code":"ERR_TUNNEL_MISSING_REQ_ID","error":"tunnel request missing reqId"}`)
+	}
+	if tReq.ExpiresAt > 0 && time.Now().UnixMilli() > tReq.ExpiresAt {
+		return http.StatusGone, map[string]string{"Content-Type": "application/json"},
+			[]byte(`{"code":"ERR_TUNNEL_EXPIRED","error":"tunnel request expired before delivery"}`)
+	}
 	if !strings.EqualFold(strings.TrimSpace(tReq.Method), http.MethodPost) {
 		return http.StatusMethodNotAllowed, map[string]string{"Content-Type": "application/json"},
 			[]byte(`{"code":"ERR_TUNNEL_METHOD_FORBIDDEN","error":"only POST is permitted over offer tunnel"}`)

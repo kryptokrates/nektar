@@ -186,7 +186,7 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 }
 
 // PublishDefaultPackToHub materializes one of the 5 verified default rule packs with params,
-// verifies its golden self-tests + offline .zip integrity, and publishes it to hubURL (/v1/packs).
+// verifies its golden self-tests + integrity, and publishes it to hubURL (/v1/packs).
 func (s *Service) PublishDefaultPackToHub(
 	ctx context.Context,
 	packID string,
@@ -294,7 +294,7 @@ func (s *Service) PublishDefaultPackToHub(
 }
 
 // FetchHubPackCatalog queries configured Hubs (GET /v1/packs) with short fail-soft timeouts.
-// Clients never trust Hub metadata blindly: InstallPackFromHub verifies the signed .zip offline.
+// Clients never trust Hub metadata blindly: InstallPackFromHub verifies the signed JSON Rules snapshot offline.
 func (s *Service) FetchHubPackCatalog(ctx context.Context, hubURLs []string) []CatalogPackItem {
 	client := s.hubPackHTTPClient(4 * time.Second)
 	seen := make(map[string]bool)

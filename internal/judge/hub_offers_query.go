@@ -136,11 +136,14 @@ func (s *Service) verifyAndCachePaidOfferVerdict(
 		s.TripOfferProvider(offer.ProviderPubHex, prefix+"missing AuditBundle in paid adjudicate response")
 		return nil, fmt.Errorf("memory: provider omitted required AuditBundle for %soffline verification", prefix)
 	}
+	knownHeadSeq, knownLogRoots := s.GetIssuerCheckpoint(offer.ProviderPubHex)
 	vRes, vErr := verifycore.VerifyAuditBundle(ctx, adjRes.Bundle, verifycore.AuditVerifyOptions{
 		OfflineStructural:    true,
 		AllowUnanchored:      true,
 		TrustedPolicyDAGRoot: offer.PolicyRoot,
 		ExpectedGenesisPub:   offer.ProviderPubHex,
+		KnownIssuerHeadSeq:   knownHeadSeq,
+		KnownIssuerLogRoots:  knownLogRoots,
 	})
 	if vErr != nil || vRes == nil || !vRes.OK {
 		detail := auditVerifyFailureDetail(vRes, vErr)
@@ -164,6 +167,10 @@ func (s *Service) verifyAndCachePaidOfferVerdict(
 	if offer.ABoxMode == "anchored_tip" && tr.SignerPub != "" && !strings.EqualFold(tr.SignerPub, offer.ProviderPubHex) {
 		s.TripOfferProvider(offer.ProviderPubHex, prefix+"transition signerPub mismatch")
 		return nil, fmt.Errorf("%w (%stransition signerPub mismatch)", ErrOfferRulesRootMismatch, prefix)
+	}
+	if cErr := s.RecordObservedIssuerTransition(adjRes.Bundle.Adjudication); cErr != nil {
+		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("%sissuer equivocation detected: %v", prefix, cErr))
+		return nil, cErr
 	}
 	s.cacheVerifiedPaidReceipt(CachedPaidReceipt{
 		ReceiptToken:       adjRes.ReceiptToken,

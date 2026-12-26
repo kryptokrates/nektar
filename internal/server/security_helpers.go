@@ -396,8 +396,16 @@ func (a *App) mcpPaywallKey(method, name, uri string) string {
 	return ""
 }
 
+func (a *App) withToolPaywall(toolName string, next http.Handler) http.Handler {
+	price := a.cfg.ToolPrices[toolName]
+	if price == 0 || a.verdictStore == nil {
+		return next
+	}
+	return a.verdictStore.MeteredHandlerWithPrice(func(*http.Request, []byte) uint64 { return price }, nil, next)
+}
+
 // withMCPPaywall inspects Streamable HTTP /mcp JSON-RPC tool and resource calls and enforces configured
-// NEKTAR_TOOL_PRICES via the exact same BRC-105 / HTTP 402 paywall used by REST /v1/* routes.
+// NEKTAR_TOOL_PRICES via the single verdictStore BRC-105 + Channel paywall used by REST /v1/* routes.
 func (a *App) withMCPPaywall(next http.Handler) http.Handler {
 	if len(a.cfg.ToolPrices) == 0 {
 		return next
@@ -440,7 +448,7 @@ func (a *App) withMCPPaywall(next http.Handler) http.Handler {
 		var rpc mcpRPC
 		if json.Unmarshal(trimmed, &rpc) == nil {
 			if pricedKey := a.mcpPaywallKey(rpc.Method, rpc.Params.Name, rpc.Params.URI); pricedKey != "" {
-				a.withPaywall(pricedKey, next).ServeHTTP(w, r)
+				a.withToolPaywall(pricedKey, next).ServeHTTP(w, r)
 				return
 			}
 		}

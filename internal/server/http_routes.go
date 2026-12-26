@@ -77,7 +77,7 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 			case p == "/v1/verify/archive" || p == "/v1/verify/lawbook" || p == "/v1/archive/renew" ||
 				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
-				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Rules / Space archive / CHIRP uploads
+				maxBytes = 68 << 20 // 68 MiB for 64 MiB JSON Rules / Space archive / CHIRP uploads
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		}

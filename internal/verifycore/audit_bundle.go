@@ -143,6 +143,8 @@ type AuditVerifyOptions struct {
 	KnownIssuerHeadSeq       uint64                                                   // optional observed node-global IssuerSeq head for cherry-pick gap detection
 	KnownIssuerLogRoots      map[uint64]string                                        // optional pinned IssuerSeq -> IssuerLogRoot checkpoints for split-view equivocation detection
 	RequireStateReachability bool                                                     // fail closed when !Adjudication.Detached && Adjudication.Seq > 1 omits AdjudicationChain (§16)
+	MaxOfflineAnchorAgeSec   int64                                                    // optional bound on offline anchor consensus age when Tracker == nil (Paper Limit #6)
+	NowUnix                  int64                                                    // optional deterministic clock override for MaxOfflineAnchorAgeSec checks
 }
 
 // AuditBundleVerification summarizes the standalone offline verification verdict for an AuditBundle.
@@ -190,6 +192,8 @@ type AuditBundleVerification struct {
 	PartiallyRedacted         bool                      `json:"partiallyRedacted,omitempty"`
 	CompiledOutputVerified    bool                      `json:"compiledOutputVerified,omitempty"`
 	Transparency              *TransparencyVerification `json:"transparency,omitempty"`
+	OutpointUnspentChecked    bool                      `json:"outpointUnspentChecked"`
+	UnspentCheckNote          string                    `json:"unspentCheckNote,omitempty"`
 	AttestationOnly           bool                      `json:"attestationOnly,omitempty"`
 	HonestyNote               string                    `json:"honestyNote,omitempty"`
 	TruthNote                 string                    `json:"truthNote"`

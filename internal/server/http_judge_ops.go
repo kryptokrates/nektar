@@ -636,8 +636,8 @@ func (a *App) handleAnchorShard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, batch)
 }
 
-// writeVerifyReceiptJSONWithAsOf enriches ReceiptVerification with evaluated trust report metadata.
-func (a *App) writeVerifyReceiptJSONWithAsOf(w http.ResponseWriter, ver *judge.ReceiptVerification, asOfBlock int64) {
+// writeVerifyReceiptJSONWithOpts enriches ReceiptVerification with evaluated trust report metadata.
+func (a *App) writeVerifyReceiptJSONWithOpts(w http.ResponseWriter, ver *judge.ReceiptVerification, asOfBlock int64, skipLiveFreshness bool) {
 	if ver == nil {
 		writeJSON(w, http.StatusOK, ver)
 		return
@@ -655,7 +655,7 @@ func (a *App) writeVerifyReceiptJSONWithAsOf(w http.ResponseWriter, ver *judge.R
 	if tr := a.buildReceiptTrustReport(ver, asOfBlock); tr != nil {
 		payload["trustReport"] = tr
 	}
-	if ver.OK && ver.Receipt != nil && a.freshness != nil && a.mem != nil && a.mem.DB() != nil && !isOfflineFreshnessEnv(a) {
+	if !skipLiveFreshness && ver.OK && ver.Receipt != nil && a.freshness != nil && a.mem != nil && a.mem.DB() != nil && !isOfflineFreshnessEnv(a) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		freshMap := make(map[string]verifycore.FreshnessVerdict)
 		for _, ref := range ver.Receipt.FragmentRefs {

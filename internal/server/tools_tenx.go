@@ -29,6 +29,9 @@ func (tb *Toolbox) requireOperatorCallerAuth(ctx context.Context) error {
 // ExecWalletStatus returns a read-only wallet + SpendGuard + pending operator approval count snapshot.
 func (tb *Toolbox) ExecWalletStatus(ctx context.Context) map[string]any {
 	prof := tb.BuildNetworkProfile(ctx)
+	if tb.mem != nil && tb.mem.Chain() != nil {
+		mergeMaps(prof, tb.BuildWalletSnapshot(ctx, false))
+	}
 	pendingCount := 0
 	if tb.mem != nil {
 		pendingCount = tb.mem.PendingBRC181EscalationCount()

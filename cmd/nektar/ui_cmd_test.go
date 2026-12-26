@@ -130,3 +130,18 @@ func TestCmdStatusInteractiveAndLineFlags(t *testing.T) {
 		t.Fatalf("expected single-line output from --line, got multi-line:\n%s", out)
 	}
 }
+
+func TestVerifyTempFileExtPreservesProofFormats(t *testing.T) {
+	cases := map[string]string{
+		"bundle.receipt.json": ".receipt.json",
+		"PR_PROOF.MD":         ".md",
+		"note.markdown":       ".markdown",
+		"packet.json":         ".json",
+		"":                    ".json",
+	}
+	for in, want := range cases {
+		if got := verifyTempFileExt(in); got != want {
+			t.Fatalf("verifyTempFileExt(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

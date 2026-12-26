@@ -13,15 +13,11 @@ type (
 )
 
 var (
-	NewChainRuntimeTracker = chainrt.NewChainRuntimeTracker
-	NormalizeAgentName     = chainrt.NormalizeAgentName
-	NeedsZeroFundsCheck    = chainrt.NeedsZeroFundsCheck
+	NewChainRuntimeTracker  = chainrt.NewChainRuntimeTracker
+	NormalizeAgentName      = chainrt.NormalizeAgentName
+	NeedsZeroFundsCheck     = chainrt.NeedsZeroFundsCheck
 	ExpandLawBookSubActions = chainrt.ExpandLawBookSubActions
 )
-
-func sanitizeHopVal(s string) string {
-	return chainrt.SanitizeHopVal(s)
-}
 
 // SubRuleTitleSlug returns the canonical lowercase title slug of an OwnerCustomRule for `@title_slug` lookups.
 func SubRuleTitleSlug(r OwnerCustomRule) string {

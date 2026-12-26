@@ -93,7 +93,7 @@ func registerMCPExtendedAgentTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPNetworkInput) (any, error) { return tb.ExecNetworkMECE(ctx, in) })
 
 	addMCPTool(srv, tb, "node",
-		"Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, pending approvals, or run node health diagnostics (`action: status|fund|doctor|approvals`).",
+		"Inspect active network profile, BRC-100 wallet balance & internalized sats, UTXOs/baskets/actions/ledger, send/receive/sweep/consolidate/fuel, SpendGuard limits, funding/faucet, pending approvals, or run node health diagnostics (`action: status|wallet|fund|sync|utxos|baskets|actions|ledger|payments|lowAlert|import|send|sweep|consolidate|fuel|doctor|approvals`).",
 		func(ctx context.Context, in MCPNodeInput) (any, error) { return tb.ExecNodeMECE(ctx, in) })
 }
 

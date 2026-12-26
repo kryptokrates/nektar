@@ -2,7 +2,7 @@
 
 Nektar distinguishes **two honest security modes**:
 - **`Personal` (default laptop):** Single OS user, in-process wallet custody (`kernel_isolated=false`). Great for local DX; ACLs stop *other* OS users, not processes running as *you*.
-- **`Hardened` (§7 physical separation):** Dedicated OS principals (`nektar-signer` vs `nektar-memory` vs `nektar`), peer-authenticated local IPC (Windows Named Pipes with SDDL + `GetNamedPipeClientProcessId`, Linux `SO_PEERCRED`, macOS `LOCAL_PEERCRED`), keyless `nektar-memory` (`CustodyKeylessBroker`, holding **zero** master key and **zero** `Locked Vault` grants), and containerized 24/7 bots (`Hermes`, `OpenClaw`) with **zero** mount of Nektar state directories.
+- **`Hardened` (§7 physical separation):** Dedicated OS principals (`nektar-signer` vs `nektar-memory` vs `nektar`), peer-authenticated local IPC (Windows Named Pipes with SDDL + `GetNamedPipeClientProcessId`, Linux `SO_PEERCRED`, macOS `LOCAL_PEERCRED`), keyless `nektar-memory` (`CustodyKeylessBroker`, holding **zero** master key and **zero** `Vault` Access Level grants), and containerized 24/7 bots (`Hermes`, `OpenClaw`) with **zero** mount of Nektar state directories.
 
 ## Profiles in This Directory
 - **`install-hardened.ps1`** — Elevated Windows 11/Server installer (`-Mode Install|Verify|Uninstall -OperatorPubKey <02/03 66-hex>`). Locks `%ProgramData%\nektar-signer\<net>`, `%ProgramData%\nektar-memory\<net>`, and `%ProgramData%\nektar\<net>` to `SYSTEM`+`Administrators` (denying `$AgentUser`), installs `SYSTEM` `ONSTART` tasks with `--allow-sid` + `--ipc`/`-ipc` + `NEKTAR_CUSTODY_MODE=keyless-broker` + `NEKTAR_NO_MEMORY=1`, and writes operator-only launcher scripts inside `%ProgramData%\nektar\bin`.
@@ -20,5 +20,5 @@ Nektar distinguishes **two honest security modes**:
 ## Manual Red-Team Verification Drills
 1. **Exfiltration drill:** From the interactive dev user or bot container, attempt to read `wallet.sqlite`, `nektar-memory.sqlite`, and `identity.json` — OS must return **Access Denied**.
 2. **Process-memory drill:** Attempt `OpenProcess` / `ptrace` against `nektar-signer` from the agent user — OS must return **Access Denied**.
-3. **Compromised `nektar-memory` drill:** Inspect `nektar-memory` RAM during `Working Memory` recall — confirm zero wallet master key and zero `Locked Vault` (`Level 80`) plaintext/keys exist.
+3. **Compromised `nektar-memory` drill:** Inspect `nektar-memory` RAM during `Context` Access Level recall — confirm zero wallet master key and zero `Vault` (`Level 80`) plaintext/keys exist.
 4. **Hook-bypass drill:** Inside the `Hermes`/`OpenClaw` container, bypass `nektar gate` and attempt direct SQLite/disk reads — kernel denies access regardless of LLM behavior.

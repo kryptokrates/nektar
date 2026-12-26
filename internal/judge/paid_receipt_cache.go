@@ -108,14 +108,6 @@ func (s *Service) loadCachedPaidReceipt(tokenOrHash string) (*CachedPaidReceipt,
 	return &entry, h, tok, true
 }
 
-func validateCachedPaidReceiptBundle(
-	ctx context.Context,
-	entry *CachedPaidReceipt,
-	expectedHash string,
-) (*verifycore.AuditBundleVerification, string) {
-	return validateCachedPaidReceiptBundleWithCheckpoints(ctx, entry, expectedHash, 0, nil)
-}
-
 func validateCachedPaidReceiptBundleWithCheckpoints(
 	ctx context.Context,
 	entry *CachedPaidReceipt,

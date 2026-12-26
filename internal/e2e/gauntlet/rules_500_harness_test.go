@@ -97,7 +97,7 @@ func (e *gauntletRuleEnv) tickSec(delta int64) int64 {
 
 func (e *gauntletRuleEnv) availableSubRules() []ilangpack.SubRuleCandidate {
 	allCustom := e.svc.ListOwnerCustomRules("")
-	items := ilangpack.BuildUnifiedRulesOverviewFrom(ilangpack.OverviewBuildInput{
+	items := ilangpack.BuildUnifiedRulesOverview(ilangpack.OverviewBuildInput{
 		ActiveSpace: "",
 		Custom:      allCustom,
 	})
@@ -273,7 +273,7 @@ func (e *gauntletRuleEnv) execStep(req gauntletStepReq) *judge.AdjudicateResult 
 }
 
 func (e *gauntletRuleEnv) findOverviewItem(activeSpace, ruleID string) (ilangpack.UnifiedRuleItem, bool) {
-	items := ilangpack.BuildUnifiedRulesOverviewFrom(ilangpack.OverviewBuildInput{
+	items := ilangpack.BuildUnifiedRulesOverview(ilangpack.OverviewBuildInput{
 		ActiveSpace: activeSpace,
 		Custom:      e.svc.ListOwnerCustomRules(""),
 	})

@@ -25,12 +25,7 @@ import (
 )
 
 func firstNonEmptyCLI(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
+	return sysutil.FirstNonEmpty(vals...)
 }
 
 func looksLikeLocalArtifactPath(p string) bool {
@@ -76,7 +71,7 @@ func cmdVerify(args []string) error {
 	}
 
 	if bp := strings.TrimSpace(*bundlePath); bp != "" {
-		return verifyAuditBundleFileCLI(bp, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
+		return verifyAuditBundleFileCLI(bp, *netName, *offlineStructural, *allowUnanchored, *trustedDAGRoot, *asJSON)
 	}
 
 	target := strings.TrimSpace(*token)
@@ -109,7 +104,7 @@ func cmdVerify(args []string) error {
 	}
 	// Standalone .receipt.json / AuditBundle JSON file on disk (zero daemon / zero SQLite required).
 	if isAuditBundleFileOnDisk(target) {
-		if err := verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON); err != nil {
+		if err := verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *allowUnanchored, *trustedDAGRoot, *asJSON); err != nil {
 			return err
 		}
 		if *checkRetracted {
@@ -134,7 +129,7 @@ func cmdVerify(args []string) error {
 	}
 	// Grounding/verdict receipt token (nektarr1.* or explicit -token).
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
-		return verifyReceiptCLI(target, *dataDir, *netName)
+		return verifyReceiptCLI(target, *dataDir, *netName, *offlineMode)
 	}
 	// Signed JSON Rules snapshot (nektar-lawbook/json).
 	if isLawBookJSONOnDisk(target) {
@@ -319,9 +314,9 @@ func verifyBundleJSONFileCLI(filePath, netFlag string, offlineStructural, asJSON
 	return nil
 }
 
-func verifyReceiptCLI(tok, dataDir, netName string) error {
+func verifyReceiptCLI(tok, dataDir, netName string, offline bool) error {
 	if info, ok := detectDaemon(dataDir, netName); ok && info != nil {
-		return verifyReceiptViaLiveDaemon(info, tok, dataDir, netName)
+		return verifyReceiptViaLiveDaemon(info, tok, dataDir, netName, offline)
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, netName, dataDir, DefaultLocalPort)
@@ -341,13 +336,17 @@ func verifyReceiptCLI(tok, dataDir, netName string) error {
 	return printJSON(res)
 }
 
-func verifyReceiptViaLiveDaemon(info *server.DaemonInfo, tok, dataDir, netName string) error {
-	out, err := callLiveAPI(info, http.MethodPost, "/v1/verify", map[string]any{"token": tok})
+func verifyReceiptViaLiveDaemon(info *server.DaemonInfo, tok, dataDir, netName string, offline bool) error {
+	reqBody := map[string]any{"token": tok}
+	if offline {
+		reqBody["offline"] = true
+	}
+	out, err := callLiveAPI(info, http.MethodPost, "/v1/verify", reqBody)
 	used := info
 	explicitScope := strings.TrimSpace(dataDir) != "" || strings.TrimSpace(netName) != ""
 	allLive := detectAllLiveDaemons()
 	if !explicitScope && (err != nil || !verifyResultOK(out)) {
-		if altOut, altUsed, ok := verifyReceiptOnSiblingDaemons(allLive, info.URL, tok); ok {
+		if altOut, altUsed, ok := verifyReceiptOnSiblingDaemons(allLive, info.URL, tok, offline); ok {
 			out, err, used = altOut, nil, altUsed
 		} else if compOut, okComp := tryVerifyTokenViaCompanion(tok, netName); okComp && verifyResultOK(compOut) {
 			return printJSON(compOut)
@@ -360,13 +359,17 @@ func verifyReceiptViaLiveDaemon(info *server.DaemonInfo, tok, dataDir, netName s
 	return printJSON(out)
 }
 
-func verifyReceiptOnSiblingDaemons(allLive []*server.DaemonInfo, skipURL, tok string) (any, *server.DaemonInfo, bool) {
+func verifyReceiptOnSiblingDaemons(allLive []*server.DaemonInfo, skipURL, tok string, offline bool) (any, *server.DaemonInfo, bool) {
 	normSkip := strings.TrimRight(skipURL, "/")
+	reqBody := map[string]any{"token": tok}
+	if offline {
+		reqBody["offline"] = true
+	}
 	for _, alt := range allLive {
 		if alt == nil || strings.EqualFold(strings.TrimRight(alt.URL, "/"), normSkip) {
 			continue
 		}
-		altOut, altErr := callLiveAPI(alt, http.MethodPost, "/v1/verify", map[string]any{"token": tok})
+		altOut, altErr := callLiveAPI(alt, http.MethodPost, "/v1/verify", reqBody)
 		if altErr == nil && verifyResultOK(altOut) {
 			return altOut, alt, true
 		}
@@ -438,7 +441,7 @@ func isAuditBundleFileOnDisk(p string) bool {
 	return probe.ReceiptToken != "" || probe.BundleHash != "" || len(probe.Receipt) > 2
 }
 
-func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, trustedDAGRoot string, asJSON bool) error {
+func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural, allowUnanchored bool, trustedDAGRoot string, asJSON bool) error {
 	raw, err := os.ReadFile(filepath.Clean(filePath)) //nolint:gosec // CLI user-supplied receipt bundle path
 	if err != nil {
 		return err
@@ -470,7 +473,7 @@ func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, 
 	ver, err := judge.VerifyAuditBundle(ctx, &bundle, judge.AuditVerifyOptions{
 		Tracker:              tracker,
 		OfflineStructural:    memoryMode,
-		AllowUnanchored:      offlineStructural || strings.EqualFold(netName, "memory"),
+		AllowUnanchored:      allowUnanchored || offlineStructural || strings.EqualFold(netName, "memory"),
 		ExpectedNetwork:      explicitNet,
 		TrustedPolicyDAGRoot: strings.TrimSpace(trustedDAGRoot),
 	})

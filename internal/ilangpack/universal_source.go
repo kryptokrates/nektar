@@ -1,6 +1,7 @@
 package ilangpack
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ type UniversalSourceMeta struct {
 	Effect           string
 	Zone             string
 	RequiresApproval bool
+	Spec             *UniversalRuleSpec
 }
 
 // ParseUniversalRuleSource extracts # @universal_rule:v2 metadata and LawBook Mangle clauses.
@@ -53,6 +55,15 @@ func ParseUniversalRuleSourceWithPolicy(src string) (UniversalSourceMeta, []stri
 		if after, ok := strings.CutPrefix(trim, "# @policy_dag:"); ok {
 			if p := strings.TrimSpace(after); p != "" {
 				polClauses = append(polClauses, p)
+			}
+			continue
+		}
+		if after, ok := strings.CutPrefix(trim, "# @universal_spec_json:"); ok {
+			var parsed UniversalRuleSpec
+			if json.Unmarshal([]byte(strings.TrimSpace(after)), &parsed) == nil {
+				if norm, _, vErr := ValidateUniversalRuleSpec(parsed); vErr == nil && norm.IsRule {
+					meta.Spec = &norm
+				}
 			}
 			continue
 		}

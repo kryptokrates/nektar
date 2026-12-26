@@ -89,7 +89,7 @@
       "calibratedAt": "2026-12-22T08:44:04.336Z",
       "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
       "treeSha": "14a6dcc8baf80e08665fed7404da1e2f239ea717",
-      "specCard": "docs/specs/05-runtime-storage-and-oracles.md",
+      "specCard": "docs/specs/05-runtime-storage-and-anchoring.md",
       "notes": "Optional BRC-105 HTTP 402 Live Oracles & validate-before-charge anti-replay"
     },
     "nektar:internal/offers": {
@@ -99,7 +99,7 @@
       "calibratedAt": "2026-12-22T08:44:04.514Z",
       "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
       "treeSha": "48c83495b7caae5a98a0b86db8dafae72b7bf405",
-      "specCard": "docs/specs/05-runtime-storage-and-oracles.md",
+      "specCard": "docs/specs/05-runtime-storage-and-anchoring.md",
       "notes": "Live --tunnel oracle offers & OracleFraudProof circuit breaker"
     }
   }

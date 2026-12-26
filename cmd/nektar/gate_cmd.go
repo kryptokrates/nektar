@@ -20,6 +20,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -196,33 +197,7 @@ func canonicalizeGatePath(raw string) string {
 }
 
 func extractPatchTargetPaths(patchText string) []string {
-	var paths []string
-	seen := make(map[string]bool)
-	for line := range strings.SplitSeq(patchText, "\n") {
-		l := strings.TrimSpace(line)
-		var candidate string
-		for _, prefix := range []string{
-			"*** Update File:",
-			"*** Add File:",
-			"*** Delete File:",
-			"*** Move to:",
-			"+++ b/",
-			"+++ ",
-		} {
-			if after, ok := strings.CutPrefix(l, prefix); ok {
-				candidate = strings.TrimSpace(after)
-				break
-			}
-		}
-		if candidate == "" || candidate == "/dev/null" {
-			continue
-		}
-		if !seen[candidate] {
-			seen[candidate] = true
-			paths = append(paths, candidate)
-		}
-	}
-	return paths
+	return sysutil.ExtractPatchTargetPaths(patchText)
 }
 
 func extractStringKey(m map[string]any, keys ...string) string {
@@ -422,12 +397,7 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 }
 
 func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
+	return sysutil.FirstNonEmpty(vals...)
 }
 
 func emitGateDecision(harness string, allow bool, reason, receiptTok string, stdout, stderr io.Writer) error {

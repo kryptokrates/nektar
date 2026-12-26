@@ -145,11 +145,12 @@ func (a *App) acquireVerifySlot(ctx context.Context) (func(), bool) {
 	}
 }
 
-func parseVerifyPostBody(r *http.Request, tok *string, asOfBlock *int64) {
+func parseVerifyPostBody(r *http.Request, tok *string, asOfBlock *int64, offline *bool) {
 	var body struct {
 		Token     string `json:"token"`
 		Receipt   string `json:"receipt"`
 		AsOfBlock int64  `json:"asOfBlock,omitempty"`
+		Offline   bool   `json:"offline,omitempty"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&body) != nil {
 		return
@@ -162,6 +163,9 @@ func parseVerifyPostBody(r *http.Request, tok *string, asOfBlock *int64) {
 	}
 	if body.AsOfBlock > 0 {
 		*asOfBlock = body.AsOfBlock
+	}
+	if body.Offline && offline != nil {
+		*offline = true
 	}
 }
 
@@ -196,8 +200,10 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 			asOfBlock = parsed
 		}
 	}
+	rawOff := strings.TrimSpace(r.URL.Query().Get("offline"))
+	offline := rawOff == "1" || strings.EqualFold(rawOff, "true")
 	if r.Method == http.MethodPost {
-		parseVerifyPostBody(r, &tok, &asOfBlock)
+		parseVerifyPostBody(r, &tok, &asOfBlock, &offline)
 	}
 	authRequired := a.authConfigured()
 	brcAuth, brcOK := a.brc104CallerAuth(r.Context())
@@ -290,7 +296,7 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		writeLocalReceiptHTMLCard(w, tok, ver)
 		return
 	}
-	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
+	a.writeVerifyReceiptJSONWithOpts(w, ver, asOfBlock, offline)
 }
 
 func writeLocalReceiptHTMLCard(w http.ResponseWriter, tok string, ver *judge.ReceiptVerification) {

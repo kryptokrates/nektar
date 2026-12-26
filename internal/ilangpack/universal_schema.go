@@ -22,7 +22,6 @@ const (
 
 var (
 	universalSchemaOnce     sync.Once
-	universalSchemaObj      *jsonschema.Schema
 	universalSchemaResolved *jsonschema.Resolved
 	universalSchemaBytes    []byte
 	universalSchemaErr      error
@@ -169,7 +168,7 @@ func buildUniversalRuleSchema() (*jsonschema.Schema, *jsonschema.Resolved, []byt
 
 func loadUniversalSchema() error {
 	universalSchemaOnce.Do(func() {
-		universalSchemaObj, universalSchemaResolved, universalSchemaBytes, universalSchemaErr = buildUniversalRuleSchema()
+		_, universalSchemaResolved, universalSchemaBytes, universalSchemaErr = buildUniversalRuleSchema()
 	})
 	return universalSchemaErr
 }

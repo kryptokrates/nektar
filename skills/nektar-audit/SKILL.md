@@ -3,7 +3,7 @@ name: nektar-audit
 description: >
   Trust-boundary security and reliability audit with mandatory false-positive refutation and
   "Find Once, Lock Forever" conversion of confirmed hazards into deterministic Mangle safety rules,
-  regression tests, and offline-verifiable Nektar Proof Cards.
+  regression tests, and offline-verifiable Nektar Reconstructive Certificates.
 ---
 
 # Nektar Audit — Trust-Boundary Review & "Find Once, Lock Forever"
@@ -35,8 +35,8 @@ Before reporting ANY finding, actively attempt to **disprove** it against the ac
 Unlike one-off Markdown audit reports that another agent forgets three weeks later, lock every confirmed fix permanently:
 1. **Write a failing-then-passing regression test** proving the exploit/hazard is closed (`go test`, `pytest`, `vitest`, etc.).
 2. **Lock operational/tool hazards deterministically outside the LLM** when applicable:
-   - Commit a base **`Public`-zone** prohibition or `TieredRulesDAG` Mangle rule (`nektar rule` / `nektar policy` / `rules(action="add_rules", zone="public", ...)`) so future agents cannot execute the dangerous pattern even under indirect prompt injection.
-   - Verify exported `.zip` Memory-Packs offline with `nektar verify <file.zip>` (checks Merkle roots, signatures, base-zone monotonicity, and consistency).
+   - Commit a base **`Public`-level** prohibition or `PolicyDAG` Mangle rule (`nektar rule` / `nektar policy` / `rules(action="add_rules", zone="public", ...)`) so future agents cannot execute the dangerous pattern even under indirect prompt injection.
+   - Verify exported `MemoryPacket` Delegated Graph Instances and `.receipt.json` Reconstructive Certificates offline with `nektar verify <file>` (checks Merkle roots, Originator Signatures, Access Lattice monotonicity, and ontology consistency).
    - Verify the active rule in plain English with `nektar rules` or test live blocking via `nektar protect --test "<dangerous command>"`.
 3. **Persist the irreducible invariant & export proof:**
    - Record the root cause and trust-boundary invariant in memory (`remember(...)`, keeping any sensitive material inside `> [!LOCK]`).

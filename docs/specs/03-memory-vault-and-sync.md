@@ -1,65 +1,66 @@
 ---
-subsystem: nektar-memory/internal/{service,memindex,ingest,materialize,fraglaw} + nektar-core/{memrepo,lattice} + nektar/internal/judge
+subsystem: nektar-memory/internal/{service,memindex,extract,ingest,materialize,fraglaw} + nektar-core/{memrepo,memengine,lattice} + nektar/internal/judge
 altitude: L2-behavioral
 status: calibrated
 owner: founder
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
-# Memory Lifecycle, Vault, Drift, Handoff Keys & Sync
+# Epistemic Memory Decisions, Vault, Drift, Fragment Licensing & Sync
 
-*Behavioral contract for saving, isolating, recalling, exporting, handing off, and syncing Memory across agents, teammates, and devices. Glossary: [`00` §5](00-product-thesis.md#5-canonical-glossary); blueprint: [`01`](01-system-blueprint.md).*
+*Behavioral contract (`arXiv:2506.13246v1` §§6–8, 15, 17, 19) for deciding what to keep, retire, recall, export, license, and sync across sessions (`#5 → #500`) and customers. Glossary: [`00` §5](00-product-thesis.md#5-canonical-glossary); blueprint: [`01`](01-system-blueprint.md).*
 
 ## 1. Goal
 
-Store knowledge as immutable, content-hashed **`Fragments` (`space#seq`)** stripping `> [!LOCK]` secrets into the separated **Vault** before indexing, verify notes against workspace files in `<2 ms`, decay uncorroborated agent slop, exit to plain Markdown, and share bounded slices without exposing the master key.
+Replace passive chat-summary storage with an append-only **`Fragment` (`space#seq`)** DAG that promotes verified work and `::EXCLUDE` cards, isolates `> [!LOCK]` secrets in **Vault**, retires stale notes in `<2 ms` without erasure, and monetizes subgraphs via addressed **`MemoryPacket`s** and epoch **`KeyRing`s**.
 
 ## 2. Behavioral Contracts
 
-- **Write Boundary & `[!LOCK]` Secret Siphon:**
-  - Untrusted origins (`web`, `telegram`, `discord`, `cron`, `import`) cannot write `soul/*` or `AGENTS.md`, inject overrides, replay `handoff_seq`, or forge `@OWNER`. Writes pass the armed **Rules** gate.
-  - Inline `> [!LOCK]` / `[LOCK]` spans extract to **Vault** and become `{{NEKTAR_LOCK:...}}` stubs (16-hex commitment) **before** indexing.
-  - Revisions commit lossless invertible byte patches (`OldSHA256` ↔ `NewSHA256`) and mirror `Public`/`Context` declarations (`::FACT`, `::RULE`, `::BOUNDARY`) to **Rules** — **Vault** never crosses.
-- **Zero-Config `<2 ms` Drift Check & 14-Day Decay:**
-  - Recall checks file freshness **by default** (`SkipDriftCheck=false`), capped at `2 MiB`/file within `repoRoot`, reporting exact basis (`exact_file_hash` vs `symbol_match_file_changed`). Renamed surroundings with intact cited symbols stay `FRESH`; vanished symbols turn `DRIFTED`; deleted files turn `STALE`.
-  - Notes carry `grounded`, `owner_asserted`, or `agent_unverified`. Uncorroborated `agent_unverified` notes decay after **14 days** (`DefaultUnverifiedAgentNoteTTL`). `Supersede` adds append-only edges binding `TargetHDP` + `TargetLeaf`; recall preserves distinct fragments sharing identical text hashes.
+- **Three-Layer Keep Gate & `::EXCLUDE` Dead-Ends (`§§8, 15`):**
+  - Tool steps classify into `LayerFlightRecorder` (`1`, ephemeral steps excluded from recall), `LayerWorkingSummary` (`2`, 14d state + `DiscardedAttempts`), and `LayerVerifiedLibrary` (`3`, durable fragments).
+  - `ShouldAutoPromoteTrajectory` promotes on `Stop`/`PreCompact` only when `file_edit` is followed by non-empty `verify_pass` (blocking post-test edits and empty runs, queuing in the 5m `undo` window). Failed attempts commit signed `::EXCLUDE` cards (`SaveRuledOut` / `PromoteSessionDeadEnd`, optionally enforced in `nektar gate`) so Session #500 skips Session #5's mistakes.
+- **Write Boundary & `[!LOCK]` Secret Siphon (`§7`):**
+  - Untrusted origins (`web`, `telegram`, `discord`, `cron`, `import`) cannot write `soul/*` or `AGENTS.md`, inject overrides, replay `handoff_seq`, or forge `@OWNER`. Writes pass the armed **Rules** gate fail-closed.
+  - Inline `> [!LOCK]` / `[LOCK]` spans extract to **Vault** as `{{NEKTAR_LOCK:...}}` stubs **before** indexing. Revisions commit invertible delta patches (`OldSHA256` ↔ `NewSHA256`) and mirror `Public`/`Context` declarations (`::FACT`, `::RULE`, `::BOUNDARY`) to **Rules** — **Vault** never crosses.
+- **Zero-Config `<2 ms` Drift & Non-Destructive Retirement (`§§8, 12, 15`):**
+  - Recall checks file freshness by default (`SkipDriftCheck=false`, `<= 2 MiB`/file within `repoRoot`), reporting `exact_file_hash` vs `symbol_match_file_changed` (`FRESH` if cited symbols survive, `DRIFTED` if symbols vanish, `STALE` if file deleted).
+  - Notes carry `grounded`, `owner_asserted`, or `agent_unverified` (14-day TTL `DefaultUnverifiedAgentNoteTTL`). `Supersede` binds `TargetHDP` + `TargetLeaf`, pruning old nodes from default recall without deleting lineage.
 - **One-Way Markdown Ingest & Exit:**
-  - `ingest` stores one atomic fragment per file (`SplitHeadings=false`) and rejects URLs.
-  - `materialize` writes read-only Markdown/Obsidian folders (`[[wikilinks]]`, `#tags`, redacted stubs) to a separate path; plaintext **Vault** requires explicit local CLI `-unseal`.
-- **Team Handoff, `MemoryPacket` & Multi-Device Sync (`$0`, No Wallet):**
-  - **Handoff Keys (`KeyRing`):** Dual-sealed under Access-Zone + Domain epoch keys (`SchemeGGM`). `O(log ΔE)` tree seeds cover `[MinEpoch, MaxEpoch]` for `Public`/`Context` only, expire inclusively (`now <= ExpiresAt`), zeroize intermediates, and run keyless; epoch rotation revokes future access without re-encrypting history.
-  - **Signed `Memory-Pack` (`MemoryPacket`):** Uses `nektar-memory-packet` JSON with immutable `Origin` + signed `TransferHop` chains. `adopt` rejects `.receipt.json` (verify-only) and **Vault** inputs, scans for prompt injection, verifies online origin freshness unless `--offline`, and imports as `Tainted=true`.
-  - **E2EE Device Sync (`nektar sync pair`/`join`):** Off until paired; syncs encrypted rules/facts/summaries between owned machines via Hubs (ciphertext only); concurrent offline edits land on conflict branches rather than clobbering `main`.
+  - `ingest` stores one atomic fragment per file (`SplitHeadings=false`) and rejects URLs. `materialize` writes read-only Markdown/Obsidian folders (`[[wikilinks]]`, `#tags`, redacted stubs) to a separate path; plaintext **Vault** requires CLI `-unseal`.
+- **Dual `arXiv:2506.13246v1` Fragment Monetization, `#5 → #500` Lineage & Sync (`§§6–7, 17, 19`):**
+  - **Addressed `MemoryPacket`s (`nektar-memory-packet`):** `Share` blocks unresolved dead-ends unless `-allow-draft` (`ErrShareDiscardedDeadEnd`), redacts **Vault** segments (`RedactMemoryPacketAboveZone`), and stamps immutable `Origin` (`OriginLeaf`, `OriginHDP`, Metanet parent signature) + signed `TransferHop` (`RecipientPubHex`, `PrevPacketHash`, blinded `PaymentCommitment = sha256:<64-hex>`). `ForwardMemoryPacket` preserves upstream `Origin` and hop chains across multi-author resales. `AdoptMemoryPacket` is fail-closed against wrong recipients, `.receipt.json` (`ErrAdoptReceiptVerifyOnly`), legacy formats, **Vault** records, prompt injection (`ErrMemoryPacketPoisonBlocked`), or resurrected `SUPERSEDED`/`RETRACTED` fragments (`ErrAdoptOutdated` + DFA anti-resurrection), importing as `Tainted=true`.
+  - **Epoch `KeyRing` Subscriptions (`SchemeGGM`):** ECDH + depth-64 GGM covers (`O(log ΔE)`, `~4 KB`) bind `CounterpartyPub` to `(Zone × Domain × [MinEpoch, MaxEpoch])` (`Public`/`Context` only, `now <= ExpiresAt`), running keyless; `rotate_epoch` cuts off `Epoch > MaxEpoch` in `O(1)` without re-encrypting history.
+  - **E2EE Device Sync (`nektar sync pair`/`join`):** Off until paired; syncs ciphertext via Hubs and isolates offline conflicts onto branches.
 
 ## 3. Hard Invariants
 
 - **I1 — Path-Independent Write Gate & Pre-Index `[!LOCK]` Siphon:** Plaintext `> [!LOCK]` spans never reach **Context**, indexes, or Rules mirrors; caller paths never bypass governance.
   - Chokepoints: `nektar-memory/internal/service` (`App.Remember`), `nektar-memory/internal/mdsync` (`FormatLockedStub`).
-  - Evidence: `TestArchNoPathBasedSecurityBypass`, `TestEvalPoisonReproducibleSuite`.
-- **I2 — Default-On `<2 ms` Bounded Drift Freshness:** Recall checks workspace freshness (`repoRoot`, `<= 2 MiB`/file) and never masquerades symbol forgiveness as exact-hash parity.
+  - Evidence: `TestArchNoPathBasedSecurityBypass`, `TestPathCannotBypassGovernanceOrDoors`, `TestEvalPoisonReproducibleSuite`.
+- **I2 — Default-On `<2 ms` Bounded Drift Freshness:** Recall checks workspace freshness (`repoRoot`, `<= 2 MiB`/file) and distinguishes symbol forgiveness from exact-hash parity.
   - Chokepoints: `nektar-memory/internal/memindex` (`Index.EvaluateNoteFreshness`, `FormatDriftWarningBanner`).
   - Evidence: `TestMemoryFreshness_ThreeStageAntiFalsePositiveAndTiming`, `TestPerf01_LargeBrainScalingAndLatencyBudgets`.
-- **I3 — 14-Day Slop Decay & Append-Only Supersession:** Unverified agent notes expire at 14 days while grounded/owner notes persist; supersession binds `TargetHDP` + `TargetLeaf` immutably.
-  - Chokepoints: `nektar-memory/internal/memindex` (`Index.ClassifyAndRecordNoteBasis`), `nektar-memory/internal/service` (`App.Supersede`, `App.ConfirmNote`).
-  - Evidence: `TestUnverifiedAgentNoteDecaysWhileGroundedAndOwnerNotesPersist`, `TestCryptographicKnowledgeDAGAndSignedSuperseding`.
+- **I3 — Work-Proof Admission, Ruled-Out Dead-Ends & 14-Day Decay:** Post-test unverified edits never auto-promote; unverified agent notes expire at 14 days while grounded/owner notes and Ruled-Out cards persist; supersession binds `TargetHDP` + `TargetLeaf`.
+  - Chokepoints: `nektar-memory/internal/extract` (`ClassifyToolStep`, `ShouldAutoPromoteTrajectory`), `nektar-memory/internal/memindex` (`Index.ClassifyAndRecordNoteBasis`), `nektar-memory/internal/service` (`App.SaveRuledOut`, `App.PromoteSessionDeadEnd`, `App.Supersede`).
+  - Evidence: `TestThreeLayerFlightRecorderAndLibraryRules`, `TestTrajectoryVerify_BlocksPostTestUnverifiedEditAndEmptyTests`, `TestUnverifiedAgentNoteDecaysWhileGroundedAndOwnerNotesPersist`, `TestCryptographicKnowledgeDAGAndSignedSuperseding`.
 - **I4 — Atomic Local Ingest & Redacted Materialize:** `ingest` blocks remote URLs and defaults atomic; `materialize` emits read-only redacted outputs unless CLI `-unseal` is passed.
   - Chokepoints: `nektar-memory/internal/ingest` (`Service.Run`), `nektar-memory/internal/materialize` (`ShatterDocumentAtomic`), `nektar-memory/internal/service` (`App.MaterializeSafe`).
-  - Evidence: `TestIngest_MixedVault_1To1GitTree_SectionChunks_DockedAIPass2_AndIncrementalSupersedes`, `TestIngest_RemoteURLRejected`, `TestIngest_DryRunAndBlastLimitGuard`.
-- **I5 — Keyless Dual-Axis (`Zone × Domain × Epoch`) Isolation:** External keys carry zero master-key access, fail outside `[MinEpoch, MaxEpoch]` or ungranted domains/zones, and never unlock **Vault**.
+  - Evidence: `TestIngest_RemoteURLRejected`, `TestIngest_DryRunAndBlastLimitGuard`.
+- **I5 — Keyless Dual-Axis (`Zone × Domain × Epoch`) `KeyRing` Licensing:** External `KeyRing`s hold zero master-key access, fail-closed outside `[MinEpoch, MaxEpoch]` or ungranted scopes, and never unlock **Vault**.
   - Chokepoints: `nektar-core/lattice` (`Manager.SealFragmentGGM`, `Manager.IssueKeyRing`, `OpenWithKeyRing`, `CoverGGMEpochInterval`), `nektar/internal/judge` (`Service.EvaluateLawBookWithKeyRing`).
-  - Evidence: `TestGGMIntervalTreeEnforcesBothMinAndMaxEpochBounds`, `TestCLKAMathematicalKeyRingIsolationTierDomainAndEpoch`, `TestOpenWithKeyRingMixedCustodySkipsForeignAndFailsClosedOnSameCustodyTamper`, `TestArchMemengineKeylessPathNoMasterKey`.
-- **I6 — Fail-Closed `MemoryPacket` Quarantine & Non-Destructive Sync:** `adopt` restricts imports to verified `Public` `MemoryPacket`s in `Tainted=true` quarantine; `SyncWorker` isolates concurrent offline branches cleanly.
-  - Chokepoints: `nektar-memory/internal/service` (`App.AdoptMemoryPacket`), `nektar/internal/judge` (`NewSyncWorker`).
-  - Evidence: `TestAdoptMemoryPacketOnlyAndRejectsReceiptAndLegacy`, `TestSyncWorkerRealtimeCrossHubLawBookAndRevocation`, `TestSyncWorkerConflictDeduplication`.
+  - Evidence: `TestGGMIntervalTreeEnforcesBothMinAndMaxEpochBounds`, `TestCLKAMathematicalKeyRingIsolationTierDomainAndEpoch`, `TestArchMemengineKeylessPathNoMasterKey`.
+- **I6 — Fail-Closed `MemoryPacket` Attribution, Anti-Resurrection & Quarantine:** Addressed packets reject wrong recipients, `Vault` bytes, `.receipt.json`, and superseded fragments, preserving multi-hop `Origin` + `PaymentCommitment` chains in `Tainted=true` quarantine.
+  - Chokepoints: `nektar-core/memrepo` (`PopulatePacketOriginsAndHops`, `ValidateForeignPacketSafety`, `RedactMemoryPacketAboveZone`), `nektar-core/memengine` (`Service.ExportMemoryPacket`, `Service.ForwardMemoryPacket`, `Service.ImportMemoryPacket`), `nektar-memory/internal/service` (`App.Share`, `App.AdoptMemoryPacket`), `nektar/internal/judge` (`NewSyncWorker`).
+  - Evidence: `TestMemoryPacketMultiHopMixedAuthorAndTamperProofOrigin`, `TestPatentItem2SubFragmentLockRedactionInMemoryPacket`, `TestPatentItem6CompiledDFAAntiResurrectionInMemoryPacket`, `TestAdoptMemoryPacketOnlyAndRejectsReceiptAndLegacy`, `TestSyncWorkerConflictDeduplication`.
 
 ## 4. Silent Trade-Offs & Scope Boundaries
 
-- **Symbol Forgiveness Over Brittle Hashes:** Keeping `FRESH` (`symbol_match_file_changed`) when cited top-10 symbols survive avoids drift-alert fatigue.
-- **GGM Subtrees (`~4 KB`) Over Re-Encryption:** Epoch bumps revoke teammates in `O(1)` without re-encrypting 50,000 historical notes.
-- **Inclusive Key Expiry (`now <= ExpiresAt`):** Matches single-use Door grants (marketplace offers expire exclusively: `ExpiresAt <= now`).
-- **Owns:** Fragments, `[!LOCK]` Vault, drift/decay, `ingest`/`materialize`, `KeyRing`, `MemoryPacket`, `SyncWorker`. **Must NOT touch:** `mangle-go` internals (`04`), wallet custody (`05`), or external **Vault** grants.
+- **Symbol Forgiveness Over Brittle Hashes:** Keeping `FRESH` (`symbol_match_file_changed`) when top-10 cited symbols survive avoids alert fatigue.
+- **GGM Subtrees (`~4 KB`) Over Re-Encryption:** Epoch rotation revokes licensees in `O(1)` without re-encrypting history.
+- **Inclusive Key Expiry (`now <= ExpiresAt`):** Matches single-use Door grants deterministically.
+- **Owns:** 3-layer keep gate, `::EXCLUDE` cards, Fragments, `[!LOCK]` Vault, drift/decay, `ingest`/`materialize`, `KeyRing` & `MemoryPacket` licensing, `SyncWorker`. **Must NOT touch:** `mangle-go` (`04`), custody (`05`), or **Vault** grants.
 
 | Observable Symptom | Diagnostic Command | Safe Recovery |
 |---|---|---|
 | Secret saved without `> [!LOCK]` | `nektar status` / `hygiene(action="list_undo")` | Run `nektar undo` within 5 minutes (or `hygiene(action="forget")`) and rotate leaked key. |
-| Handoff Key returns `UNPROVABLE` | `handoff(action="simulate_view")` | Re-issue covering target `Domain`, `Context`, and `[MinEpoch..MaxEpoch]`; rotate epoch to revoke old keys. |
+| Licensee `KeyRing` or `MemoryPacket` fails closed | `handoff(action="simulate_view")` / `nektar verify` | Match `RecipientPubHex` or re-issue `KeyRing` covering target `Domain`, `Zone`, and `[MinEpoch..MaxEpoch]`. |

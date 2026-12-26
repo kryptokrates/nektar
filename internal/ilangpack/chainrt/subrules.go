@@ -111,7 +111,7 @@ func appendSubRuleBranchLine(after string, byStep map[string]*subRuleHopGroup, s
 func extractActionHopValFromILangLine(line string) string {
 	if after, ok := strings.CutPrefix(line, "::BOUNDARY{"); ok {
 		body := strings.TrimSuffix(after, "}")
-		kv := parsePipeKV(body)
+		kv := ParsePipeKV(body)
 		tgt := firstNonEmpty(kv["target_contains"], kv["target_prefix"], kv["door"])
 		if tgt == "" {
 			return ""
@@ -148,11 +148,12 @@ func extractActionHopValFromILangLine(line string) string {
 	}
 }
 
-func parsePipeKV(body string) map[string]string {
+// ParsePipeKV splits pipe-delimited `key:value` boundary attributes into a lowercased key map.
+func ParsePipeKV(body string) map[string]string {
 	out := make(map[string]string, 6)
-	for _, seg := range strings.Split(body, "|") {
-		if k, v, ok := strings.Cut(seg, ":"); ok {
-			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	for part := range strings.SplitSeq(body, "|") {
+		if k, v, ok := strings.Cut(part, ":"); ok {
+			out[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
 		}
 	}
 	return out

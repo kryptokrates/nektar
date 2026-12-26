@@ -3,12 +3,12 @@ subsystem: system-blueprint
 altitude: L1-blueprint
 status: calibrated
 owner: founder
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # 30,000-Foot System & Domain Blueprint
 
-*Uses [`00-product-thesis.md` §5](00-product-thesis.md#5-canonical-glossary). Sections 1–4 define the technology-agnostic model; Section 5 maps code to specs `02`–`05`.*
+*Uses [`00-product-thesis.md` §5](00-product-thesis.md#5-canonical-glossary). Sections 1–4 define the technology-agnostic epistemic ledger model; Section 5 maps code to specs `02`–`05`.*
 
 ## 1. Whole-System Context & Trust Boundary
 
@@ -21,8 +21,8 @@ flowchart LR
   end
 
   subgraph Local["Local Trust Boundary (On Your Machine)"]
-    Gate["Deterministic Pre-Tool & Write Gate"]
-    Mem["Memory Engine\n(Fragments, Drift Check, Vault, Doors)"]
+    Gate["Deterministic Pre-Tool & Admission Gate"]
+    Mem["Active Memory Graph\n(3-Layer Keep Gate, Drift, Vault, Doors)"]
     Rules["Rules Engine\n(Outside the LLM:\nPROVEN / DENIED / UNPROVABLE)"]
     Gate --> Rules
     Gate --> Mem
@@ -30,7 +30,7 @@ flowchart LR
   end
 
   subgraph Relay["Optional Outbound Relay (Zero Plaintext)"]
-    Hubs["Public Hubs\n(32-Byte Timestamps, E2EE Device Sync,\nOptional Live Oracles)"]
+    Hubs["Public Ledger of Record & Hubs\n(32-Byte Timestamps & E2EE Device Sync)"]
   end
 
   Agents <-->|"MCP & Pre-Tool Hooks"| Gate
@@ -39,40 +39,44 @@ flowchart LR
   Local -.->|"Hashes & Ciphertext Only\n(--offline disables)"| Hubs
 ```
 
-## 2. Core Domain & State Model
+## 2. Core Epistemic Graph & Decision Model
 
 Every item lives at coordinate **`(Space, Domain, Access Zone)`**:
 
-- **Immutable `Fragment` (`space#seq`):** Content-hashed, signed record linked by append-only edges (`Refines`, `Supersedes`, `Contradicts`, `DerivedFrom`). Indexes and exported folders are disposable projections.
-- **`Fragment` Lifecycle:**
-  - **`FRESH`** — Matches cited workspace files (or owner/grounded basis).
-  - **`DRIFTED` / `STALE`** — Cited file changed (`DRIFTED`, labeled on recall) or disappeared (`STALE`, suppressed).
-  - **`AGED_OUT`** — Uncorroborated agent note older than 14 days; drops from default recall without erasure.
+- **Three-Layer Keep Gate:**
+  1. **Flight Recorder:** Raw tool steps stay ephemeral and excluded from recall.
+  2. **Working Summary:** Condensed 14-day state plus failed dead-end candidates.
+  3. **Verified Library (`Fragment`, `space#seq`):** Hashed, signed nodes promoted only after edit-then-verify checks or owner assertions; failed tries commit **Ruled-Out** cards so future sessions skip dead-ends.
+- **Append-Only `Fragment` Lifecycle (Retire Without Erasure):**
+  - Updates never overwrite; delta edges (`Refines`, `Supersedes`, `Contradicts`, `DerivedFrom`) advance state while preserving lineage.
+  - **`FRESH`** — Matches cited files/symbols (or owner/grounded basis).
+  - **`DRIFTED` / `STALE`** — Cited symbol changed (`DRIFTED`, flagged) or file vanished (`STALE`, suppressed).
+  - **`AGED_OUT`** — Unverified agent note older than 14 days; drops from recall without erasure.
   - **`SUPERSEDED` / `RETRACTED`** — Replaced by a newer fragment or canceled in the 5-minute `undo` window.
-  - **`QUARANTINED`** — External **Memory-Pack** import; readable with provenance after screening, never trusted instructions.
-- **Monotonic `Rules` Hierarchy:** Base prohibitions live in **`Public`**. Higher zones (**`Context`**, **`Vault`**) add private scope rules but can never override a **`Public`** ban.
+  - **`QUARANTINED`** — External **Memory-Pack** import; readable with origin attribution after screening, never trusted instructions.
+- **Closed Partial Subgraphs (Selective Pull-In):** Recall and hooks (`<140 ms`, `<= 1,800` bytes) load only active fragments, **Ruled-Out** warnings, and prerequisite ancestors matching touched files, symbols, and `Space`.
+- **Monotonic `Rules` Hierarchy:** Base prohibitions live in **`Public`**. Higher zones (**`Context`**, **`Vault`**) add private rules without overriding a **`Public`** ban.
 
 ## 3. Five Cross-Cutting System Laws
 
 1. **Zero Probabilistic Logic Inside the Trust Boundary:** No LLM, embedding, float, wall-clock guess, or network lookup runs during rule evaluation or offline proof replay.
-2. **Fast Open Reads, Strict Closed Writes:** Prompt prefetch (`<140 ms`) **fails open** on timeout so editors stay responsive. Writes, destructive tools, **Secret Doors**, imports, and spends **always fail closed**.
+2. **Fast Open Reads, Strict Closed Writes:** Prompt prefetch (`<140 ms`) **fails open** on timeout so editors stay responsive. Writes, destructive tools, **Secret Doors**, imports, and ledger anchors **always fail closed**.
 3. **Fragment Authority Over File Paths:** Governance evaluates fragment provenance, content, and **Access Zone** — never caller filenames or symlinks.
-4. **Keyless Least Privilege:** Teammates and offline audits hold bounded **Handoff Keys** (`Space + Domain + Zone + Epochs`) with zero master-key or **Vault** access.
+4. **Proven Access & Multi-Hop Attribution:** Licensees and teammates open bounded `(Space, Domain, Zone, Epoch)` slices via keyless **Handoff Keys** (revoked on future epochs by rotation) or adopt addressed **Memory-Packs** preserving author lineage and zero **Vault** access.
 5. **Offline Survival & Markdown Exit:** Running `--offline` breaks zero local **Memory**, **Rules**, or verification guarantees; plain Markdown reconstructs anytime.
 
-## 4. Three Core Loops (+ Optional Creator Callout)
+## 4. Three Core Loops (Compounding `#5 → #500`)
 
-- **Loop A — Save, Isolate & Drift-Check:** Save note → siphon `> [!LOCK]` into **Vault**, swap inline keys to **Secret Doors**, mirror safe declarations to **Rules** → timestamp 32-byte hash after 5m `undo` → verify cited files in `<2 ms` on recall.
+- **Loop A — Admit, Isolate & Inject Subgraphs:** Filter trajectory → promote verified fixes & **Ruled-Out** cards, siphon `> [!LOCK]` into **Vault**, swap inline keys to **Secret Doors**, mirror safe declarations to **Rules** → anchor 32-byte root after 5m `undo` → inject `<1,800`-byte subgraphs verified in `<2 ms`.
 - **Loop B — Block Poison & Obfuscated Tools:** Canonicalize launchers, flags, and symlinks, guard protected config/secrets, and require `PROVEN` from **Rules** (`DENIED` or `UNPROVABLE` blocks with explanation).
-- **Loop C — Handoff, Device Sync & Exit:** Mint expiring **Handoff Keys** or `Public` **Memory-Packs**, sync owned machines E2EE, or materialize read-only Markdown/Obsidian folders.
-- *Optional Creator Expansion:* Expose a **`Public`** slice via a **Live Oracle** answering paid queries while keeping source notes local.
+- **Loop C — License Fragments, Sync & Exit:** Issue addressed **Memory-Packs** (with blinded payment commitments and preserved lineage) or epoch-bounded **Handoff Keys**, sync owned machines E2EE, or materialize read-only Markdown/Obsidian folders.
 
 ## 5. Repository & Spec Routing Table
 
 | Spec | Owns | Primary Repositories & Packages |
 |---|---|---|
 | [`02-surfaces.md`](02-surfaces.md) | UX Moments (`A0–A4`/`Q1–Q7`/`C1–C3`), 9 MCP tools, CLI, Control Panel, hooks, plugins | `nektar` (`cmd/nektar`, `internal/{server,cli}`), `nektar-memory` (`internal/{server,hooks}`), `nektar-hermes`, `nektar-obsidian`, `nektar-frontend/localapp` |
-| [`03-memory-vault-and-sync.md`](03-memory-vault-and-sync.md) | Fragments, `[!LOCK]` Vault, `<2 ms` drift, 14d decay, `ingest`/`materialize`, `KeyRing`, `MemoryPacket`, Device sync | `nektar-memory` (`internal/{service,memindex,ingest,materialize,fraglaw}`), `nektar-core` (`memrepo`, `lattice`), `nektar` (`internal/judge`) |
-| [`04-rules-proofs-and-doors.md`](04-rules-proofs-and-doors.md) | Deterministic `mangle-go` Rules, Typeahead Rule Composer, offline `verifycore`, `IssuerSeq`, `shellcanon`, Secret Doors | `nektar` (`internal/{reasoning,policy,verifycore,ilangpack,shellcanon,render,judge}`, `cmd/nektar`), `nektar-memory` (`internal/doors`) |
-| [`05-runtime-storage-and-oracles.md`](05-runtime-storage-and-oracles.md) | Loopback daemon pairing, SQLite WAL, 20s Timestamping + *Optional:* `SpendGuard` & `BRC-105` Live Oracles | `nektar-core` (`store`, `memengine`, `spendguard`, `core`), `nektar-memory` (`internal/judgebridge`), `nektar` (`internal/{verdictstore,offers}`) |
+| [`03-memory-vault-and-sync.md`](03-memory-vault-and-sync.md) | 3-layer keep gate, `::EXCLUDE` cards, Fragments, `[!LOCK]` Vault, `<2 ms` drift, 14d decay, `ingest`/`materialize`, `KeyRing` & `MemoryPacket` licensing, Device sync | `nektar-memory` (`internal/{service,memindex,extract,ingest,materialize,fraglaw}`), `nektar-core` (`memrepo`, `memengine`, `lattice`), `nektar` (`internal/judge`) |
+| [`04-rules-proofs-and-doors.md`](04-rules-proofs-and-doors.md) | Deterministic `mangle-go` Rules, Typeahead Rule Composer, offline `verifycore` & `InstanceDAG`, `IssuerSeq`, `shellcanon`, Secret Doors | `nektar` (`internal/{reasoning,policy,verifycore,ilangpack,shellcanon,render,judge}`, `cmd/nektar`), `nektar-memory` (`internal/doors`) |
+| [`05-runtime-storage-and-anchoring.md`](05-runtime-storage-and-anchoring.md) | Loopback daemon pairing, SQLite WAL, 20s `NektarAnchor` Timestamping & `SpendGuard` breaker | `nektar-core` (`store`, `memengine`, `spendguard`, `core`), `nektar-memory` (`internal/judgebridge`), `nektar` (`internal/server`) |
 | *(Permanently Banned)* | Off-thesis crypto-banking & `.zip` selling (`TestArchNoOffThesisPackagesReintroduced`) | `nektar/internal/{vault,spendpolicy,capmanifest,automaton}` (must stay absent) |

@@ -59,10 +59,10 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_ZERO_CONF_MAX_SATS` / `NEKTAR_ZERO_CONF_AGG_SATS` | SpendGuard defaults | Per-tx and aggregate 0-conf acceptance ceilings (sats) |
 | `NEKTAR_MIN_BROADCAST_INTERVAL_MS` | `0` | Minimum milliseconds between broadcasts |
 | `NEKTAR_ARCADE_KEY` / `NEKTAR_WOC_KEY` / `NEKTAR_RPC_USER` / `NEKTAR_RPC_PASS` | *(empty)* | Optional API/RPC credentials for broadcaster, WoC, or regtest node |
-| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-Space batch timestamping interval (seconds) |
+| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-Space batch Clock Anchoring interval (seconds) |
 | `NEKTAR_SPONSOR_URL` | `https://testnet.nektar.run` | Testnet cold-start starter-fuel faucet origin (`off` to disable) |
 | `NEKTAR_SPONSOR_NOTARIZE_URL` / `NEKTAR_SPONSOR_RELAYS` | `https://overlay.nektar.run` (`overlay2.nektar.run` failover) | 0-sat BRC-104 Sponsored Notarization Hub origin (or comma-separated failover Hub URLs) receiving 32-byte Merkle roots (`off` or `NEKTAR_OFFLINE=1` to disable) |
-| `NEKTAR_OFFLINE` | `0` | Disables background Hub timestamping and sponsor relays for strict local-only daemon operation (`1` / `true`, or persisted by `nektar up --offline`) |
+| `NEKTAR_OFFLINE` | `0` | Disables background Hub Clock Anchoring and sponsor relays for strict local-only daemon operation (`1` / `true`, or persisted by `nektar up --offline`) |
 | `NEKTAR_KILL_SWITCH` / `NEKTAR_KILL` | `0` | Immediate emergency spend & broadcast halt (`1` / `true`; complements live `<dataDir>/KILL` file check) |
 | `NEKTAR_REQUIRE_JUDGE_GATE` / `NEKTAR_NO_BASELINE_SHIELD` | `1` (paired autostart) / `0` | Enforces fail-closed `:18420` Rules policy gating in `nektar-memory` and seeds baseline `Public`-zone governance bans on startup |
 | `NEKTAR_TRUSTED_PROXIES` / `NEKTAR_ALLOWED_ORIGINS` | *(loopback only)* | Trusted reverse-proxy CIDRs and explicit loopback CORS origin allowlist |

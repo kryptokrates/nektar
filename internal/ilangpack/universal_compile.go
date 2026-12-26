@@ -99,7 +99,7 @@ func CompileUniversalRule(raw UniversalRuleSpec, opts CompileSpecOptions) (*Type
 				continue
 			}
 			if cls == "door_unlock" {
-				emitDoorClauses(spec, headPred, appendClause, nextExclPred, &slots)
+				emitDoorClausesSubpath(spec, headPred, appendClause, nextExclPred, &slots)
 				continue
 			}
 			emitToolClassClauses(spec, cls, headPred, appendClause, nextExclPred, &slots)
@@ -113,7 +113,7 @@ func CompileUniversalRule(raw UniversalRuleSpec, opts CompileSpecOptions) (*Type
 			emitMemoryOpClauses(spec, memOp, headPred, appendClause, nextExclPred, &slots)
 		}
 	case "doors":
-		emitDoorClauses(spec, headPred, appendClause, nextExclPred, &slots)
+		emitDoorClausesSubpath(spec, headPred, appendClause, nextExclPred, &slots)
 	case "spend":
 		emitSpendClauses(spec, headPred, appendClause, &slots)
 	}
@@ -146,6 +146,9 @@ func CompileUniversalRule(raw UniversalRuleSpec, opts CompileSpecOptions) (*Type
 	polRules := maybeBuildUniversalPolicyDAGRules(spec)
 	var sourceLines []string
 	sourceLines = append(sourceLines, fmt.Sprintf("# @universal_rule:%s|effect:%s|zone:%s", UniversalRuleVersion, spec.Effect, zone))
+	if specLine := serializeSpecCommentLine(spec); specLine != "" {
+		sourceLines = append(sourceLines, specLine)
+	}
 	if spec.Effect == "require_approval" {
 		sourceLines = append(sourceLines, "# @requires_approval:true")
 	}
@@ -241,22 +244,6 @@ func emitMemoryOpClauses(
 	}
 }
 
-// emitDoorClauses strictly uses arity-3 forbid_door(Actor, Vault, Target) matching live door_gate.go.
-func emitDoorClauses(
-	spec UniversalRuleSpec,
-	headPred string,
-	appendClause func(head, reqAtom string, extra []string),
-	nextExclPred func(bindAtom, pat string) string,
-	slots *[]TypeaheadTargetSlot,
-) {
-	head := fmt.Sprintf("%s_door(Actor, Vault, Target)", headPred)
-	req := "req_door_unlock(Actor, Vault, Target)"
-	for _, tgt := range spec.Targets {
-		extra := buildTargetMatchClauses(tgt, "req_door_unlock(_, _, Target)", nextExclPred)
-		appendClause(head, req, extra)
-		*slots = append(*slots, TypeaheadTargetSlot{Kind: "door", Label: "Secret Door", Target: tgt.Pattern, Exclusions: tgt.Exclusions, Enabled: true})
-	}
-}
 
 func emitSpendClauses(
 	spec UniversalRuleSpec,
@@ -358,6 +345,11 @@ func buildDNFConditionBranches(spec UniversalRuleSpec) [][]string {
 	return out
 }
 
+// EffectiveOp returns op after applying optional single-atom negation.
+func EffectiveOp(op string, negated bool) string {
+	return effectiveOp(op, negated)
+}
+
 func effectiveOp(op string, negated bool) string {
 	if !negated {
 		return op
@@ -383,6 +375,9 @@ func effectiveOp(op string, negated bool) string {
 func conditionToAtomBranches(c UniversalCondition, spaceExpr string) [][]string {
 	if c.Kind == "time_window" {
 		return timeWindowBranches(c)
+	}
+	if c.Kind == "fragment_attr" && c.Field == "domain" {
+		return domainConditionBranches(c.Value, effectiveOp(c.Op, c.Negated))
 	}
 	atoms := conditionToAtoms(c, spaceExpr)
 	if len(atoms) == 0 {
@@ -676,6 +671,8 @@ func matchAllowGuardVars(head string) string {
 		return "!context_allow_" + strings.TrimPrefix(head, "forbid_")
 	case strings.HasPrefix(head, "forbid_door("):
 		return "!context_allow_" + strings.TrimPrefix(head, "forbid_")
+	case strings.HasPrefix(head, "require_door_approval("):
+		return "!context_allow_door(" + strings.TrimPrefix(head, "require_door_approval(")
 	default:
 		return ""
 	}

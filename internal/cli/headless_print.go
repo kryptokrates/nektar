@@ -10,8 +10,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -42,27 +40,6 @@ func SanitizeText(raw string) string {
 		b.WriteRune(r)
 	}
 	return strings.TrimSpace(strings.Join(strings.Fields(b.String()), " "))
-}
-
-// CopyToClipboard copies text into the OS clipboard without CGO or third-party TUI modules.
-func CopyToClipboard(ctx context.Context, text string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.CommandContext(ctx, "clip.exe")
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "pbcopy")
-	default:
-		if p, err := exec.LookPath("wl-copy"); err == nil {
-			cmd = exec.CommandContext(ctx, p)
-		} else if p, err := exec.LookPath("xclip"); err == nil {
-			cmd = exec.CommandContext(ctx, p, "-selection", "clipboard")
-		} else {
-			return errors.New("no clipboard utility found (install wl-copy or xclip)")
-		}
-	}
-	cmd.Stdin = strings.NewReader(text)
-	return cmd.Run()
 }
 
 // ReadOptionalPipeStdin reads piped stdin when non-interactive or explicitly requested via "-".

@@ -3,7 +3,6 @@ package verifycore
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,71 +11,14 @@ import (
 	"github.com/kryptokrates/nektar-core/archive"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
-
-	"github.com/kryptokrates/nektar-core/merkle"
 	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // VerifyCompositeNotarizationProof cryptographically verifies both Merkle levels, anti-CVE-2012-2459
 // batch-size authentication, 0x03 Hub domain separation, and outer BSV SPV settlement.
 func VerifyCompositeNotarizationProof(ctx context.Context, cnp *CompositeNotarizationProof, opts AuditVerifyOptions) (string, error) {
-	if cnp == nil {
-		return "", errors.New("missing CompositeNotarizationProof")
-	}
-	if cnp.Version != 1 {
-		return "", fmt.Errorf("unsupported CompositeNotarizationProof version %d", cnp.Version)
-	}
-	if cnp.SpaceBatchSize == 0 || cnp.SpaceBatchSize > contracts.MaxMerkleBatchSize {
-		return "", errors.New("sponsored proof: spaceBatchSize out of bounds")
-	}
-	if len(cnp.SpacePath) > merkle.MaxMerkleProofDepth {
-		return "", errors.New("sponsored proof: spacePath depth exceeds cap")
-	}
-	if cnp.SpaceLeafIndex < 0 || uint64(cnp.SpaceLeafIndex) >= cnp.SpaceBatchSize {
-		return "", errors.New("sponsored proof: spaceLeafIndex outside spaceBatchSize")
-	}
-	if len(cnp.SpacePath) != merkle.HeightForLeafCount(int(cnp.SpaceBatchSize)) {
-		return "", errors.New("sponsored proof: spacePath height mismatches committed spaceBatchSize")
-	}
-	leafBytes, err := hex.DecodeString(strings.TrimSpace(cnp.SpaceLeaf))
-	if err != nil || len(leafBytes) != 32 {
-		return "", errors.New("sponsored proof: spaceLeaf must be 32-byte hex")
-	}
-	sibs := make([][]byte, len(cnp.SpacePath))
-	for i, s := range cnp.SpacePath {
-		b, dErr := hex.DecodeString(strings.TrimSpace(s))
-		if dErr != nil || len(b) != 32 {
-			return "", errors.New("sponsored proof: spacePath sibling must be 32-byte hex")
-		}
-		sibs[i] = b
-	}
-	recomputedSpaceRoot, err := merkle.ReconstructRootChecked(leafBytes, &merkle.MerkleProof{
-		Index:    cnp.SpaceLeafIndex,
-		Siblings: sibs,
-	})
-	if err != nil {
-		return "", fmt.Errorf("sponsored proof: reconstruct space root: %w", err)
-	}
-	wantRootHex := strings.ToLower(strings.TrimSpace(cnp.SpaceMerkleRoot))
-	if core.ToHex(recomputedSpaceRoot) != wantRootHex {
-		return "", errors.New("sponsored proof: recomputed SpaceMerkleRoot mismatch")
-	}
-	// Verify SpaceBatchSig by SubmitterPub over (SpaceMerkleRoot, SpaceBatchSize) so an attacker
-	// cannot forge odd-leaf duplication at the inner Space Merkle level.
-	batchDigest, err := protocol.SponsoredSpaceBatchDigest(wantRootHex, cnp.SpaceBatchSize)
-	if err != nil {
+	if err := archive.VerifyCompositeSpaceToHubBinding(cnp); err != nil {
 		return "", err
-	}
-	if err := core.FastVerifyStrictHex(strings.TrimSpace(cnp.SubmitterPub), strings.TrimSpace(cnp.SpaceBatchSig), batchDigest); err != nil {
-		return "", fmt.Errorf("sponsored proof: spaceBatchSig invalid: %w", err)
-	}
-	// Recompute 0x03-tagged Hub leaf and ensure it equals HubProof.Leaf.
-	hubLeafBytes, err := protocol.ComputeHubNotarizeLeaf(wantRootHex, strings.TrimSpace(cnp.SubmitterPub))
-	if err != nil {
-		return "", err
-	}
-	if !strings.EqualFold(core.ToHex(hubLeafBytes), strings.TrimSpace(cnp.HubProof.Leaf)) {
-		return "", errors.New("sponsored proof: 0x03 Hub leaf does not match HubProof.Leaf")
 	}
 	anchorState, err := verifyAuditSPVBundle(ctx, &cnp.HubProof, opts)
 	if err != nil {

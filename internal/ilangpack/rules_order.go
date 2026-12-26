@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// FriendlyConditionVerb returns a short human verb for a UniversalCondition.
+func FriendlyConditionVerb(c UniversalCondition) string { return friendlyConditionVerb(c) }
+
+// DescribeConditionShort formats a UniversalCondition into a compact human label.
+func DescribeConditionShort(c UniversalCondition) string { return describeConditionShort(c) }
+
 func friendlyConditionVerb(c UniversalCondition) string {
 	switch c.Kind {
 	case "time_window":
@@ -162,7 +168,7 @@ func classifyFirewallLayer(it UnifiedRuleItem) string {
 	if !it.Enabled {
 		return "off"
 	}
-	if strings.EqualFold(it.Effect, "allow") {
+	if strings.EqualFold(it.Effect, "allow") || strings.EqualFold(it.Effect, "allow_proven") {
 		return "allow"
 	}
 	if strings.EqualFold(it.Zone, "public") || it.Source == "pack" || (it.Scope == "system" && len(it.UsesRuleIDs) == 0 && it.HopCount <= 1) {

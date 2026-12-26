@@ -98,10 +98,10 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 | Tool | Subsystem / Profile | Purpose |
 |---|---|---|
-| `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Memory (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
+| `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Memory (`:18422`) | Save/search encrypted Memory Fragments across Spaces and Access Levels (`public`, `context`, `vault`; accepts legacy `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, run `<2 ms` Contextual Drift checks, and create PR proofs / `MemoryPacket` Delegated Graph Instances. |
 | `rules` | Rules (`judge`, default) | List/inspect Rules by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `nektar-lawbook/json` snapshots (`export_json`). |
 | `adjudicate` | Rules (`judge`, default) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof. |
-| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Rules), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `nektar-lawbook/json` snapshots offline. |
+| `verify` | Rules (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Memory Spaces and Policy Graph Rules), PR proof `markdown`, standalone `.receipt.json` Reconstructive Certificates (`AuditBundle`), `MemoryPacket` Delegated Graph Instances, or signed `nektar-lawbook/json` snapshots offline. |
 | `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and optional Live BRC-105 Oracles. |
 
 > **Hermes plugin:** For the Hermes unified Memory + `pre_tool_call` Rules gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).

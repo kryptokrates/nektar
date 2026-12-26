@@ -140,7 +140,7 @@ func TestClosingGaps3And4_LiveSubRuleExecutionDurableRestartAndOverlays(t *testi
 	if len(customArchive) < 2 {
 		t.Fatalf("expected 2 custom rules in archive, got %d", len(customArchive))
 	}
-	cands1 := ilangpack.BuildSubRuleCandidates(ilangpack.BuildUnifiedRulesOverviewFrom(ilangpack.OverviewBuildInput{
+	cands1 := ilangpack.BuildSubRuleCandidates(ilangpack.BuildUnifiedRulesOverview(ilangpack.OverviewBuildInput{
 		ActiveSpace: "archive",
 		Custom:      customArchive,
 	}))
@@ -178,7 +178,7 @@ func TestClosingGaps3And4_LiveSubRuleExecutionDurableRestartAndOverlays(t *testi
 
 	// 2-level nested (@lvl1 or @ssh) -> block git push --force in finance:
 	allCustom := append(svc.ListOwnerCustomRules("archive"), svc.ListOwnerCustomRules("finance")...)
-	cands2 := ilangpack.BuildSubRuleCandidates(ilangpack.BuildUnifiedRulesOverviewFrom(ilangpack.OverviewBuildInput{
+	cands2 := ilangpack.BuildSubRuleCandidates(ilangpack.BuildUnifiedRulesOverview(ilangpack.OverviewBuildInput{
 		ActiveSpace: "finance",
 		Custom:      allCustom,
 	}))

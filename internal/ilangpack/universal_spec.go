@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // UniversalRuleVersion is the schema version identifier for UniversalRuleSpec.
@@ -227,12 +229,7 @@ func nonEmptyOr(v, fallback string) string {
 }
 
 func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
+	return sysutil.FirstNonEmpty(vals...)
 }
 
 func parseChainHopComments(src string) ([]TypeaheadConditionHop, []string) {

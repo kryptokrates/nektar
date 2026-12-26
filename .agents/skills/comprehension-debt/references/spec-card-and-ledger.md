@@ -116,7 +116,7 @@ updated: <YYYY-MM-DD>
 ```
 
 ### Anti-Patterns When Writing Spec Cards (Osmani Ch. 5)
-- **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Memory`, `Rules`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Proof Card`, `Memory-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
+- **Never drift from the `00-product-thesis.md` §5 Glossary (`arXiv:2506.13246v1`):** Use exact canonical names (`Immutable Memory` / `Memory`, `Memory Fragment`, `Policy Graph` / `Rules`, `Access Lattice` & `Access Levels` = `Public` / `Context` / `Vault`, `Clearance` `KeyRing`, `Space`, `Domain`, `Contextual Drift`, `Reconstructive Certificate`, `Delegated Graph Instance` / `MemoryPacket`, `Clock Anchoring`, `Live Oracle`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
 - **Never write an encyclopedia:** Over 800 words dilutes model and human attention — a longer spec drops adherence across *all* its rules. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`); specs are constraints, not prose.
 - **Never inline a glossary or spec map:** Product terms resolve via `00` §5; a card-specific term gets a ≤one-line inline gloss at first use or a link-out. A reader must parse any single card without reading others — but brevity is the mechanism, not a definition table.
 - **Never write line-number changelogs:** Anchor invariants to exported Chokepoint packages/symbols and verifying `Test*` names rather than brittle `file.go:123` line numbers.

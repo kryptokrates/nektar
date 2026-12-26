@@ -8,12 +8,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kryptokrates/nektar/internal/ilangpack/chainrt"
 	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
 func importedClausesToUnifiedItems(space string, clauses []string, facts []string, covered map[string]bool) []UnifiedRuleItem {
 	seen := make(map[string]bool)
 	out := parseImportedTxLimitFacts(space, facts, seen)
+	_, allowItems := ParseGlassWallAllowFacts(space, facts)
+	out = append(out, allowItems...)
 
 	for idx, raw := range clauses {
 		norm := normalizeClauseKey(raw)
@@ -194,13 +197,7 @@ func packToUnifiedItem(p PackSpec, installed bool) UnifiedRuleItem {
 }
 
 func parsePipeKV(body string) map[string]string {
-	m := make(map[string]string)
-	for _, part := range strings.Split(body, "|") {
-		if k, v, ok := strings.Cut(part, ":"); ok {
-			m[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
-		}
-	}
-	return m
+	return chainrt.ParsePipeKV(body)
 }
 
 func verbForTool(tool string) string {

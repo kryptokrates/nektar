@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -237,22 +238,35 @@ func (s *Service) ensureDefaultDoorGovernanceRule(ctx context.Context, shard str
 	return nil
 }
 
-func (s *Service) checkDoorProhibitionEntailed(ctx context.Context, shard, callerPub, vault, doorIdent string) (bool, string) {
-	for _, q := range []string{
-		fmt.Sprintf(`forbid_door(%q, %q, %q)`, callerPub, vault, doorIdent),
-		fmt.Sprintf(`revoked_device(%q)`, callerPub),
-	} {
-		res, err := s.Adjudicate(ctx, AdjudicateInput{
-			Shard:                     shard,
-			QueryAtom:                 q,
-			QueryFacts:                []string{fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)},
-			AuthenticatedCallerPubHex: callerPub,
-		})
-		if err == nil && res != nil && res.Verdict == protocol.VerdictProven {
-			return true, q
+func doorEvalShards(primary, space string) []string {
+	out := make([]string, 0, 3)
+	for _, raw := range []string{primary, "safety", space} {
+		sh := strings.TrimSpace(raw)
+		if sh != "" && ValidateShardName(sh, false) == nil && !slices.Contains(out, sh) {
+			out = append(out, sh)
+		}
+	}
+	return out
+}
+
+func (s *Service) checkDoorQueriesEntailed(ctx context.Context, shards []string, callerPub, vault, doorIdent string, queries ...string) (bool, string) {
+	fact := fmt.Sprintf(`req_door_unlock(%q, %q, %q)`, callerPub, vault, doorIdent)
+	for _, sh := range shards {
+		for _, q := range queries {
+			res, err := s.Adjudicate(ctx, AdjudicateInput{Shard: sh, QueryAtom: q, QueryFacts: []string{fact}, AuthenticatedCallerPubHex: callerPub})
+			if err == nil && res != nil && res.Verdict == protocol.VerdictProven {
+				return true, q
+			}
 		}
 	}
 	return false, ""
+}
+
+func (s *Service) checkDoorProhibitionEntailed(ctx context.Context, shard, space, callerPub, vault, doorIdent string) (bool, string) {
+	return s.checkDoorQueriesEntailed(ctx, doorEvalShards(shard, space), callerPub, vault, doorIdent,
+		fmt.Sprintf(`forbid_door(%q, %q, %q)`, callerPub, vault, doorIdent),
+		fmt.Sprintf(`revoked_device(%q)`, callerPub),
+	)
 }
 
 func doorActiveGrantKey(space, vault, callerPub, doorIdent string) string {
@@ -300,7 +314,7 @@ func FormatDoorOTPDigest(space, vault, doorIdent, nonce string, expiresUnix int6
 		[]byte(doorOTPSigDomainV1),
 		core.Field([]byte(normDoorSpace(space))),
 		core.Field([]byte(normDoorVault(vault, space))),
-		core.Field([]byte(core.NormalizeDoorIdentifier(doorIdent))),
+		core.Field([]byte(core.NormalizeDoorPath(doorIdent))),
 		core.Field([]byte(strings.TrimSpace(nonce))),
 		core.U64LE(uint64(expiresUnix)), // #nosec G115 -- positive unix expiry
 	))
@@ -352,7 +366,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	if shard == "" {
 		shard = "governance"
 	}
-	doorIdent := core.NormalizeDoorIdentifier(in.DoorName)
+	doorIdent := core.NormalizeDoorPath(in.DoorName)
 	if doorIdent == "" {
 		fail := protocol.NewInvalidRequestFailure("ERR_INVALID_DOOR_NAME", "Invalid Door Name", "Door identifier is empty.")
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_INVALID_DOOR_NAME", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
@@ -382,19 +396,10 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	}
 
 	// Step 1: Hard L0 Mangle Prohibition Check (`forbid_door` / `revoked_device`) — NEVER escalates if forbidden!
-	if forbidden, matchedAtom := s.checkDoorProhibitionEntailed(ctx, shard, callerPub, vault, doorIdent); forbidden {
-		fail := protocol.NewPolicyBlockedFailure(
-			"ERR_DOOR_FORBIDDEN_L0",
-			"mangle-rulebook",
-			"Blocked by L0 Rule Prohibition",
-			fmt.Sprintf("Stopped automatically by formal prohibition %s — no human approval prompt was shown.", matchedAtom),
-		)
-		return &DoorAdjudicateResult{
-			Verdict: "DENIED",
-			Code:    "ERR_DOOR_FORBIDDEN_L0",
-			Reason:  fail.Guidance,
-			Failure: &fail,
-		}, ErrDoorUnlockDenied
+	if forbidden, matchedAtom := s.checkDoorProhibitionEntailed(ctx, shard, space, callerPub, vault, doorIdent); forbidden {
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_FORBIDDEN_L0", "mangle-rulebook", "Blocked by L0 Rule Prohibition",
+			fmt.Sprintf("Stopped automatically by formal prohibition %s — no human approval prompt was shown.", matchedAtom))
+		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_FORBIDDEN_L0", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
 	}
 
 	nowUnix := time.Now().Unix()
@@ -406,13 +411,8 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 		return s.proveAndEmitDoorVerdict(ctx, shard, space, vault, callerPub, doorIdent, "owner_otp", 0)
 	}
 	if gr, ok := s.consumeApprovedDoorGrant(doorGrantConsumeQuery{
-		space:             space,
-		vault:             vault,
-		callerPub:         callerPub,
-		doorIdent:         doorIdent,
-		requestedScopeKey: canonicalScopeKey(in.RequestedScope),
-		smtRoot:           in.RevocationSMTRoot,
-		nowUnix:           nowUnix,
+		space: space, vault: vault, callerPub: callerPub, doorIdent: doorIdent,
+		requestedScopeKey: canonicalScopeKey(in.RequestedScope), smtRoot: in.RevocationSMTRoot, nowUnix: nowUnix,
 	}); ok {
 		return s.proveAndEmitDoorVerdict(ctx, shard, space, vault, callerPub, doorIdent, "attended_escalation:"+gr.EscalationID, 0)
 	}
@@ -451,8 +451,13 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_OUT_OF_SCOPE", Reason: fail.Guidance, Failure: &fail}, ErrDoorUnlockDenied
 	}
 
-	// Step 4: Server-side Top-Door clamping & BRC-100 ECDSA + monotonic `handoff_seq` anti-replay check!
-	effectiveTop := in.Top || core.IsTopDoorKind(in.DoorKind) || strings.EqualFold(strings.TrimSpace(in.GrantMode), "once")
+	// Step 4: Server-side Top-Door / require_door_approval clamping & BRC-100 ECDSA + monotonic `handoff_seq` anti-replay check!
+	baseTop := in.Top || core.IsTopDoorKind(in.DoorKind) || strings.EqualFold(strings.TrimSpace(in.GrantMode), "once")
+	ruleApproval := false
+	if !baseTop {
+		ruleApproval, _ = s.checkDoorQueriesEntailed(ctx, doorEvalShards(shard, space), callerPub, vault, doorIdent, fmt.Sprintf(`require_door_approval(%q, %q, %q)`, callerPub, vault, doorIdent))
+	}
+	effectiveTop := baseTop || ruleApproval
 	doorHandoffSeqMu.Lock()
 	minSeq := s.GetDoorHandoffMinSeq(space)
 	verifiedProg, sigErr := core.VerifyFreshSignedHandoffProgress(pinnedOwnerPub, space, in.RawProgressBlock, minSeq, nowUnix)
@@ -472,56 +477,37 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	}
 
 	// Step 6: Top Door OR unsigned / agent-edited / replayed ::PROGRESS -> Attended ESCALATE (or fail-closed DENIED if unattended)!
-	escKind, escReason := classifyDoorEscalation(doorIdent, in.DoorKind, effectiveTop, sigErr)
+	escKind, escReason := classifyDoorEscalation(doorIdent, in.DoorKind, baseTop, ruleApproval, sigErr)
 	if s.unattendedMode || strings.TrimSpace(os.Getenv("NEKTAR_UNATTENDED")) == "1" {
-		fail := protocol.NewPolicyBlockedFailure(
-			"ERR_DOOR_ESCALATION_UNATTENDED",
-			"jit-door-gate",
+		fail := protocol.NewPolicyBlockedFailure("ERR_DOOR_ESCALATION_UNATTENDED", "jit-door-gate",
 			"Blocked — Attended Approval Required (Unattended Node)",
-			escReason+" Node is running with NEKTAR_UNATTENDED=1, so escalation degraded fail-closed to DENIED.",
-		)
-		return &DoorAdjudicateResult{
-			Verdict:        "DENIED",
-			Code:           "ERR_DOOR_ESCALATION_UNATTENDED",
-			Reason:         fail.Guidance,
-			EscalationKind: escKind,
-			Failure:        &fail,
-		}, ErrDoorUnlockDenied
+			escReason+" Node is running with NEKTAR_UNATTENDED=1, so escalation degraded fail-closed to DENIED.")
+		return &DoorAdjudicateResult{Verdict: "DENIED", Code: "ERR_DOOR_ESCALATION_UNATTENDED", Reason: fail.Guidance, EscalationKind: escKind, Failure: &fail}, ErrDoorUnlockDenied
 	}
 
 	escRec, hErr := s.holdDoorUnlockEscalation(doorEscalationPayload{
-		Shard:             shard,
-		Space:             space,
-		Vault:             vault,
-		CallerPubHex:      callerPub,
-		DoorIdent:         doorIdent,
-		DoorKind:          in.DoorKind,
-		DoorScope:         in.DoorScope,
-		RequestedScope:    in.RequestedScope,
-		EffectiveTop:      effectiveTop,
-		RevocationSMTRoot: strings.ToLower(strings.TrimSpace(in.RevocationSMTRoot)),
+		Shard: shard, Space: space, Vault: vault, CallerPubHex: callerPub, DoorIdent: doorIdent,
+		DoorKind: in.DoorKind, DoorScope: in.DoorScope, RequestedScope: in.RequestedScope,
+		EffectiveTop: effectiveTop, RevocationSMTRoot: strings.ToLower(strings.TrimSpace(in.RevocationSMTRoot)),
 	}, escKind, escReason)
 	if hErr != nil {
 		return nil, hErr
 	}
 	return &DoorAdjudicateResult{
-		Verdict:        "ESCALATED_PENDING_APPROVAL",
-		Status:         "ESCALATED_PENDING_APPROVAL",
-		Code:           "ERR_DOOR_ESCALATED",
-		Reason:         escReason,
-		EscalationID:   escRec.ID,
-		EscalationKind: escRec.EscalationKind,
-		ExpiresAt:      escRec.ExpiresAt,
+		Verdict: "ESCALATED_PENDING_APPROVAL", Status: "ESCALATED_PENDING_APPROVAL", Code: "ERR_DOOR_ESCALATED",
+		Reason: escReason, EscalationID: escRec.ID, EscalationKind: escRec.EscalationKind, ExpiresAt: escRec.ExpiresAt,
 	}, ErrDoorUnlockEscalated
 }
 
-func classifyDoorEscalation(doorIdent, doorKind string, effectiveTop bool, sigErr error) (kind, reason string) {
+func classifyDoorEscalation(doorIdent, doorKind string, baseTop, ruleApproval bool, sigErr error) (kind, reason string) {
 	isReplay := errors.Is(sigErr, core.ErrHandoffSeqReplay) || errors.Is(sigErr, core.ErrHandoffExpired)
 	switch {
-	case effectiveTop && sigErr != nil:
+	case baseTop && sigErr != nil:
 		return "top_door_and_unsigned_handoff", fmt.Sprintf("Crown-jewel door @%s (%s) requires operator approval AND handoff/CURRENT.md lacks a fresh BRC-100 owner signature.", doorIdent, doorKind)
-	case effectiveTop:
+	case baseTop:
 		return "top_door", fmt.Sprintf("Crown-jewel Top Door @%s (%s) never unlocks from standing grants and requires attended operator approval.", doorIdent, doorKind)
+	case ruleApproval:
+		return "rule_door_approval", fmt.Sprintf("Vault policy rule requires attended approval or single-use Owner OTP before unlocking @%s.", doorIdent)
 	case isReplay:
 		return "replayed_handoff_door", fmt.Sprintf("Handoff ::PROGRESS naming @%s carries a stale or expired handoff_seq signature (anti-replay hold).", doorIdent)
 	default:
@@ -654,7 +640,7 @@ func (s *Service) reenterDoorUnlockEscalation(
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", err.Error(), &fail, nil, nil)
 	}
-	if forbidden, matchedAtom := s.checkDoorProhibitionEntailed(ctx, payload.Shard, payload.CallerPubHex, payload.Vault, payload.DoorIdent); forbidden {
+	if forbidden, matchedAtom := s.checkDoorProhibitionEntailed(ctx, payload.Shard, payload.Space, payload.CallerPubHex, payload.Vault, payload.DoorIdent); forbidden {
 		fail := protocol.NewPolicyBlockedFailure(
 			"ERR_DOOR_FORBIDDEN_L0",
 			"mangle-rulebook",

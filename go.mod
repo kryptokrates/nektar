@@ -6,11 +6,11 @@ require (
 	codeberg.org/TauCeti/mangle-go v0.7.0
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
+	github.com/google/jsonschema-go v0.4.3
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
-	github.com/kljensen/snowball v0.10.0
 	github.com/kryptokrates/nektar-core v1.3.0-rc.3.0.20261226012640-8d1d33a63b44
-	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261225234045-dde2552aacc7
+	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261226074244-21772c236939
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2
@@ -50,7 +50,6 @@ require (
 	github.com/getsentry/sentry-go v0.27.0 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang/snappy v0.0.5-0.20231225225746-43d5d4cd4e0e // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/huin/goupnp v1.3.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

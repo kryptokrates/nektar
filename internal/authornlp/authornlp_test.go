@@ -148,3 +148,32 @@ func TestExtractorHookedCLIFlagsAntiRecursion(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractorHermesUsesValidOneShotFlags(t *testing.T) {
+	home := t.TempDir()
+	fakeHermes := filepath.Join(home, ".hermes", "bin", exeName("hermes"))
+	_ = os.MkdirAll(filepath.Dir(fakeHermes), 0o755)
+	_ = os.WriteFile(fakeHermes, []byte("stub"), 0o600)
+	_ = os.WriteFile(filepath.Join(home, ".hermes", "nektar.json"), []byte("\xef\xbb\xbf"+`{"gate_armed":true}`), 0o600)
+
+	var seenArgs []string
+	ext := NewExtractor(DiscoverOptions{
+		HomeDir:  home,
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+	})
+	ext.RunCLI = func(_ context.Context, _ string, _ string, args []string, _ string) ([]byte, error) {
+		seenArgs = append([]string(nil), args...)
+		return []byte(`{"effect":"deny","isRule":true,"zone":"context","space":"","title":"Time block","subjectScope":"all_agents","agents":[],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"kind":"time_window","negated":false,"op":"eq","field":"local","value":"10:00-14:00","seconds":0}]}]}`), nil
+	}
+	res, err := ext.Extract(context.Background(), "between 10:00 and 14:00, block all tool calls", "hermes")
+	if err != nil {
+		t.Fatalf("hermes Extract failed: %v", err)
+	}
+	joined := strings.Join(seenArgs, " ")
+	if !strings.Contains(joined, "-z ") || !strings.Contains(joined, "--ignore-rules") || strings.Contains(joined, " -t") {
+		t.Fatalf("unexpected hermes CLI args (must omit -t): %q", joined)
+	}
+	if res.Backend != "Hermes Agent (connected)" || len(res.Spec.ConditionGroups) != 1 {
+		t.Fatalf("unexpected hermes result: %+v", res)
+	}
+}

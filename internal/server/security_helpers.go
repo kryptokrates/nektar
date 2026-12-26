@@ -121,21 +121,7 @@ func isHTTPSRequest(r *http.Request, publicURL string) bool {
 }
 
 func isLoopbackHost(hostport string) bool {
-	h := strings.TrimSpace(strings.ToLower(hostport))
-	if h == "" {
-		return false
-	}
-	if parsed, _, err := net.SplitHostPort(h); err == nil {
-		h = parsed
-	}
-	h = strings.Trim(h, "[]")
-	if h == "localhost" {
-		return true
-	}
-	if addr, err := netip.ParseAddr(h); err == nil {
-		return addr.IsLoopback()
-	}
-	return false
+	return sysutil.IsLoopbackHostString(hostport)
 }
 
 // isValidHostHeader validates RFC host[:port] without HTML-special characters, whitespace, or path separators.

@@ -9,87 +9,33 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar-core/ipc"
 )
 
+// IPCFlags holds peer-authenticated IPC listener flags (`--ipc`, `--allow-sid`, `--allow-uid`).
+type IPCFlags = ipc.Flags
+
 // BuildPeerPolicy parses comma-separated Windows SIDs / POSIX UIDs (defaulting to current Windows user SID).
 func BuildPeerPolicy(allowSID, allowUID string) (ipc.PeerPolicy, error) {
-	var pol ipc.PeerPolicy
-	if raw := strings.TrimSpace(allowUID); raw != "" {
-		for s := range strings.SplitSeq(raw, ",") {
-			if t := strings.TrimSpace(s); t != "" {
-				uid, err := strconv.Atoi(t)
-				if err != nil {
-					return pol, fmt.Errorf("invalid allow-uid %q: %w", t, err)
-				}
-				pol.AllowedUIDs = append(pol.AllowedUIDs, uid)
-			}
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if raw := strings.TrimSpace(allowSID); raw != "" {
-			for s := range strings.SplitSeq(raw, ",") {
-				if t := strings.TrimSpace(s); t != "" {
-					pol.AllowedSIDs = append(pol.AllowedSIDs, t)
-				}
-			}
-		} else if sid, err := ipc.CurrentUserSID(); err == nil && sid != "" {
-			pol.AllowedSIDs = []string{sid}
-		}
-	}
-	return pol, nil
+	return ipc.BuildPeerPolicy(allowSID, allowUID)
 }
-
-// IPCFlags holds peer-authenticated IPC listener flags (`--ipc`, `--allow-sid`, `--allow-uid`).
-type IPCFlags struct{ Endpoint, AllowSID, AllowUID string }
 
 // BindFlags registers `--ipc`, `--allow-sid`, and `--allow-uid` on fs.
 func BindFlags(fs *flag.FlagSet, f *IPCFlags, envKey string) {
-	fs.StringVar(&f.Endpoint, "ipc", strings.TrimSpace(strings.Trim(envKey, " ")), "Peer-authenticated IPC endpoint (Named Pipe or Unix socket)")
-	fs.StringVar(&f.AllowSID, "allow-sid", "", "Comma-separated authorized client Windows SIDs for --ipc")
-	fs.StringVar(&f.AllowUID, "allow-uid", "", "Comma-separated authorized client POSIX UIDs for --ipc")
+	ipc.BindFlags(fs, f, envKey)
 }
 
 // ListenAndServe opens a peer-authenticated OS IPC listener and returns it with a configured *http.Server.
 func ListenAndServe(endpoint, allowSID, allowUID string, handler http.Handler) (net.Listener, *http.Server, error) {
-	pol, err := BuildPeerPolicy(allowSID, allowUID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ln, err := ipc.Listen(endpoint, pol)
-	if err != nil {
-		return nil, nil, fmt.Errorf("listen ipc %s: %w", endpoint, err)
-	}
-	return ln, ipc.NewHTTPServer(pol, handler), nil
+	return ipc.ListenAndServe(endpoint, allowSID, allowUID, handler)
 }
 
 // ServeHTTPWithDrain starts a peer-authenticated *http.Server with drainCtx base context.
 func ServeHTTPWithDrain(ctx context.Context, ln net.Listener, f IPCFlags, handler http.Handler, onClose func()) (chan error, chan struct{}, context.CancelFunc) {
-	drainCtx, cancelDrain := context.WithCancel(context.WithoutCancel(ctx))
-	pol, _ := BuildPeerPolicy(f.AllowSID, f.AllowUID)
-	httpSrv := ipc.NewHTTPServer(pol, handler)
-	httpSrv.BaseContext = func(net.Listener) context.Context { return drainCtx }
-	serveErrCh := make(chan error, 1)
-	go func() { serveErrCh <- httpSrv.Serve(ln) }()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		<-ctx.Done()
-		cancelDrain()
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-		defer cancel()
-		_ = httpSrv.Shutdown(shutCtx)
-		_ = ln.Close()
-		if onClose != nil {
-			onClose()
-		}
-	}()
-	return serveErrCh, done, cancelDrain
+	return ipc.ServeHTTPWithDrain(ctx, ln, f, handler, onClose)
 }
 
 // SignerInfo captures the JSON fields reported by GET /signer/v1/info.

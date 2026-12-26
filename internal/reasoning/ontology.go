@@ -312,13 +312,6 @@ func CheckOntologyConsistency(facts []string, rules []string) (*ConsistencyRepor
 	return checkOntologyConsistencyWithOpts(facts, rules, true)
 }
 
-// CheckABoxConsistency evaluates active ABox facts against rules (checking ontology_conflict,
-// schema_violation, policy_conflict, and deontic_violation) while skipping synthetic TBox class
-// satisfiability re-proving when zero TBox rules were added or modified.
-func CheckABoxConsistency(facts []string, rules []string) (*ConsistencyReport, error) {
-	return checkOntologyConsistencyWithOpts(facts, rules, false)
-}
-
 // CheckPrecompiledABoxConsistency evaluates pre-parsed ground facts against a pre-compiled ruleset
 // using cone-of-influence slicing over conflict/violation heads without re-parsing rules or re-running
 // synthetic TBox class satisfiability.

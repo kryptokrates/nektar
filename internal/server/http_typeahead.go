@@ -20,6 +20,7 @@ func (a *App) registerTypeaheadRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/rules/overview", a.withAuth(http.HandlerFunc(a.handleRulesOverview)))
 	mux.Handle("GET /v1/rules/bundle", a.withOperatorAuth(http.HandlerFunc(a.handleExportRulesBundle)))
 	mux.Handle("POST /v1/rules/bundle/import", a.withOperatorAuth(http.HandlerFunc(a.handleImportRulesBundle)))
+	a.registerRulesStudioRoutes(mux)
 }
 
 func (a *App) handleRulesSchema(w http.ResponseWriter, r *http.Request) {
@@ -76,11 +77,34 @@ func (a *App) buildRulesOverview(ctx context.Context, space string) []ilangpack.
 			rawFacts = append(rawFacts, f.Atoms...)
 		}
 	}
-	return ilangpack.BuildUnifiedRulesOverviewFrom(ilangpack.OverviewBuildInput{
+	var globalGrantItems []ilangpack.UnifiedRuleItem
+	if sp != "safety" {
+		if sysContents, err := a.mem.GetLawBookContents(ctx, "safety"); err == nil && sysContents != nil {
+			var sysFacts []string
+			for _, f := range sysContents.Facts {
+				sysFacts = append(sysFacts, f.Atoms...)
+			}
+			_, globalGrantItems = ilangpack.ParseGlassWallAllowFacts("", sysFacts)
+		}
+	}
+	out := ilangpack.BuildUnifiedRulesOverview(ilangpack.OverviewBuildInput{
 		ActiveSpace: sp, Custom: a.mem.ListOwnerCustomRules(""), Packs: packs,
 		InstalledPacks: installed, RawLawClauses: rawClauses, RawLawFacts: rawFacts,
 		TriggerHits: a.mem.SnapshotGateTriggerHits(),
 	})
+	if len(globalGrantItems) > 0 {
+		seen := make(map[string]bool, len(out))
+		for _, it := range out {
+			seen[it.ID] = true
+		}
+		for _, gi := range globalGrantItems {
+			if !seen[gi.ID] {
+				out = append(out, gi)
+			}
+		}
+		out = ilangpack.SortRulesFirewallOrder(out)
+	}
+	return out
 }
 
 func (a *App) handleRulesOverview(w http.ResponseWriter, r *http.Request) {

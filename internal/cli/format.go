@@ -293,11 +293,6 @@ func ProtectArgsForPack(packID, effNet, dataDir string) []string {
 	return args
 }
 
-// BuildTestRuleArgs builds `nektar protect --test <input> --json ...` arguments.
-func BuildTestRuleArgs(input, space, effNet, dataDir string) []string {
-	return BuildTestRuleArgsWithTool(input, "", space, effNet, dataDir)
-}
-
 // BuildTestRuleArgsWithTool builds `nektar protect --test <input> [--tool <tool>] --json ...` arguments.
 func BuildTestRuleArgsWithTool(input, tool, space, effNet, dataDir string) []string {
 	args := []string{"protect", "--test", input, "--json"}

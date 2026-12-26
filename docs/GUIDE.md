@@ -6,7 +6,7 @@ Plain-English answers for installing, trusting, and troubleshooting Nektar.
 
 ## 1. Three Ways to Use Nektar
 
-- **Solo developer or Hermes operator (default):** Run `nektar setup`. All your agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini) share one encrypted **Working Memory**, **Locked Vault** (`> [!LOCK]`) secrets stay hidden from chat/browser bots, and no wallet or cold key is needed.
+- **Solo developer or Hermes operator (default):** Run `nektar setup`. All your agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini) share one encrypted **Context** in Immutable Memory, **Vault** (`> [!LOCK]`) secrets stay hidden from chat/browser bots, and no wallet or cold key is needed.
 - **Team:** Share verified fixes as signed `MemoryPacket` files, JSON Rules audit snapshots (`nektar-lawbook/json`), `.receipt.json` files, or GitHub PR Verified Work Cards (`nektar pr`). Team access uses `borg` groups with monotonic epoch locks so removed teammates cannot be replayed back in by a stale relay.
 - **Operator (`--mainnet` / Hub):** Run `nektar doctor --mainnet --strict` before treating a node as production infrastructure. Pin an off-box cold public key (`NEKTAR_OPERATOR_PUBKEY`) and configure encrypted backups (`NEKTAR_BACKUP_DIR`).
 
@@ -25,8 +25,8 @@ Plain-English answers for installing, trusting, and troubleshooting Nektar.
 These behaviors look quiet or cautious on purpose. They do not mean Nektar is broken:
 
 - **5-minute undo window:** Auto-saved fixes wait 5 minutes before anchoring, so `nektar undo` can cancel one cleanly.
-- **Anchors settling:** Free background timestamping batches writes and waits for Bitcoin confirmations (`~6` blocks on mainnet). `nektar doctor` shows `[PASS] settling normally` for pending batches younger than 2 hours, and `[WARN] stuck` if a batch waits longer.
-- **Drifted or stale notes hidden from auto-recall:** When a repo file changes or is deleted, Nektar keeps outdated notes out of quiet prompt prefetch and labels drifted notes explicitly.
+- **Memory Anchors settling:** Free background Clock Anchoring batches writes and waits for Consensus-Time Bitcoin confirmations (`~6` blocks on mainnet). `nektar doctor` shows `[PASS] settling normally` for pending batches younger than 2 hours, and `[WARN] stuck` if a batch waits longer.
+- **Contextual-Drift or stale fragments hidden from auto-recall:** When a repo file changes or is deleted, Nektar keeps outdated fragments out of quiet prompt prefetch and labels drifted fragments explicitly.
 - **Rule blocking a command:** When a rule blocks a dangerous command (like `git push -f` or `rm -rf`), Nektar exits with code `2` and `REFUSED-POLICY`. That is Rules working as intended.
 - **Personal laptop custody:** On a personal machine without `NEKTAR_OPERATOR_PUBKEY`, `nektar doctor` shows `[PASS]` with a note. Run `nektar doctor --mainnet` or `--strict` to require a cold operator key.
 - **Local proof verification:** Proof verification runs inside the local Nektar app, `nektar verify`, and local `GET /v1/verify/{tok}` on signed `nektar-lawbook/json` snapshots, `MemoryPacket` files, `.receipt.json`, and `nektarr1.*` artifacts. There is no hosted verification website you have to upload data to.
@@ -73,7 +73,7 @@ Nektar uses **cryptographic selective disclosure** (not zero-knowledge SNARKs). 
 Encrypted local fragments are always the single source of truth — Obsidian vaults are simple reconstructed projections requiring **zero plugins and zero vendor lock-in**:
 
 ```sh
-# Import an existing vault into encrypted fragments (> [!LOCK] callouts stay in your Locked Vault)
+# Import an existing vault into encrypted fragments (> [!LOCK] callouts stay in your Vault Access Level)
 nektar ingest ~/Obsidian/MyVault
 
 # Reconstruct an Obsidian view with [[wikilinks]], #tags, redacted > [!LOCKED] placeholder stubs & _nektar/ACTIVE_RULES.md

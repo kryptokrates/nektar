@@ -11,6 +11,7 @@ import (
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
 
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/shellcanon"
 )
 
@@ -710,10 +711,5 @@ func extractConstActorFromAtom(raw string) string {
 }
 
 func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
+	return sysutil.FirstNonEmpty(vals...)
 }

@@ -4,9 +4,9 @@
 
 ## Product Thesis & Calibrated Spec Stack
 
-- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Memory & Rules** thesis (+ optional creator BSV **Live Oracle** expansion) and plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
-- [specs/01-system-blueprint.md](specs/01-system-blueprint.md) — One-page 30,000-foot system context, core state model, system laws, core loops, and repo routing table.
-- [specs/02-surfaces.md](specs/02-surfaces.md) · [specs/03-memory-vault-and-sync.md](specs/03-memory-vault-and-sync.md) · [specs/04-rules-proofs-and-doors.md](specs/04-rules-proofs-and-doors.md) · [specs/05-runtime-storage-and-oracles.md](specs/05-runtime-storage-and-oracles.md)
+- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Active **Immutable Memory & Policy Graph Rules** epistemic decision thesis, sovereign `#5 → #500` compounding graph, `arXiv:2506.13246v1` Delegated Graph Instances (`MemoryPacket`) & Clearance KeyRings (`KeyRing`), and one-word Access Levels (`Context`, `Public`, `Vault`).
+- [specs/01-system-blueprint.md](specs/01-system-blueprint.md) — One-page 30,000-foot system context, 3-layer keep gate & DAG lifecycle, system laws, core loops, and repo routing table.
+- [specs/02-surfaces.md](specs/02-surfaces.md) · [specs/03-memory-vault-and-sync.md](specs/03-memory-vault-and-sync.md) · [specs/04-rules-proofs-and-doors.md](specs/04-rules-proofs-and-doors.md) · [specs/05-runtime-storage-and-anchoring.md](specs/05-runtime-storage-and-anchoring.md)
 
 ## Builder & Operator Guides
 

@@ -4,15 +4,12 @@ import (
 	"context"
 	"net/http"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
+	return sysutil.FirstNonEmpty(vals...)
 }
 
 type callerLabelKey struct{}

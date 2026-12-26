@@ -15,21 +15,21 @@ When a spec and codebase diverge, patching the immediate line you noticed almost
   3. Add an `arch_test.go` AST ban if the raw primitive lives in an external SDK (e.g., banning `transaction.NewTransactionFromBytes` outside `guard`).
 
 ### `RC2` — Opt-In Safety Default (Zero-Value Bypass)
-- **Diagnostic signature:** Spec promises automatic protection or drift detection (*"recalled Working Memory notes check live workspace files in `<2 ms` so stale knowledge is flagged automatically"*). Unit tests pass because tests construct `RecallOptions{AnnotateDrift: true}`, while CLI, MCP, HTTP, or SDK callers pass `RecallOptions{}` (Go zero-value `false`), silently disabling the spec's core promise in real life.
+- **Diagnostic signature:** Spec promises automatic protection or drift detection (*"recalled Context Memory Fragments check live workspace files for Contextual Drift in `<2 ms` so stale knowledge is flagged automatically"*). Unit tests pass because tests construct `RecallOptions{AnnotateDrift: true}`, while CLI, MCP, HTTP, or SDK callers pass `RecallOptions{}` (Go zero-value `false`), silently disabling the spec's core promise in real life.
 - **Why symptom band-aids fail:** Updating one caller's struct literal still leaves every future caller defaulting to unsafe/silent behavior.
 - **Root-cause fix:**
   1. Invert the option polarity so Go's zero-value is **safe/spec-compliant by default** (e.g., `SkipDriftCheck bool` or default-on inside the service constructor/entrypoint unless explicitly opted out), **and**
   2. Assert the default behavior through the outermost public transport (MCP tool / HTTP handler / CLI E2E test) with an empty request payload.
 
 ### `RC3` — Prose-Only Boundary (Missing Mechanical Ratchet)
-- **Diagnostic signature:** `docs/specs/00-product-thesis.md` or `AGENTS.md` declares a hard boundary (*"Deleted/banned off-thesis packages (`internal/{vault,spendpolicy,capmanifest,automaton}`): do not reintroduce"*, *"Use plain-English Access Zones in user UX"*, *"Never recreate `site/verify/`"*), yet no `TestArch*` or CI check fails when an agent violates it.
+- **Diagnostic signature:** `docs/specs/00-product-thesis.md` or `AGENTS.md` declares a hard boundary (*"Deleted/banned off-thesis packages (`internal/{vault,spendpolicy,capmanifest,automaton}`): do not reintroduce"*, *"Use canonical one-word Access Levels (`Public`, `Context`, `Vault`) in user UX"*, *"Never recreate `site/verify/`"*), yet no `TestArch*` or CI check fails when an agent violates it.
 - **Why symptom band-aids fail:** Context windows compress, agents optimize locally for user prompts, and prose warnings decay under token pressure.
 - **Root-cause fix:**
   1. Convert the prose rule into a `<100 ms` deterministic test in `arch_test.go` (e.g., frozen-package file/LOC/exported-symbol ceiling ratchet, AST import ban, or user-surface terminology scan).
   2. Once enforced by `arch_test.go`, keep the `AGENTS.md` line to 1 short pointer referencing the test name.
 
 ### `RC4` — Split Source of Truth (Cross-Repo / Dual-Surface Duplication)
-- **Diagnostic signature:** Two repositories (`nektar-memory/internal/judgebridge` ↔ `nektar/internal/server`), or code + docs/site/skills (`site/llm.txt` ↔ `site/llms-full.txt`, Access-Zone names, `MaxCallerQueryFacts = 32`, wire error codes) hardcode parallel definitions of the same contract without a shared constant or cross-check test.
+- **Diagnostic signature:** Two repositories (`nektar-memory/internal/judgebridge` ↔ `nektar/internal/server`), or code + docs/site/skills (`site/llm.txt` ↔ `site/llms-full.txt`, Access-Level names, `MaxCallerQueryFacts = 32`, wire error codes) hardcode parallel definitions of the same contract without a shared constant or cross-check test.
 - **Why symptom band-aids fail:** Hand-syncing both copies fixes today's diff and guarantees another silent split on the next edit.
 - **Root-cause fix:**
   1. Move shared constants/types into the lowest shared module (`nektar-core`), **or**
@@ -57,7 +57,7 @@ Rank deltas by **Blast Radius × Exploitability / User Impact**:
 
 | Severity | Criteria | Examples |
 |---|---|---|
-| **`CRITICAL`** | Production entrypoint bypasses a Satoshi, custody, formal-soundness (`PROVEN`/`DENIED`/`UNPROVABLE`), or `Locked Vault` secret-isolation invariant (`RC1`/`RC2`). | Scoped export leaking global policies or `Locked Vault` ciphertexts; offline JSON verifier accepting signed contradictory rules; `guard.ParseBEEF` bypass on untrusted input. |
+| **`CRITICAL`** | Production entrypoint bypasses a Satoshi, custody, formal-soundness (`PROVEN`/`DENIED`/`UNPROVABLE`), or `Vault` Access Level secret-isolation invariant (`RC1`/`RC2`). | Scoped export leaking global policies or `Vault` ciphertexts; offline JSON verifier accepting signed contradictory rules; `guard.ParseBEEF` bypass on untrusted input. |
 | **`HIGH`** | Spec's headline user promise is disabled by default in CLI/MCP/HTTP (`RC2`), OR a high-blast-radius invariant has zero negative/adversarial test (`RC5`), OR cross-repo wire/compile parity (`GOWORK=off`) is broken (`RC4`). | Recall freshness bypassed because default `RecallOptions{}` leaves `AnnotateDrift: false`; sibling repo fails `GOWORK=off go vet`. |
 | **`MEDIUM`** | Deleted/banned off-thesis packages lack an `arch_test.go` absence ratchet (`RC3`), shadow behavior grew in a calibrated subsystem without spec coverage (`RC6`), or internal skills/docs steer agents toward retired architecture (`RC4`/`RC6`). | `internal/{vault,spendpolicy,capmanifest,automaton}` ban enforced only in prose; internal skill/MCP still instructs calling removed `export_zip` / `VerifyLawBookZip` or pitching `"Community Pools"`. |
 | **`LOW`** | Minor exported symbol or test-name rename where invariant enforcement remains intact (`RC6`). | `Test*` or exported wrapper renamed during a clean refactor. |
@@ -73,16 +73,16 @@ When running `spec-delta` across `nektar` + `../nektar-core` + `../nektar-memory
 1. **Client Surfaces (`02-surfaces.md`):**
    - Does `nektar mcp` fail closed to `strict-readonly` on unknown profiles, deduplicate `verify` through `:18420`, keep MCP descriptions aligned with handlers (`export_json`, `lawBookJson`, no `.zip`), and preserve `verifyUrl` + `"space"`?
    - Do `hooks/runner.go`, `nektar-hermes`, and `nektar-obsidian` enforce `<140 ms` fail-open prefetch, symlink/Space isolation, and zero fabricated receipts?
-2. **Memory, Vault, Handoff Keys & Sync (`03-memory-vault-and-sync.md`):**
+2. **Memory, Vault, Clearance KeyRings & Sync (`03-memory-vault-and-sync.md`):**
    - Do MCP `recall`, HTTP `/v1/recall`, and CLI `recall` enable `EvaluateNoteFreshness` by default, and does `siphonInlineLocksOnRemember` run on *every* write path (`remember`, `mdsync`, `ingest`)?
    - Do `OpenWithKeyRing` and `EvaluateLawBookWithKeyRing` default to **`SchemeGGM` (`clka-ggm-brc369`)**, hold zero master-key / wallet reference, enforce `ExpiresAt` + `AllowOwnerVaultInternal` gating, and zeroize 32-byte buffers?
-   - Does `AdoptMemoryPacket` verify Origin/`TransferHop` signatures, block prompt injection, check online origin freshness fail-closed, and quarantine (`Tainted=true`) while rejecting `.receipt.json` and `Locked Vault` records?
+   - Does `AdoptMemoryPacket` verify Origin/`TransferHop` signatures, block prompt injection, check online origin freshness fail-closed, and quarantine (`Tainted=true`) while rejecting `.receipt.json` and `Vault` Access Level records?
 3. **Rules, Proofs, Tool Gates & Secret Doors (`04-rules-proofs-and-doors.md`):**
    - Do all JSON Rules export callers (`cli`, HTTP export, `PublishLawBook`, `PublishDefaultPackToHub`) omit node-global `PolicyDAG` rules on non-owner/public exports, and does `VerifyLawBookJSON` run monotonicity, consistency, and canonical derivation checks?
    - Do `PreToolUse` hooks (`shellcanon.Analyze` + `runGatePreToolUse`), `doors` harvest/unlock, and `door_gate` owner pinning + monotonic `handoff_seq` fail closed on parse/daemon ambiguity?
-4. **Daemon Runtime, SQLite WAL, Timestamping, `SpendGuard` & Optional Live Oracles (`05-runtime-storage-and-oracles.md`):**
+4. **Daemon Runtime, SQLite WAL, Consensus-Time Clock Anchoring & `SpendGuard` (`05-runtime-storage-and-anchoring.md`):**
    - Does `judgebridge` reject non-loopback `server_url` fallbacks, require `withAuth`, and scrub tokens from child `os.Environ()`?
-   - Do `AnchorShard` (`pending_anchors`), `SpendGuard` (`KILL` checked before `overrideGuard`), `BRC105RequestValidator` (before payment), `txid -> QueryHash` anti-replay, and `OracleFraudProof` circuit breakers hold fail-closed (with static `.zip` selling & Community Pools absent)?
+   - Do `AnchorShard` (`pending_anchors`) and `SpendGuard` (`KILL` checked before `overrideGuard`) hold fail-closed (with static `.zip` selling & Community Pools absent, and experimental `BRC-105` Live Oracles kept out of active `00–05` specs)?
 5. **Product Thesis & Guardrails (`00-product-thesis.md`, `01-system-blueprint.md`, `AGENTS.md`):**
    - Are deleted off-thesis packages (`internal/{vault,spendpolicy,capmanifest,automaton}`) absent and locked by `TestArchNoOffThesisPackagesReintroduced` (`nektar/arch_test.go`)?
    - Does `GOWORK=off` pass `go vet` and `arch_test.go` across all 3 Go sibling repos independently (plus `nektar-hermes` unit tests and `nektar-obsidian` `npm test`/`npm run build`)?

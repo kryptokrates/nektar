@@ -163,7 +163,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 	}
 	cfg.TestRuleWithTool = runRuleCheck
 	cfg.VerifyToken = func(ctx context.Context, input string) (string, error) {
-		out, err := runSelfCLICaptured(ctx, "verify", strings.TrimSpace(input))
+		out, err := runSelfCLICaptured(ctx, "verify", "--offline", "--allow-unanchored", "--json", strings.TrimSpace(input))
 		if err != nil {
 			return "", err
 		}
@@ -173,11 +173,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		if len(rawBytes) == 0 {
 			return cfg.VerifyToken(ctx, textInput)
 		}
-		ext := ".json"
-		low := strings.ToLower(strings.TrimSpace(filename))
-		if strings.HasSuffix(low, ".receipt.json") {
-			ext = ".receipt.json"
-		}
+		ext := verifyTempFileExt(filename)
 		tmpF, err := os.CreateTemp("", "nektar-verify-*"+ext)
 		if err != nil {
 			return "", err
@@ -189,11 +185,25 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 			return "", wErr
 		}
 		_ = tmpF.Close()
-		out, err := runSelfCLICaptured(ctx, "verify", "--offline", tmpPath)
+		out, err := runSelfCLICaptured(ctx, "verify", "--offline", "--allow-unanchored", "--json", tmpPath)
 		if err != nil {
 			return "", err
 		}
 		return strings.TrimSpace(string(out)), nil
+	}
+}
+
+func verifyTempFileExt(filename string) string {
+	low := strings.ToLower(strings.TrimSpace(filename))
+	switch {
+	case strings.HasSuffix(low, ".receipt.json"):
+		return ".receipt.json"
+	case strings.HasSuffix(low, ".markdown"):
+		return ".markdown"
+	case strings.HasSuffix(low, ".md"):
+		return ".md"
+	default:
+		return ".json"
 	}
 }
 

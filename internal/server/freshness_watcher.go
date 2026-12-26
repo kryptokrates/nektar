@@ -42,18 +42,7 @@ type FreshnessWatchItem struct {
 }
 
 // FreshnessCheckRequest is accepted by POST /v1/freshness/check and MCP verify(action="freshness_check").
-type FreshnessCheckRequest struct {
-	Shard             string   `json:"shard,omitempty"` // optional local Space name; server resolves ShardTag
-	ShardTag          string   `json:"shardTag,omitempty"`
-	OldBatchN         int64    `json:"oldBatchN"`
-	OldLeafHex        string   `json:"oldLeafHex"`
-	AnchorTxID        string   `json:"anchorTxid,omitempty"`
-	AnchorVout        uint32   `json:"anchorVout,omitempty"`
-	IncludeLatestUTXO bool     `json:"includeLatestUtxo,omitempty"`
-	Hubs              []string `json:"hubs,omitempty"`
-	Offline           bool     `json:"offline,omitempty"`
-	Force             bool     `json:"force,omitempty"`
-}
+type FreshnessCheckRequest = protocol.FreshnessCheckRequest
 
 type cachedFreshnessEntry struct {
 	verdict   verifycore.FreshnessVerdict

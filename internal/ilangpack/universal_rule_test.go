@@ -363,7 +363,7 @@ func itoaSimple(v int) string {
 }
 
 func TestFirewallRuleSortingBuildingBlocksAndCleanTitles(t *testing.T) {
-	items := BuildUnifiedRulesOverviewFrom(OverviewBuildInput{
+	items := BuildUnifiedRulesOverview(OverviewBuildInput{
 		ActiveSpace: "project/nektar",
 		Packs: []PackSpec{
 			{ID: "soul_baseline", Label: "Protect core instructions"},

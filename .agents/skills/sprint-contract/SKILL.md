@@ -14,7 +14,7 @@ description: >
 Grounded in Addy Osmani's *Agentic Engineering* (Chapters 1, 2, 4, 5 & 13):
 your audit skills (`arch-review`, `spec-delta`, `comprehension-debt`, `debt-hunter`, `crypto-audit`) catch drift *after* code exists. **`sprint-contract` prevents drift upstream** before a single line of production code is written — and verifies completion with an independent maker-checker evidence packet before commit.
 
-> **When to skip (<30-minute rule, Ch. 5):** Skip formal contract negotiation for trivial `<3`-file edits in `T1`/`T2` packages that leave public interfaces, wire schemas, and `docs/specs/*.md` invariants untouched. Never skip on `T3` (durable state / wire / consensus) or `T4` (satoshis / custody / formal soundness / `Locked Vault` / `internal/verifycore`).
+> **When to skip (<30-minute rule, Ch. 5):** Skip formal contract negotiation for trivial `<3`-file edits in `T1`/`T2` packages that leave public interfaces, wire schemas, and `docs/specs/*.md` invariants untouched. Never skip on `T3` (durable state / wire / consensus) or `T4` (satoshis / custody / formal soundness / `Vault` Access Level / `internal/verifycore`).
 
 ---
 

@@ -13,31 +13,42 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 )
 
-const ruleExtractionPromptPrefix = `Translate the user's plain-English AI safety policy into ONE raw JSON object matching UniversalRuleSpec exactly (no markdown fences, no prose).
-Condition structure is fixed-depth DNF: conditionGroups is an OR-list of {"all":[...]} AND-groups.
-Each condition uses keys: {"field":..., "kind":..., "negated":..., "op":..., "seconds":..., "value":...}.
+const ruleExtractionPromptPrefix = `Translate the user's plain-English AI safety policy into ONE raw JSON object matching UniversalRuleSpec EXACTLY (no markdown fences, no prose, no extra keys).
+Required top-level keys and EXACT allowed enum values:
+- "effect": "deny" | "allow" | "require_approval"
+- "isRule": true | false
+- "zone": "context" | "public" (default "context" unless user explicitly asks to lock permanently)
+- "space": "" (lowercase space slug or "" for all spaces)
+- "title": short plain-English title (2-8 words)
+- "subjectScope": "all_agents" | "agent" | "untrusted_channels" (use "agent" when naming specific agents like hermes/claude/codex)
+- "agents": lowercase agent names array, e.g. ["hermes"] when subjectScope="agent", else []
+- "actionScope": "all_agent_tools" | "tool_classes" | "memory_ops" | "doors" | "spend"
+- "classes": [] for all_agent_tools/doors/spend; otherwise subset of ["shell","file_read","file_write","file_delete","network","mcp","memory_read","memory_write","memory_export","memory_unseal","memory_forget","door_unlock"]
+- "targets": [] for all_agent_tools/spend; otherwise [{"match":"wildcard"|"contains"|"prefix"|"exact","pattern":"...","exclusions":[]}]
+- "limitAmount": 0 (positive int only when actionScope="spend")
+- "currency": "" (or "sats"|"usd"|"eur"|"chf"|"gbp" only when actionScope="spend")
+- "conditionGroups": OR-list of {"all":[...]} AND-groups.
+Each condition in "all" uses keys {"field":..., "kind":..., "negated":..., "op":..., "seconds":..., "value":...}:
 - agent_age: field="", op="ge"|"gt"|"le"|"lt", seconds>0, value=""
-- time_window: field="local"|"utc", op="eq"|"neq", value="HH:MM-HH:MM" (24h, e.g. "10:00-14:00" or overnight "22:00-06:00"), seconds=0
+- time_window: field="local"|"utc", op="eq"|"neq", value="HH:MM-HH:MM" (24h, e.g. "00:00-02:00", "10:00-14:00", overnight "22:00-06:00"), seconds=0
 - consensus_window: field="", op="ge"|"gt"|"le"|"lt", seconds>0, value=""
 - fragment_attr: field="space"|"zone"|"domain"|"source"|"tainted"|"tag"|"created_age_sec", op="eq"|"neq"|"ge"|"gt"|"le"|"lt", value="...", seconds=0 (or >0 for created_age_sec)
 - runtime_state: field="untrusted_channel"|"quorum_signed"|"no_funds"|"unattended"|"git_branch"|"prior_call", op="eq"|"neq", value="true"|"false" or branch/tool, seconds=0
 - sub_rule: field="", op="eq", value="<slug>", seconds=0
-Currency enum (only when actionScope="spend"): "sats"|"usd"|"eur"|"chf"|"gbp"; otherwise "".
 Examples:
+- "2 hours after midnight block hermes":
+  {"effect":"deny","isRule":true,"zone":"context","space":"","title":"Block Hermes 00:00-02:00","subjectScope":"agent","agents":["hermes"],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"kind":"time_window","negated":false,"op":"eq","field":"local","value":"00:00-02:00","seconds":0}]}]}
 - "between 10:00 and 14:00, block all tool calls":
-  {"actionScope":"all_agent_tools","agents":[],"classes":[],"conditionGroups":[{"all":[{"field":"local","kind":"time_window","negated":false,"op":"eq","seconds":0,"value":"10:00-14:00"}]}],"currency":"","effect":"deny","isRule":true,"limitAmount":0,"space":"","subjectScope":"all_agents","targets":[],"title":"Block tool calls between 10:00 and 14:00","zone":"context"}
+  {"effect":"deny","isRule":true,"zone":"context","space":"","title":"Block tool calls 10:00-14:00","subjectScope":"all_agents","agents":[],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"kind":"time_window","negated":false,"op":"eq","field":"local","value":"10:00-14:00","seconds":0}]}]}
 - "if an agent registered 10 min ago, block all tool calls":
-  {"actionScope":"all_agent_tools","agents":[],"classes":[],"conditionGroups":[{"all":[{"field":"","kind":"agent_age","negated":false,"op":"ge","seconds":600,"value":""}]}],"currency":"","effect":"deny","isRule":true,"limitAmount":0,"space":"","subjectScope":"all_agents","targets":[],"title":"Block tool calls 10m after credential issued","zone":"context"}
+  {"effect":"deny","isRule":true,"zone":"context","space":"","title":"Block tool calls 10m after credential issued","subjectScope":"all_agents","agents":[],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"kind":"agent_age","negated":false,"op":"ge","field":"","value":"","seconds":600}]}]}
 - "block untrusted agents from medical notes unless approved, OR block claude younger than 10 min":
-  conditionGroups: [
-    {"all":[{"field":"untrusted_channel","kind":"runtime_state","negated":false,"op":"eq","seconds":0,"value":"true"},{"field":"tag","kind":"fragment_attr","negated":false,"op":"eq","seconds":0,"value":"medical"},{"field":"quorum_signed","kind":"runtime_state","negated":true,"op":"eq","seconds":0,"value":"true"}]},
-    {"all":[{"field":"","kind":"agent_age","negated":false,"op":"lt","seconds":600,"value":""}]}
-  ]
-Watch time direction carefully: "registered >= 10 min ago" / "older than 10 min" => op:"ge", seconds:600. "younger than 10 min" / "less than 10 min ago" => op:"lt", seconds:600.
-Set zone="context" unless the user explicitly asks to lock permanently ("public" base ban).
+  {"effect":"deny","isRule":true,"zone":"context","space":"","title":"Block medical or young claude","subjectScope":"all_agents","agents":[],"actionScope":"all_agent_tools","classes":[],"targets":[],"limitAmount":0,"currency":"","conditionGroups":[{"all":[{"field":"untrusted_channel","kind":"runtime_state","negated":false,"op":"eq","seconds":0,"value":"true"},{"field":"tag","kind":"fragment_attr","negated":false,"op":"eq","seconds":0,"value":"medical"},{"field":"quorum_signed","kind":"runtime_state","negated":true,"op":"eq","seconds":0,"value":"true"}]},{"all":[{"field":"","kind":"agent_age","negated":false,"op":"lt","seconds":600,"value":""}]}]}
+Watch time direction carefully: "registered >= 10 min ago" / "older than 10 min" => op:"ge", seconds:600. "younger than 10 min" / "less than 10 min ago" => op:"lt", seconds:600. "2 hours after midnight" => "00:00-02:00".
 User input: `
 
 // ExtractResult holds a schema-validated UniversalRuleSpec extraction plus backend metadata.
@@ -155,8 +166,12 @@ func (e *Extractor) extractWithSingleRetry(ctx context.Context, inv BackendInven
 			return ExtractResult{Spec: spec, Backend: backend}, nil
 		}
 	}
-	// At most 1 retry with a 1-sentence plain-English correction (never raw Go/JSON-Schema tracebacks).
-	retryPrompt := prompt + "\n\nFix this issue in your JSON output: " + firstNonEmptyStr(fixHint, "Return one valid raw JSON object matching UniversalRuleSpec.")
+	// Include exact validation error + fixHint on retry so unconstrained CLIs (Hermes/Gemini) fix the exact field.
+	retryReason := firstNonEmptyStr(fixHint, "Return one valid raw JSON object matching UniversalRuleSpec.")
+	if vErr != nil {
+		retryReason = vErr.Error() + ". " + retryReason
+	}
+	retryPrompt := prompt + "\n\nPrevious JSON was invalid (" + retryReason + "). Return ONLY the corrected raw JSON object."
 	rawRetry, _, retryAuth, retryErr := e.invokeBackend(ctx, inv, targetID, retryPrompt)
 	if retryErr != nil {
 		return ExtractResult{AuthErr: retryAuth, Backend: backend}, vErr
@@ -218,7 +233,7 @@ func (e *Extractor) rawHookedCLI(ctx context.Context, inv BackendInventory, id, 
 	if wErr := os.WriteFile(schemaPath, schemaBytes, 0o600); wErr != nil {
 		return "", "", "", wErr
 	}
-	cliCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	cliCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
 	switch id {
@@ -249,8 +264,9 @@ func (e *Extractor) rawHookedCLI(ctx context.Context, inv BackendInventory, id, 
 		}
 		return string(rawOut), "Gemini CLI (connected)", "", nil
 	case "hermes":
-		// Keep config.yaml provider/auth intact while disabling rules/memory injection and all toolsets (anti-recursion).
-		args := []string{"-z", prompt, "--ignore-rules", "-t", ""}
+		// Keep config.yaml provider/auth intact while disabling rules/memory injection (anti-recursion).
+		// Note: argparse rejects empty `-t ""` and `-t none` returns invalid_params on Hermes.
+		args := []string{"-z", prompt, "--ignore-rules"}
 		rawOut, cErr := e.RunCLI(cliCtx, tmpDir, bin, args, "")
 		outStr := strings.TrimSpace(string(rawOut))
 		if cErr != nil && (outStr == "" || strings.Contains(outStr, "No usable credentials") || strings.Contains(outStr, "auth add")) {
@@ -319,6 +335,7 @@ func parseAndValidateSpecText(text string) (ilangpack.UniversalRuleSpec, string,
 func defaultCLIRunner(ctx context.Context, dir, bin string, args []string, stdin string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // verified agent CLI binary path
 	cmd.Dir = dir
+	hideConsoleWindow(cmd)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -330,10 +347,5 @@ func defaultCLIRunner(ctx context.Context, dir, bin string, args []string, stdin
 }
 
 func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
+	return sysutil.FirstNonEmpty(vals...)
 }

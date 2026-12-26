@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/glasswall"
 )
 
@@ -21,12 +22,7 @@ const (
 )
 
 // DisciplineConfig stores workflow discipline rules as a signed __policies__ fragment.
-type DisciplineConfig struct {
-	RequireVerify bool     `json:"requireVerify"`
-	TDD           bool     `json:"tdd"`
-	FreezePaths   []string `json:"freezePaths,omitempty"`
-	UpdatedAt     int64    `json:"updatedAt,omitempty"`
-}
+type DisciplineConfig = sysutil.DisciplineConfig
 
 // GateDecisionEvent stores one pre-tool gate decision as a signed __access__ fragment.
 type GateDecisionEvent struct {

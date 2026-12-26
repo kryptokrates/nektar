@@ -11,7 +11,7 @@
 - **`Personal` mode (default laptop):** Single OS user, in-process wallet (`kernel_isolated=false`). OS file ACLs protect against *other* OS users only, not processes running as the same interactive user.
 - **`Hardened` §7 mode (`deploy/hardened/`):** Dedicated OS principals (`nektar-signer`, `nektarmem`, `nektar`), kernel-verified local IPC (`nektar-core/ipc`: Windows overlapped Named Pipes with SDDL + `GetNamedPipeClientProcessId`; Linux `SO_PEERCRED`; macOS `LOCAL_PEERCRED`), keyless `nektar-memory` (`memengine.NewKeyless` refusing any `tier >= 80` `KeyRing`), and containerized 24/7 bots with zero state-dir bind mounts.
 - **Selective disclosure, NOT Zero-Knowledge:** Proofs establish *recorded + unaltered + derivable from the locked archive* — never real-world truth of external axioms or unverified user inputs.
-- **Three formal outcomes only:** `PROVEN`, `DENIED` (base `Public`-zone prohibition), or `UNPROVABLE` (hard silence; partial receipts always include `TruthNote`).
+- **Three formal outcomes only:** `PROVEN`, `DENIED` (base `Public`-level prohibition), or `UNPROVABLE` (hard silence; partial receipts always include `TruthNote`).
 - **Remaining out-of-code assurance steps:** Independent human cryptographic audit (separate Go TCB and Rúnar Bitcoin Script scopes below) and optional physical HSM/TPM 2.0/YubiKey provider implementing `signer.KeySealProvider`.
 
 ---
@@ -61,7 +61,7 @@ walletRoot
                     └─▶ Depth-64 GGM binary cover: CoverGGMEpochInterval(domainMaster, minE, maxE)
 ```
 
-- **Zones:** `Public` (`0`), `Working Memory` (`25`), `Locked Vault` (`80`).
+- **Access Lattice (`Access Levels`):** `Public` (`0`), `Context` (`25`), `Vault` (`80`).
 - **Dual lock:** Opening requires matching seeds for **both** `(tier, epoch)` and `(domain, epoch)` inside a signed canonical-CBOR `KeyRing` whose `ClearanceRoot` commits `CounterpartyPub` (`verifyKeyRingGrantsParity` enforces 1:1 parity).
 - **Split custody (`nektar-signer`):** `POST /signer/v1/mint-keyring` refuses any grant with `tier >= 80` and `POST /signer/v1/unlock-locked-vault` refuses all calls unless carrying a strict low-S BIP-66 ECDSA signature from pinned `NEKTAR_OPERATOR_PUBKEY`. `memengine.NewKeyless` independently refuses any `KeyRing` containing `tier >= 80`.
 

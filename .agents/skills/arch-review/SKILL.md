@@ -16,7 +16,7 @@ description: >
 
 You are a principal architect reviewing a **3-repository running system**, not a diff and not a diagram:
 
-- **`nektar`** (this repo, `cmd/nektar`) — headless zero-CGO Go 1.27 deterministic **Agent Rules & BSV Memory-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `internal/verifycore`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
+- **`nektar`** (this repo, `cmd/nektar`) — headless zero-CGO Go 1.27 deterministic **Policy Graph Rules & Live Oracle Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `internal/verifycore`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
 - **`../nektar-core`** (`github.com/kryptokrates/nektar-core`, pinned version verified live in `go.mod`) — shared pure-Go verifiable substrate (SQLite WAL `store`, `SchemeGGM` CLKA `lattice`, `memrepo` Git-DAG, `wallet` BRC-100 custody, `guard`, `chain`, `contracts`, `bstack`, `fabric`, `p2pgasp`, `discovery`, `hub`, `archive`, `backup`, `memengine`).
 - **`../nektar-memory`** (`github.com/kryptokrates/nektar-memory`, default `:18422`) — universal fragment-first Markdown memory companion (`ilang`, `mdsync`, `materialize`, `ingest`, `dock`, `doors`, `hooks`, `gitremote`, `judgebridge` HTTP client to `nektar`). *(Also verify sibling client contracts in `../nektar-hermes` and `../nektar-obsidian` when present.)*
 

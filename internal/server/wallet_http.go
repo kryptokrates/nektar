@@ -1,14 +1,14 @@
 package server
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
-
 	"github.com/kryptokrates/nektar-core/sysutil"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func (a *App) registerWalletRoutes(mux *http.ServeMux) {
@@ -29,11 +29,6 @@ func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 }
 
 func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
-	eng := a.mem.Chain().Engine()
-	if eng == nil {
-		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "wallet ledger requires embedded wallet mode"})
-		return
-	}
 	q := r.URL.Query()
 	fmtLower := strings.ToLower(strings.TrimSpace(q.Get("format")))
 	if fmtLower == "" {
@@ -48,27 +43,7 @@ func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
 	fiatRate, _ := strconv.ParseFloat(strings.TrimSpace(q.Get("fiat_rate")), 64)
 	limit, _ := strconv.Atoi(strings.TrimSpace(q.Get("limit")))
 
-	meta := make(map[string]nwallet.LedgerTxContext)
-	if a.mem != nil && a.mem.DB() != nil {
-		if shards, err := a.mem.DB().ListShards(); err == nil {
-			for _, sh := range shards {
-				if ancs, aErr := a.mem.DB().ListAnchors(sh); aErr == nil {
-					for _, anc := range ancs {
-						txid := strings.ToLower(strings.TrimSpace(anc.TxID))
-						if txid != "" {
-							meta[txid] = nwallet.LedgerTxContext{
-								Category: "anchor",
-								ItemName: anc.Shard + "#" + strconv.FormatInt(anc.N, 10),
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	entries, err := eng.ExportLedger(r.Context(), meta, nwallet.LedgerFilter{
-		Network:     a.mem.Chain().Network(),
+	entries, err := a.toolbox.ExecWalletLedger(r.Context(), nwallet.LedgerFilter{
 		SinceUnix:   sinceUnix,
 		UntilUnix:   untilUnix,
 		Direction:   q.Get("direction"),
@@ -76,6 +51,10 @@ func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
 		Limit:       limit,
 	})
 	if err != nil {
+		if errors.Is(err, errEmbeddedWalletUnavailable) {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "wallet ledger requires embedded wallet mode"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -101,113 +80,67 @@ func isLoopbackRequest(r *http.Request) bool {
 }
 
 func (a *App) handleWalletStatus(w http.ResponseWriter, r *http.Request) {
-	ch := a.mem.Chain()
-	addr, _ := ch.FundAddress()
-	bal, _ := ch.Balance(r.Context())
-	spentToday, maxDay, maxFee, txCount := ch.SpendGuard().Stats()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"network":          ch.Network(),
-		"custody":          "embedded",
-		"identityPub":      ch.IdentityPubHex(),
-		"fundAddress":      addr,
-		"balanceSats":      bal.SpendableSats,
-		"confirmedSats":    bal.ConfirmedSats,
-		"unprovenSats":     bal.UnprovenSats,
-		"reservedSats":     bal.ReservedSats,
-		"depthCappedSats":  bal.DepthCappedSats,
-		"depthCappedCount": bal.DepthCappedCount,
-		"totalSats":        bal.TotalSats,
-		"utxos":            bal.SpendableCount,
-		"fuelCount":        bal.FuelCount,
-		"fuelSats":         bal.FuelSats,
-		"reserveCount":     bal.ReserveCount,
-		"reserveSats":      bal.ReserveSats,
-		"defaultCount":     bal.DefaultCount,
-		"defaultSats":      bal.DefaultSats,
-		"customCount":      bal.CustomCount,
-		"maxUnprovenDepth": bal.MaxUnprovenDepth,
-		"pendingTxCount":   bal.PendingTxCount,
-		"feeRateSatPerKB":  ch.FeeRateSatPerKB(r.Context()),
-		"spendGuard": map[string]any{
-			"spentToday": spentToday,
-			"maxPerDay":  maxDay,
-			"maxFee":     maxFee,
-			"txCount":    txCount,
-		},
-	})
+	writeJSON(w, http.StatusOK, a.toolbox.BuildWalletSnapshot(r.Context(), false))
 }
 
 func (a *App) handleWalletUTXOs(w http.ResponseWriter, r *http.Request) {
-	basket := strings.TrimSpace(r.URL.Query().Get("basket"))
-	if basket == "" {
-		basket = "all"
-	}
-	limit := 100
-	if lStr := r.URL.Query().Get("limit"); lStr != "" {
-		if v, err := strconv.Atoi(lStr); err == nil && v > 0 && v <= 1000 {
-			limit = v
-		}
-	}
-	eng := a.mem.Chain().Engine()
-	if eng == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "embedded wallet engine unavailable"})
-		return
-	}
-	outs, total, err := eng.ListUTXOs(r.Context(), basket, false, limit, 0)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	out, err := a.toolbox.ExecWalletUTXOs(r.Context(), r.URL.Query().Get("basket"), limit)
 	if err != nil {
+		if errors.Is(err, errEmbeddedWalletUnavailable) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"basket": basket, "total": total, "utxos": outs})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleWalletBaskets(w http.ResponseWriter, r *http.Request) {
-	ch := a.mem.Chain()
-	baskets := ch.ListAssetBaskets(r.Context())
-	var totalItems int
-	var totalLockedSats uint64
-	for _, b := range baskets {
-		totalItems += b.Count
-		totalLockedSats += b.TotalSats
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"custody":         "embedded",
-		"network":         ch.Network(),
-		"totalItems":      totalItems,
-		"totalLockedSats": totalLockedSats,
-		"baskets":         baskets,
-	})
-}
-
-func (a *App) handleWalletActions(w http.ResponseWriter, r *http.Request) {
-	limit := 25
-	if lStr := r.URL.Query().Get("limit"); lStr != "" {
-		if v, err := strconv.Atoi(lStr); err == nil && v > 0 && v <= 500 {
-			limit = v
-		}
-	}
-	eng := a.mem.Chain().Engine()
-	if eng == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "embedded wallet engine unavailable"})
-		return
-	}
-	txs, total, err := eng.ListRecentActions(r.Context(), limit, 0)
+	out, err := a.toolbox.ExecWalletBaskets(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"total": total, "actions": txs})
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *App) handleWalletActions(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	out, err := a.toolbox.ExecWalletActions(r.Context(), limit)
+	if err != nil {
+		if errors.Is(err, errEmbeddedWalletUnavailable) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
+	target := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("target")))
 	addr, err := a.mem.Chain().FundAddress()
-	if err != nil || strings.TrimSpace(addr) == "" {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "wallet funding address unavailable"})
-		return
-	}
-	payload := "bitcoin:" + addr
-	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "raw") {
-		payload = addr
+	idPub := strings.TrimSpace(a.mem.Chain().IdentityPubHex())
+	var payload string
+	switch target {
+	case "identity", "pubkey":
+		if idPub == "" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "wallet identity pubkey unavailable"})
+			return
+		}
+		payload = idPub
+	default:
+		if err != nil || strings.TrimSpace(addr) == "" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "wallet funding address unavailable"})
+			return
+		}
+		payload = "bitcoin:" + addr
+		if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "raw") {
+			payload = addr
+		}
 	}
 	svg, err := sysutil.RenderQRSVG(payload)
 	if err != nil {
@@ -216,9 +149,10 @@ func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "json") {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"address": addr,
-			"payload": payload,
-			"svg":     svg,
+			"address":     addr,
+			"identityPub": idPub,
+			"payload":     payload,
+			"svg":         svg,
 		})
 		return
 	}

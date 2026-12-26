@@ -35,6 +35,6 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 
 - **Build binary:** `CGO_ENABLED=0 go build -o nektar ./cmd/nektar`
 - **Vet & test:** `go vet ./... && go test -race ./...`
-- **Architecture & drift checks:** `go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .`
+- **Architecture & terminology-fence tests:** `go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .`
 - **Lint:** `golangci-lint run ./...`
 - **Recompile Rúnar covenants:** `cd contracts && go run ./cmd/compile`

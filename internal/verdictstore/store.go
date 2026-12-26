@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -252,21 +251,6 @@ func (s *Store) SettlementStats() SettlementSummary {
 	return out
 }
 
-// RecordPaymentChannelSnapshot helps internal tests inspect settled channel states deterministically.
-func (s *Store) ListPaymentChannelSnapshots() []string {
-	if s == nil || s.mem == nil || s.mem.DB() == nil {
-		return nil
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	states := s.replayChannelStates()
-	ids := make([]string, 0, len(states))
-	for id := range states {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
-}
 func (s *Store) ConfigSnapshot() map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -12,170 +11,53 @@ import (
 )
 
 func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {
-	rep, sErr := a.mem.Chain().SyncFull(r.Context())
-	upgraded, _ := a.mem.RefreshAnchorProofs(r.Context())
-	bal, _ := a.mem.Chain().Balance(r.Context())
-	if sErr != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"ok":              false,
-			"error":           sErr.Error(),
-			"report":          rep,
-			"balanceSats":     bal.SpendableSats,
-			"utxos":           bal.SpendableCount,
-			"upgradedAnchors": upgraded,
-		})
+	out, err := a.toolbox.ExecWalletSync(r.Context())
+	if err != nil {
+		if out != nil {
+			writeJSON(w, http.StatusBadGateway, out)
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"added":           rep.AddedOutputs,
-		"proved":          rep.ProvedTxs,
-		"sentWaiting":     rep.SentWaiting,
-		"abortedStale":    rep.AbortedStale,
-		"prunedSpent":     rep.PrunedSpent,
-		"pendingExternal": rep.PendingExternal,
-		"upgradedAnchors": upgraded,
-		"balanceSats":     bal.SpendableSats,
-		"confirmedSats":   bal.ConfirmedSats,
-		"unprovenSats":    bal.UnprovenSats,
-		"utxos":           bal.SpendableCount,
-	})
-}
-
-type walletImportRequest struct {
-	TxID              string `json:"txid,omitempty"`
-	BEEFHex           string `json:"beefHex,omitempty"`
-	OutputIndex       uint32 `json:"outputIndex,omitempty"`
-	DerivationPrefix  string `json:"derivationPrefix,omitempty"`
-	DerivationSuffix  string `json:"derivationSuffix,omitempty"`
-	SenderIdentityKey string `json:"senderIdentityKey,omitempty"`
-	Description       string `json:"description,omitempty"`
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleWalletImport(w http.ResponseWriter, r *http.Request) {
-	var in walletImportRequest
+	var in WalletImportInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if in.BEEFHex != "" {
-		a.handleWalletImportBEEF(w, r, in)
-		return
-	}
-	if in.TxID != "" {
-		res, err := a.mem.Chain().ImportTxID(r.Context(), in.TxID)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "import": res})
-		return
-	}
-	writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provide beefHex or txid"})
-}
-
-func (a *App) handleWalletImportBEEF(w http.ResponseWriter, r *http.Request, in walletImportRequest) {
-	raw, err := hex.DecodeString(strings.TrimSpace(in.BEEFHex))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid beefHex: " + err.Error()})
-		return
-	}
-	if in.DerivationPrefix != "" && in.DerivationSuffix != "" && in.SenderIdentityKey != "" {
-		desc := in.Description
-		if desc == "" {
-			desc = "imported BRC-29 payment"
-		}
-		sats, err := a.mem.Chain().InternalizeBRC29(
-			r.Context(), raw, in.OutputIndex,
-			in.DerivationPrefix, in.DerivationSuffix, in.SenderIdentityKey,
-			desc, []string{"import", "brc29"},
-		)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sats": sats, "protocol": "brc29"})
-		return
-	}
-	res, err := a.mem.Chain().ImportBEEF(r.Context(), raw)
+	out, err := a.toolbox.ExecWalletImport(r.Context(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "import": res})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleWalletSend(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		ToAddress     string `json:"toAddress,omitempty"`
-		ToIdentityKey string `json:"toIdentityKey,omitempty"`
-		To            string `json:"to,omitempty"` // convenience alias (auto-detects P2PKH address vs 66-hex pubkey)
-		Sats          uint64 `json:"sats"`
-		Description   string `json:"description,omitempty"`
-		Confirm       string `json:"confirm,omitempty"`
-	}
+	var in WalletSendInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	toAddr, toID := resolveSendTarget(in.To, in.ToAddress, in.ToIdentityKey)
-	if toID == "" && strings.Contains(toAddr, "@") && a.disc != nil {
-		peer, rErr := a.disc.ResolveAgentCtx(r.Context(), toAddr)
-		if rErr != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "resolve handle " + toAddr + ": " + rErr.Error()})
-			return
-		}
-		toID = peer.Pub
-		toAddr = ""
-	}
-	res, err := a.mem.Chain().Send(r.Context(), nwallet.SendArgs{
-		ToAddress:     toAddr,
-		ToIdentityKey: toID,
-		Satoshis:      in.Sats,
-		Description:   in.Description,
-	})
+	out, err := a.toolbox.ExecWalletSend(r.Context(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		ToAddress       string `json:"toAddress,omitempty"`
-		ToIdentityKey   string `json:"toIdentityKey,omitempty"`
-		To              string `json:"to,omitempty"`
-		Confirm         string `json:"confirm,omitempty"`
-		DryRun          bool   `json:"dryRun,omitempty"`
-		IncludeCarriers bool   `json:"includeCarriers,omitempty"`
-		RevokeCarriers  bool   `json:"revokeCarriers,omitempty"`
-		MaxPerTx        int    `json:"maxPerTx,omitempty"`
-		Paymail         bool   `json:"paymail,omitempty"`
-	}
+	var in WalletSweepInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	toAddr, toID := resolveSendTarget(in.To, in.ToAddress, in.ToIdentityKey)
-	if toID == "" && strings.Contains(toAddr, "@") && a.disc != nil {
-		peer, rErr := a.disc.ResolveAgentCtx(r.Context(), toAddr)
-		if rErr != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "resolve handle " + toAddr + ": " + rErr.Error()})
-			return
-		}
-		toID = peer.Pub
-		toAddr = ""
-	}
-	res, err := a.mem.Chain().Sweep(r.Context(), nwallet.SweepArgs{
-		ToAddress:       toAddr,
-		ToIdentityKey:   toID,
-		MaxPerTx:        in.MaxPerTx,
-		OverrideGuard:   true,
-		IncludeCarriers: in.IncludeCarriers,
-		RevokeCarriers:  in.RevokeCarriers,
-		DryRun:          in.DryRun,
-	})
+	res, err := a.toolbox.ExecWalletSweep(r.Context(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -186,7 +68,7 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleWalletConsolidate(w http.ResponseWriter, r *http.Request) {
 	var in nwallet.ConsolidateArgs
 	_ = json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in)
-	res, err := a.mem.Chain().Consolidate(r.Context(), in)
+	res, err := a.toolbox.ExecWalletConsolidate(r.Context(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -196,40 +78,16 @@ func (a *App) handleWalletConsolidate(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleWalletFuel(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Target      int    `json:"target"`
-		Sats        uint64 `json:"sats"`
-		WarmPostage *bool  `json:"warmPostage,omitempty"`
+		Target int    `json:"target"`
+		Sats   uint64 `json:"sats"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in)
-	if in.Target <= 0 {
-		in.Target = 24
-	}
-	if in.Sats == 0 {
-		in.Sats = 2000
-	}
-	eng := a.mem.Chain().Engine()
-	if eng == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "fuel fan-out requires embedded wallet mode"})
-		return
-	}
-	minted, err := eng.FuelKeeper().WarmFuel(r.Context(), in.Target, in.Sats)
+	out, err := a.toolbox.ExecWalletFuel(r.Context(), in.Target, in.Sats)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	bal, _ := eng.Balance(r.Context())
-	actualDenom := eng.FuelDenom()
-	if actualDenom == 0 {
-		actualDenom = in.Sats
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"minted":    minted,
-		"fuelSats":  actualDenom,
-		"fuelCount": bal.FuelCount,
-		"utxos":     bal.SpendableCount,
-		"detail":    fmt.Sprintf("minted %d fuel UTXO(s) of %d sats", minted, actualDenom),
-	})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func resolveSendTarget(to, toAddress, toIdentityKey string) (addr, idKey string) {

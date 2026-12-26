@@ -23,7 +23,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/n
 
 `nektar serve` and `nektar up` start the Nektar Rules daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
 - Exposes the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) and unified 9-tool `nektar mcp` bridge (plus capability-pinned REST API).
-- Co-located **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first **Memory** memory (reconstructable to `.md`, `.txt`, `llms.txt`, or Obsidian) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
+- Co-located **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first **Immutable Memory** (reconstructable to `.md`, `.txt`, `llms.txt`, or Obsidian) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
 - Attended escalation holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh
@@ -55,7 +55,7 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 - `GET /.well-known/nektar` — BRC-179 build-pinned capability manifest
 - `GET /v1/health`, `GET /healthz`, `GET /readyz` — Liveness & readiness probes (returns `503` on live networks if SPV headers are unsynced or stale > 2h)
 - `GET /v1/metrics` (and Bearer-guarded `/metrics`) — Prometheus metrics matching `ops/alerts.yml` (including `nektar_brc181_uncertain_reservations`)
-- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `GET /v1/verify/{tok}` — Standalone offline `.receipt.json` & signed Rules `.zip` verification
+- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `GET /v1/verify/{tok}` — Standalone offline `.receipt.json` Reconstructive Certificate & signed `nektar-lawbook/json` Policy Graph snapshot verification
 
 ---
 
@@ -63,7 +63,7 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 
 | Gate | Command / Check | Pass Criterion |
 |---|---|---|
-| **Vet, Arch, Drift & Tests** | `GOWORK=off go vet ./... && go test -v . && go test -race ./...` | All packages, frozen offline verifier import graph, and zero-drift checks pass |
+| **Vet, Arch, Drift & Tests** | `GOWORK=off go vet ./... && go test -v . && go test -race ./...` | All packages, frozen offline verifier import graph, and terminology-fence tests pass |
 | **BRC-179 Capability Pins** | `nektar ops manifest verify -profile strict-readonly\|judge\|operator` | All 3 build-pinned digests verified |
 | **Mainnet Pre-Flight** | `nektar doctor --mainnet --strict` | `>= 2` PoW header witnesses, ARC broadcasters, `SpendGuard`, and `NEKTAR_OPERATOR_PUBKEY` green |
 | **Offline Verifier Purity** | `go test -v -run "TestArchVerifyCoreImportGraphFrozen" . && go test -v -run "TestVerifycoreImportFence" ./internal/verifycore` | Frozen import graph passes; zero SQLite, wallet, or HTTP dependencies enter `internal/verifycore` |

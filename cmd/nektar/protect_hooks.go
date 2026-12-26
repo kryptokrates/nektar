@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -295,7 +296,7 @@ func detectArmedGateClients(home string) []string {
 
 func isHermesGateArmedInJSONBytes(raw []byte) bool {
 	var doc map[string]any
-	if json.Unmarshal(raw, &doc) != nil {
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) != nil {
 		return false
 	}
 	if disarmed, ok := doc["gate_disarmed"].(bool); ok && disarmed {

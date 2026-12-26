@@ -1,7 +1,7 @@
 # *(Retired / historical)* nektar market — former Memory Pack `.zip` trading guide
 
 > [!WARNING]
-> **Retired:** Commercial `.zip` selling (`nektar market`, `--enable-market`, `internal/market`) has been removed per [`docs/specs/00-product-thesis.md`](../specs/00-product-thesis.md). Optional creator commerce now uses Live Pay-Per-Answer `BRC-105` HTTP 402 Oracles and 3-payer anti-poisoning Community Pools via `nektar store`. This document is kept strictly for historical protocol reference.
+> **Retired:** Commercial `.zip` selling (`nektar market`, `--enable-market`, `internal/market`) and Community Pools have been removed per [`docs/specs/00-product-thesis.md`](../specs/00-product-thesis.md). Optional creator commerce now uses Live Pay-Per-Answer `BRC-105` HTTP 402 Oracles via `nektar store`. This document is kept strictly for historical protocol reference.
 
 Buyers publish signed **wants** (or unlock catalog **offers** directly), sellers answer with signed **offers**, and the single-SQLite deal & outbox engine closes the exchange: quote, BRC-29 / `DisclosureSale` settlement, BRC-369 disclosure, SPV verification, and automatic timelocked refund on timeout. Overlay Hubs are replaceable LightBSV carriers, never a trust root.
 
@@ -41,6 +41,6 @@ nektar market buy -domains ops -max 100 "SQLite lock tuning"
 
 ## Safety & Honest Limits
 
-- **Fail-Closed Secret & PII Scrubbing:** Every published Note and public preview passes through `policy.Scrub` (Aho-Corasick + Gitleaks rules). Hard secrets block listing fail-closed, and **Locked Vault** (wire `80`) notes are unconditionally excluded.
+- **Fail-Closed Secret & PII Scrubbing:** Every published fragment and public preview passes through `policy.Scrub` (Aho-Corasick + Gitleaks rules). Hard secrets block listing fail-closed, and **Vault** Access Level (wire `80`) fragments are unconditionally excluded.
 - **SpendGuard & Kill Switch:** Per-transaction (`NEKTAR_MAX_FEE_SATS_PER_TX`) and rolling 24h (`NEKTAR_MAX_SPEND_SATS_PER_DAY`) caps reserve budget atomically before broadcast; touching `~/.nektar/KILL` (or `POST /v1/automation/kill`) halts automated spending immediately.
 - **Honesty Rule:** Domain tags and quality claims are self-declared. A verified disclosure proves the revealed Space archive matches the seller's BSV-anchored Merkle commitment and provenance signature — never that the content is objectively true or useful.

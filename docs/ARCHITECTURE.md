@@ -2,7 +2,7 @@
 
 > **Start at 30,000 Feet:** Read [`specs/00-product-thesis.md`](specs/00-product-thesis.md) for the product North Star and canonical glossary, [`specs/01-system-blueprint.md`](specs/01-system-blueprint.md) for the one-page system & domain state model, and behavioral specs [`02`–`05`](specs/01-system-blueprint.md#5-repository--spec-routing-table) for subsystem contracts. Formal cryptographic proof semantics and the academic paper mapping live in [`PROOFS.md`](PROOFS.md).
 
-Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`) local **Memory & Rules** runtime uniting two loopback daemons — **`nektar`** (`127.0.0.1:18420`, deterministic Google Mangle Rules & offline `verifycore`) and **`nektar-memory`** (`127.0.0.1:18422`, encrypted `Fragments`, `<2 ms` drift checks, **Locked Vault**, **Secret Doors**, and client hooks) — over a shared pure-Go verifiable substrate (**`nektar-core`**).
+Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`) local **Immutable Memory & Policy Graph Rules** runtime uniting two loopback daemons — **`nektar`** (`127.0.0.1:18420`, deterministic Google Mangle Policy Graph Rules & offline `verifycore`) and **`nektar-memory`** (`127.0.0.1:18422`, encrypted `Memory Fragments`, `<2 ms` Contextual Drift checks, **Vault** Access Level isolation, **Secret Doors**, and client hooks) — over a shared pure-Go verifiable substrate (**`nektar-core`**).
 
 ## 1. Layered Pure-Go Package Architecture (`arch_test.go`)
 
@@ -41,13 +41,13 @@ sequenceDiagram
   participant M as judge.Service (Space Mutex + RunRepoTx)
   participant G as mangle-go + Monotonicity + Schema Gate
   participant S as store.DB (SQLite WAL) + memrepo Git-DAG
-  participant B as Public Hub (0-Sat Timestamping) or BSV Anchor
+  participant B as Public Hub (0-Sat Clock Anchoring) or BSV Anchor
   C->>M: AssertFact / CommitRules / CommitPolicy
-  M->>G: Reject prose, floats & wall-clock calls · Stratify · Enforce Public-zone prohibition monotonicity
+  M->>G: Reject prose, floats & wall-clock calls · Stratify · Enforce Public-level prohibition monotonicity
   M->>G: Overlay active facts + precompiled rules · Abort transaction on contradiction
-  M->>M: Sign Provenance · Seal under GGM (AccessZone, Domain, Epoch) keys
-  M->>S: Atomic BEGIN IMMEDIATE RepoTx: append leaf + update per-zone ABoxIndexRoot & TieredRulesDAG
-  M->>B: 20s lock-split batch flusher (after 5m undo grace): 32-byte root notarization or NektarAnchor UTXO
+  M->>M: Sign Provenance · Seal under GGM (AccessLevel, Domain, Epoch) keys
+  M->>S: Atomic BEGIN IMMEDIATE RepoTx: append leaf + update per-level ABoxIndexRoot & TieredRulesDAG
+  M->>B: 20s lock-split batch flusher (after 5m undo grace): 32-byte Memory Anchor or NektarAnchor UTXO
 ```
 
 ## 3. Adjudication & Offline Verification Path (`PROVEN` / `DENIED` / `UNPROVABLE`)
@@ -55,14 +55,14 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   autonumber
-  participant R as Caller + Optional Scoped Handoff Key (KeyRing)
+  participant R as Caller + Optional Scoped Clearance KeyRing
   participant M as judge.Service.Adjudicate
   participant K as lattice.KeyRing Session (Zero Master Key)
   participant E as Canonical mangle-go + PolicyDAG v2
   participant O as internal/render (Closed-Grammar Output Compiler)
   participant V as internal/verifycore (Zero SQLite / Zero HTTP)
   R->>M: Adjudicate(space, queryAtom, atAnchor, KeyRing)
-  M->>K: Decrypt ONLY ground facts & rules covered by KeyRing (allowed zones/domains, Min..MaxEpoch)
+  M->>K: Decrypt ONLY ground facts & rules covered by KeyRing (allowed Access Levels/domains, Min..MaxEpoch)
   M->>E: Evaluate base Public prohibition query & target query · EntailsManyWithProof
   M->>M: Build Merkle inclusion / non-membership / prefix-slice proofs + PolicyDAGProof
   M->>M: Stamp monotonic IssuerSeq + IssuerLogRoot · Sign AdjudicationTransition & mint nektarr1.* + .receipt.json

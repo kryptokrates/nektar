@@ -80,11 +80,13 @@ type UnifiedRuleItem struct {
 	Enabled      bool           `json:"enabled"`
 	Removable    bool           `json:"removable"`
 	Toggleable   bool           `json:"toggleable"`
-	Prose        string         `json:"prose,omitempty"`
-	Lanes        []ExplorerLane `json:"lanes"`
+	Prose        string             `json:"prose,omitempty"`
+	Spec         *UniversalRuleSpec `json:"spec,omitempty"`
+	AllowGrant   *AllowGrantView    `json:"allowGrant,omitempty"`
+	Lanes        []ExplorerLane     `json:"lanes"`
 }
 
-// OverviewBuildInput groups inputs for BuildUnifiedRulesOverviewFrom.
+// OverviewBuildInput groups inputs for BuildUnifiedRulesOverview.
 type OverviewBuildInput struct {
 	ActiveSpace    string
 	Custom         []OwnerCustomRule
@@ -96,16 +98,8 @@ type OverviewBuildInput struct {
 }
 
 // BuildUnifiedRulesOverview merges custom rules, imported LawBook clauses, and baseline packs
-// with full structural reuse attribution across Rule Sets & Parent Nested Rules.
-func BuildUnifiedRulesOverview(activeSpace string, custom []OwnerCustomRule, packs []PackSpec, installedPacks map[string]bool, rawLawClauses []string, rawLawFacts []string) []UnifiedRuleItem {
-	return BuildUnifiedRulesOverviewFrom(OverviewBuildInput{
-		ActiveSpace: activeSpace, Custom: custom, Packs: packs, InstalledPacks: installedPacks,
-		RawLawClauses: rawLawClauses, RawLawFacts: rawLawFacts,
-	})
-}
-
-// BuildUnifiedRulesOverviewFrom enriches BuildUnifiedRulesOverview with live runtime trigger counts.
-func BuildUnifiedRulesOverviewFrom(in OverviewBuildInput) []UnifiedRuleItem {
+// with full structural reuse attribution and live runtime trigger counts.
+func BuildUnifiedRulesOverview(in OverviewBuildInput) []UnifiedRuleItem {
 	sp := strings.TrimSpace(in.ActiveSpace)
 	if sp == "" {
 		sp = "personal"
@@ -397,9 +391,14 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 	uMeta, _, _, hasUniversalMeta := ParseUniversalRuleSourceWithPolicy(r.ILangSource)
 	ruleZone := "context"
 	ruleEffect := "deny"
+	var roundTripSpec *UniversalRuleSpec
 	if hasUniversalMeta {
 		ruleZone = nonEmptyOr(uMeta.Zone, "context")
 		ruleEffect = nonEmptyOr(uMeta.Effect, "deny")
+		if uMeta.RequiresApproval {
+			ruleEffect = "require_approval"
+		}
+		roundTripSpec = uMeta.Spec
 	}
 
 	lanes, condHops, commentUsedIDs := parseBoundaryLanes(r.ILangSource, r.TemplateKind, r.TargetPattern)
@@ -489,6 +488,7 @@ func customRuleToUnifiedItem(r OwnerCustomRule) UnifiedRuleItem {
 		Enabled:      true,
 		Removable:    true,
 		Prose:        r.Prose,
+		Spec:         roundTripSpec,
 		Lanes:        lanes,
 	}
 }

@@ -3,70 +3,69 @@ subsystem: product-thesis
 altitude: L1-thesis
 status: calibrated
 owner: founder
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Nektar Product Thesis
 
-> **One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.**
+> **One shared memory for all your AI agents — that decides what to keep, retire, and recall, can't be poisoned, and never leaks secrets.**
 >
-> Runs locally across **`Claude Code`, `Cursor`, `Codex`, `Gemini`**, and 24/7 assistants (**`Hermes`, `OpenClaw`**) via **MCP and pre-tool hooks**. Never proxies LLM traffic; zero cloud account or wallet.
+> Runs locally across **`Claude Code`, `Cursor`, `Codex`, `Gemini`**, and **`Hermes`, `OpenClaw`** via **MCP and hooks**. Zero LLM proxy, cloud account, or wallet.
 
-*Next: [`01-system-blueprint.md`](01-system-blueprint.md) (30,000-foot system model) and behavioral specs [`02`–`05`](01-system-blueprint.md#5-repository--spec-routing-table).*
+*Next: [`01-system-blueprint.md`](01-system-blueprint.md) and specs `02`–`05`.*
 
 ### Tuesday Example
 
-- **11:00 (`Cursor`):** Fix auth bug → Nektar saves it with file provenance, isolates `> [!LOCK]` secrets, and swaps inline keys into **Secret Doors**.
-- **15:00 (`Claude Code`):** Recalls the verified fix — or warns `<2 ms` later if auth files changed.
-- **03:00 (`Hermes`):** Poisoned webpage tries editing `soul.md` or running destructive commands. **Rules** block it outside the LLM.
+- **11:00 (`Cursor`):** Fix auth bug and pass tests → Nektar promotes verified work (saving failed tries as **Ruled-Out** cards), isolates `> [!LOCK]` secrets, and swaps inline keys into **Secret Doors**.
+- **15:00 (`Claude Code`):** Pulls a `<1,800`-byte subgraph for touched files — or warns in `<2 ms` if code drifted.
+- **03:00 (`Hermes`):** Poisoned webpage edits `soul.md` or runs destructive commands. **Rules** block it outside the LLM.
 
-## 1. Problem & Users
+## 1. Storage Is Not Memory — Three Decisions
 
-Daytime IDEs and 24/7 assistants keep separate fragile `MEMORY.md` / `soul.md` files. Fixes get rediscovered, notes rot, secrets sit exposed, and untrusted inputs hijack instructions. Model judgement is not a security boundary.
+Appending chat summaries to prompts or databases is storage, not memory. Nektar decides **outside** the LLM:
 
-- **Primary:** Solo builders pairing IDE agents with a 24/7 assistant.
-- **Second wave:** Teams handing off bounded slices.
-- **Optional:** Creators running paid **Live Oracles** without copying raw notes.
+1. **What to keep:** Chatter stays ephemeral; verified trajectories and owner facts become **Fragments**, while failed tries become **Ruled-Out** cards and **Rules**.
+2. **What to retire:** `<2 ms` **Drift checks**, 14-day decay on unverified agent notes, and revision edges retire stale items without erasing history.
+3. **What to pull in:** Hooks load only the closed `<1,800`-byte subgraph matching active files, symbols, and `Space` — cutting token bills.
 
-## 2. Wedge & Zero Lock-In
+## 2. The `#5 → #500` Flywheel & Fragment Monetization
 
-1. **Memory:** Shared encrypted local store checked against workspace files in `<2 ms`.
-2. **Rules:** Deterministic checks **outside** the LLM gate writes, secrets, and dangerous tools.
-3. **Tamper-Evident History:** Every 20s Nektar timestamps an anonymous 32-byte hash to public Hubs (`--offline` disables).
-4. **\$0 & Plain-Text Exit:** MIT-licensed locally; zero account or wallet. Export Markdown/Obsidian anytime; receipts verify 100% offline.
+*"What does Nektar know at #500 vs #5?"* — **Compounding graphs, zero vendor harvesting:**
+
+- **Session `#5 → #500` (Local):** Verified fixes, **Ruled-Out** cards, and **Rules** extend an append-only graph. Session #500 skips 495 dead-ends with smaller prompts.
+- **Customer `#5 → #500` (Commerce):** Authors monetize verified **Fragments** via addressed **Memory-Packs** (preserving blinded payment commitments and author lineage across resales) or expiring **Handoff Keys** licensing encrypted `(Domain, Zone, Epoch)` slices where epoch rotation cuts off future updates. Payment rails stay decoupled; daily UX stays wallet-free.
 
 ## 3. Why Not Just…?
 
 | Alternative | Strength | Gap Nektar Closes |
 |---|---|---|
-| **Built-in IDE memory** | Zero vendor setup | Siloed per app; no drift check; LLM decides trust. |
-| **Cloud memory APIs** | Hosted SaaS retrieval | External servers; probabilistic only; no tool gate. |
-| **Plain `MEMORY.md` / Obsidian** | Readable git files | No staleness signal; plaintext secrets; overwritable. |
-| **Prompt evals & filters** | Scores model behavior | Never protects persistent state or shell tools underneath. |
+| **Cloud memory APIs** | Hosted storage | Unverified summaries; vendor holds data; zero tool gate. |
+| **Big context windows** | Zero curation | Higher latency and bills; stale transcripts rot. |
+| **IDE `MEMORY.md`** | Built in | Siloed; plaintext secrets; overwritable by injection. |
+| **Prompt filters** | Scores outputs | Model judgement never guards state or shell tools. |
 
 ## 4. Non-Goals & Honesty
 
-- **One product:** Never split IDE agents and 24/7 assistants.
-- **Memory-first calm UX:** Daily value is recall, drift hygiene, and secret safety (~50×/day), not popups (~1×/day).
-- **Quarantined billing:** Paid **Live Oracles** stay in creator screens; free flows never prompt for wallets. Crypto-banking and `.zip` sales remain deleted.
-- **Recorded, not omniscient:** Proofs show *recorded + unaltered + derivable from locked Rules* — never external truth or LLM internals (`PROVEN` / `DENIED` / `UNPROVABLE`).
+- **Zero harvesting:** Never uploads **Context** or **Vault** notes to a vendor cloud.
+- **Wallet-free daily UX:** \$0 MIT local store with Markdown exit; `.zip` sales and crypto-banking stay deleted.
+- **Recorded, not omniscient:** 20s ledger **Timestamping** (`--offline` disables) and offline proofs verify *recorded + unaltered + derivable* — never external truth (`PROVEN` / `DENIED` / `UNPROVABLE`).
 
 ## 5. Canonical Glossary
 
-Orthogonal coordinates: **Space** (*project*) and **Access Zone** (*read clearance*). Never mix them, never print raw wire numbers in UI copy, and keep **`Vault`** separated from the AI Memory feed.
+Orthogonal coordinates: **Space** (*project*) and **Access Zone** (*clearance*). Never mix them, print wire numbers, or leak **`Vault`** into AI recall.
 
-| Term | Plain-English Meaning |
+| Term | Meaning |
 |---|---|
-| **Memory** | Single encrypted local store shared by connected agents. |
-| **Fragment (`space#seq`)** | Immutable, content-hashed truth unit linked by revision edges. |
-| **Read-Only Projection** | One-way Markdown/Obsidian export — never authoritative over fragments. |
-| **Rules** | Deterministic facts and policies enforced outside the LLM. |
-| **Space / Domain** | **Space** = project namespace (`"finance"`); **Domain** = topic (`"billing"`). |
-| **Access Zones** | **`Context`** (private local agents + inline human edits) · **`Public`** (shareable + un-overridable base bans) · **`Vault`** (separated `> [!LOCK]` & `bsecret://` owner-only secrets). |
-| **Drift check** | `<2 ms` verification of cited files before recall. |
-| **Handoff Key** | Expiring scoped key opening one `(Space, Domain, Zone, Epoch)` slice without the master key. |
-| **Secret Door** | Swaps inline keys into `{{NAME}}` placeholders unlocked only in RAM. |
-| **Timestamping / Device sync** | **Timestamping** = 32-byte history hash; **Device sync** = opt-in E2EE sync across your machines. |
-| **Proof Bundle / Memory-Pack** | Offline `.receipt.json` / `nektar-lawbook/json` verdict vs signed `Public` `MemoryPacket` transfer. |
-| **Live Oracle** | Optional creator pay-per-answer endpoint keeping raw Memory local. |
+| **Memory** | Active local knowledge graph shared across agents. |
+| **Fragment (`space#seq`)** | Immutable, hashed truth unit linked by revision edges. |
+| **Ruled-Out Card** | Dead-end record stopping agents from repeating failed tries. |
+| **Read-Only Projection** | One-way Markdown export — never authoritative over fragments. |
+| **Rules** | Deterministic policies enforced outside the LLM. |
+| **Space / Domain** | **Space** = project (`"finance"`); **Domain** = topic (`"billing"`). |
+| **Access Zones** | **`Context`** (private agents + human edits) · **`Public`** (shareable + base bans) · **`Vault`** (isolated `> [!LOCK]` & `bsecret://` secrets). |
+| **Drift check** | `<2 ms` file and symbol check before recall. |
+| **Handoff Key** | Expiring key opening one `(Space, Domain, Zone, Epoch)` slice. |
+| **Memory-Pack** | Addressed signed `Public` bundle preserving lineage and blinded payment commitments. |
+| **Secret Door** | Swaps inline keys into `{{NAME}}` placeholders unlocked in RAM. |
+| **Timestamping / Device sync** | **Timestamping** = 32-byte root on the ledger of record; **Device sync** = E2EE machine sync. |
 | **`PROVEN` / `DENIED` / `UNPROVABLE`** | Derivable / blocked by base `Public` ban / not derivable (hard silence). |

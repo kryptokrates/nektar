@@ -143,22 +143,33 @@ func (a *App) handleHubsDirectory(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleJoinHost(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		URL string `json:"url"`
+		URL  string `json:"url"`
+		Host string `json:"host"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	hubURL, discovered, err := a.disc.JoinHost(r.Context(), in.URL)
+	target := firstNonEmpty(strings.TrimSpace(in.URL), strings.TrimSpace(in.Host))
+	hubURL, discovered, err := a.disc.JoinHost(r.Context(), target)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": hubURL, "discovered": discovered})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": hubURL, "joinedHub": hubURL, "discovered": discovered})
 }
 
 func (a *App) handleLeaveHost(w http.ResponseWriter, r *http.Request) {
-	u := strings.TrimSpace(r.URL.Query().Get("url"))
+	u := firstNonEmpty(strings.TrimSpace(r.URL.Query().Get("url")), strings.TrimSpace(r.URL.Query().Get("host")))
+	if u == "" && r.Body != nil && r.Body != http.NoBody {
+		var in struct {
+			URL  string `json:"url"`
+			Host string `json:"host"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in) == nil {
+			u = firstNonEmpty(strings.TrimSpace(in.URL), strings.TrimSpace(in.Host))
+		}
+	}
 	if err := a.disc.LeaveHost(u); err != nil { //nolint:contextcheck // discovery.LeaveHost has no context parameter
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

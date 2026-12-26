@@ -625,12 +625,14 @@ func parseLocalFreezePaths(raw string) []string {
 }
 
 func loadDisciplineConfig(dataDir string) localDisciplineConfig {
-	var resp struct {
-		OK         bool                  `json:"ok"`
-		Discipline localDisciplineConfig `json:"discipline"`
-	}
-	if u, tok := hostGWEndpoint(); cli.FetchDaemonDiscipline(u, tok, &resp) && resp.OK {
-		return resp.Discipline
+	if strings.TrimSpace(dataDir) == "" && os.Getenv("NEKTAR_ISOLATED_DAEMON") != "1" {
+		var resp struct {
+			OK         bool                  `json:"ok"`
+			Discipline localDisciplineConfig `json:"discipline"`
+		}
+		if u, tok := hostGWEndpoint(); cli.FetchDaemonDiscipline(u, tok, &resp) && resp.OK {
+			return resp.Discipline
+		}
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		return localDisciplineConfig{}
@@ -643,8 +645,10 @@ func loadDisciplineConfig(dataDir string) localDisciplineConfig {
 	return rt.mem.LoadDisciplineConfig()
 }
 func saveDisciplineConfig(dataDir string, cfg localDisciplineConfig) error {
-	if u, tok := hostGWEndpoint(); cli.PostDaemonDiscipline(u, tok, cfg) {
-		return nil
+	if strings.TrimSpace(dataDir) == "" && os.Getenv("NEKTAR_ISOLATED_DAEMON") != "1" {
+		if u, tok := hostGWEndpoint(); cli.PostDaemonDiscipline(u, tok, cfg) {
+			return nil
+		}
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		return errors.New("live daemon not running — start with `nektar up` to commit discipline fragment")

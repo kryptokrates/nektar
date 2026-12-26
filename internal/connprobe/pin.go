@@ -1,6 +1,7 @@
 package connprobe
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"

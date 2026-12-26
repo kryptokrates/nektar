@@ -15,7 +15,7 @@ import (
 // --- Extended Operator MCP Input Structs (`network`, `node`, `security`) ---
 
 type MCPNetworkInput struct {
-	Action  string `json:"action" jsonschema:"peers|joinHub|leaveHub|handleClaim|handleShow|handleResolve"`
+	Action  string `json:"action" jsonschema:"peers|hubs|probeHub|joinHub|leaveHub|handleClaim|handleShow|handleResolve"`
 	Hub     string `json:"hub,omitempty" jsonschema:"Hub domain or origin URL"`
 	Handle  string `json:"handle,omitempty" jsonschema:"Handle name or <name>@<domain>"`
 	Domain  string `json:"domain,omitempty" jsonschema:"Handle domain"`
@@ -90,8 +90,10 @@ type MCPSecurityInput struct {
 func (tb *Toolbox) ExecNetworkMECE(ctx context.Context, in MCPNetworkInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	switch action {
-	case "", "peers":
+	case "", "peers", "hubs":
 		return tb.ExecPeersWithInput(ctx, PeersToolInput{Refresh: in.Refresh})
+	case "probehub", "canary":
+		return tb.ExecPeersWithInput(ctx, PeersToolInput{Refresh: true})
 	case "joinhub":
 		return tb.ExecPeersWithInput(ctx, PeersToolInput{JoinHub: in.Hub})
 	case "leavehub":

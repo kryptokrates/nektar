@@ -1,13 +1,14 @@
 ---
 name: nektar-release
 description: >-
-  Run the ordered 5-repository release or non-tag push workflow, zero-CGO Windows
+  Run the ordered 4-repository release or non-tag push workflow, zero-CGO Windows
   hot-swap, and live Mainnet verification for nektar-core, nektar-memory, nektar,
-  nektar-hermes, and nektar-obsidian. Use when cutting a vX.Y.Z release, pinning
-  and pushing cross-repo changes, bumping plugin versions, or hot-swapping daemons.
+  and nektar-obsidian (nektar-hermes is retired; Hermes connects directly to nektar).
+  Use when cutting a vX.Y.Z release, pinning and pushing cross-repo changes, bumping
+  plugin versions, or hot-swapping daemons.
 ---
 
-# Nektar 5-Repo Release, Push & Live Hot-Swap Runbook
+# Nektar 4-Repo Release, Push & Live Hot-Swap Runbook
 
 Follow this exact order so standalone `go.mod` builds pass GitHub Actions (`GOWORK=off`).
 On Windows PowerShell 5.1, chain commands with `;` and check `$LASTEXITCODE` (never `&&` or `||`).
@@ -31,8 +32,7 @@ On Windows PowerShell 5.1, chain commands with `;` and check `$LASTEXITCODE` (ne
    - `site/index.html` (install/version references)
 
 ## 2b. Verify Sibling Non-Go Repos (if changed)
-1. **`../nektar-hermes`:** run `py.exe -m unittest` and `node --check install.mjs`.
-2. **`../nektar-obsidian`:** run `npm test` and `npm run build`.
+1. **`../nektar-obsidian`:** run `npm test` and `npm run build`. *(Note: `../nektar-hermes` is retired — Hermes talks directly to `nektar` via `mcp_servers.nektar` and native `config.yaml` shell hooks.)*
 
 ## 3. Standalone Verification & Secret Preflight (`GOWORK=off`)
 1. Run `golangci-lint run --allow-parallel-runners --new-from-rev=origin/master ./...` in both Go consumer repos (`0 issues.` required).
@@ -45,5 +45,5 @@ On Windows PowerShell 5.1, chain commands with `;` and check `$LASTEXITCODE` (ne
 3. Verify live: `nektar version`, `nektar-memory version`, `nektar ops backup now`, `nektar ops backup status`, `nektar hub canary --json`, and `nektar doctor`.
 
 ## 5. Tag/Push & Post-Push Concurrent-Diff Check
-1. Push `../nektar-memory`, `nektar`, `../nektar-hermes`, and `../nektar-obsidian` (add `--tags` only when cutting a release).
-2. Run `git status --short` and `git rev-list --left-right --count origin/master...HEAD` across all 5 repos. If unexpected uncommitted files appear from a concurrent session, **never revert or push them** — report them cleanly.
+1. Push `../nektar-memory`, `nektar`, and `../nektar-obsidian` (add `--tags` only when cutting a release).
+2. Run `git status --short` and `git rev-list --left-right --count origin/master...HEAD` across all 4 active repos. If unexpected uncommitted files appear from a concurrent session, **never revert or push them** — report them cleanly.

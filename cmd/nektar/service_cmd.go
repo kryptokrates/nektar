@@ -313,7 +313,7 @@ func stopWindowsUserDaemon(opts serviceInstallOpts) {
 		}
 	}
 	_ = stopMemoryCompanionDaemon(info.DataDir)
-	_ = os.Remove(server.DaemonInfoPath(info.DataDir))
+	server.RemoveDaemonInfoForPID(info.DataDir, info.PID)
 }
 
 func cmdService(args []string) error {

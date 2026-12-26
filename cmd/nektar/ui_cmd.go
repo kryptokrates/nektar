@@ -92,6 +92,12 @@ func resolveLocalAppEndpoints(dataDir, effNet string) localapp.Endpoints {
 	if info, ok := detectDaemon(dataDir, effNet); ok && info != nil {
 		jURL, jTok = info.URL, resolveLiveOperatorToken(info)
 	}
+	if jTok == "" {
+		resolvedDir := resolveMemoryDataDir(dataDir, effNet)
+		if rawOp, err := os.ReadFile(filepath.Join(filepath.Clean(resolvedDir), "operator-token")); err == nil { //nolint:gosec // fixed local operator-token file
+			jTok = strings.TrimSpace(string(rawOp))
+		}
+	}
 	return localapp.Endpoints{
 		JudgeURL:    jURL,
 		JudgeToken:  jTok,
@@ -132,10 +138,10 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		selfExe, _ := os.Executable()
 		if comp := ensureMemoryCompanionDaemon(ctx, selfExe, info, bgOpts, false); comp != nil && comp.Running {
 			reconcileInstalledClientsBackground(info.DataDir)
-			return "Memory & Rules engines running", nil
+			return "Nektar background service running", nil
 		}
 		reconcileInstalledClientsBackground(info.DataDir)
-		return "Rules engine running", nil
+		return "Nektar service running", nil
 	}
 	cfg.StopEngines = func(ctx context.Context) (string, error) {
 		stopArgs := []string{"down"}
@@ -148,7 +154,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		if _, err := runSelfCLICaptured(ctx, stopArgs...); err != nil {
 			return "", err
 		}
-		return "Stopped Memory & Rules background engines", nil
+		return "Stopped Nektar background service", nil
 	}
 	cfg.ConnectAgent = func(ctx context.Context, agentID string) (string, error) {
 		setupArgs := []string{"setup", "--json"}

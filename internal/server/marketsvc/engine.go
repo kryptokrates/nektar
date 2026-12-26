@@ -1,7 +1,6 @@
 package marketsvc
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,11 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -23,9 +18,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/protocol"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/sysutil"
-	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
@@ -170,8 +163,7 @@ func (e *Engine) Overview(ctx context.Context, spaceFilter string) (*OverviewRes
 	e.mu.Lock()
 	st := e.loadStateLocked()
 	now := time.Now().Unix()
-	changed := reconcileLocalListings(&st, rep, hosts, now)
-	if changed {
+	if reconcileLocalListings(&st, rep, hosts, now) {
 		_ = e.saveStateLocked(st)
 	}
 	e.mu.Unlock()
@@ -267,10 +259,6 @@ func (e *Engine) buildDiscoveredOffers(
 		if sp != "" && !strings.EqualFold(meta.Space, sp) && !slices.ContainsFunc(o.Domains, func(d string) bool { return strings.EqualFold(d, sp) }) {
 			continue
 		}
-		handle := meta.SellerHandle
-		if handle == "" {
-			handle = e.resolvePeerHandle(o.Pub)
-		}
 		out = append(out, MarketListingRecord{
 			OfferID:          o.OfferID,
 			ProductKind:      meta.ProductKind,
@@ -288,8 +276,7 @@ func (e *Engine) buildDiscoveredOffers(
 			ChirpURL:         o.ChirpURL,
 			BboxOffice:       firstNonEmpty(meta.BboxOffice, o.BboxOffice),
 			SellerPubHex:     strings.ToLower(o.Pub),
-			SellerHandle:     handle,
-			IsMine:           false,
+			SellerHandle:     firstNonEmpty(meta.SellerHandle, e.resolvePeerHandle(o.Pub)),
 			Purchased:        purchSet[o.OfferID],
 			ConfirmedHubs:    rep.OfferHubs[o.OfferID],
 			MissingHubs:      rep.OfferMissing[o.OfferID],
@@ -304,16 +291,10 @@ func (e *Engine) buildDiscoveredOffers(
 // Publish runs a zero-Vault Shared-vs-Private preview (`DryRun=true`) or mints and publishes a funded
 // `1bsv` OfferAd carrier for exact `space#seq` fragments (`MemoryPacket`) or an epoch `KeyRing` pass.
 func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRecord, error) {
-	sp := strings.TrimSpace(in.Space)
-	if sp == "" {
-		sp = "personal"
-	}
-	kind := strings.ToLower(strings.TrimSpace(in.ProductKind))
-	if kind == "" {
-		kind = bstack.MarketProductMemoryPacket
-	}
+	sp := firstNonEmpty(strings.TrimSpace(in.Space), "personal")
+	kind := firstNonEmpty(strings.ToLower(strings.TrimSpace(in.ProductKind)), bstack.MarketProductMemoryPacket)
 	if kind != bstack.MarketProductMemoryPacket && kind != bstack.MarketProductKeyRingPass {
-		return nil, fmt.Errorf("market publish: unsupported productKind %q (expected memory_packet or keyring_pass)", in.ProductKind)
+		return nil, fmt.Errorf("market publish: unsupported productKind %q", in.ProductKind)
 	}
 	selfPub, selfHandle, netName := e.selfIdentity()
 	if selfPub == "" {
@@ -347,16 +328,13 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 		ttlHours = 168
 	}
 	exp := now.Add(time.Duration(ttlHours) * time.Hour)
-	doms := cleanDomainList(in.Domains, sp)
-	offerID := buildDeterministicOfferID(selfPub, sp, kind, built.fragments, in.MinEpoch, in.MaxEpoch)
-
 	rec := &MarketListingRecord{
-		OfferID:          offerID,
+		OfferID:          buildDeterministicOfferID(selfPub, sp, kind, built.fragments, in.MinEpoch, in.MaxEpoch),
 		ProductKind:      kind,
 		Title:            built.title,
 		Summary:          built.summary,
 		Space:            sp,
-		Domains:          doms,
+		Domains:          cleanDomainList(in.Domains, sp),
 		Tags:             in.Tags,
 		PriceSats:        in.PriceSats,
 		Fragments:        built.fragments,
@@ -382,7 +360,6 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 		rec.KeyRingJSON = ""
 		return rec, nil
 	}
-
 	if err := e.storeAndBroadcastListing(ctx, rec, meta, saleOfferJSON, netName, exp); err != nil {
 		return nil, err
 	}
@@ -431,12 +408,9 @@ func (e *Engine) storeAndBroadcastListing(
 	exp time.Time,
 ) error {
 	if rec.PacketBase64 != "" && e.mem != nil && e.mem.Objects() != nil {
-		rawPkt, err := base64.StdEncoding.DecodeString(rec.PacketBase64)
-		if err == nil && len(rawPkt) > 0 {
-			chirpURL, _, hashes, cErr := bstack.StoreChirpWithHashes(e.mem.Objects(), rawPkt)
-			if cErr == nil {
+		if rawPkt, err := base64.StdEncoding.DecodeString(rec.PacketBase64); err == nil && len(rawPkt) > 0 {
+			if chirpURL, _, hashes, cErr := bstack.StoreChirpWithHashes(e.mem.Objects(), rawPkt); cErr == nil {
 				rec.ChirpURL = chirpURL
-				// Pattern 10: Paid content stays encrypted/withheld until paid; only 0-sat drops are unauthenticated public CHIRP reads.
 				if rec.PriceSats == 0 && e.mem.DB() != nil {
 					hexes := make([]string, len(hashes))
 					for i, h := range hashes {
@@ -447,11 +421,9 @@ func (e *Engine) storeAndBroadcastListing(
 			}
 		}
 	}
-	pricingMode := "spot"
-	payloadFmt := "nektar-memory-packet"
+	pricingMode, payloadFmt := "spot", "nektar-memory-packet"
 	if rec.ProductKind == bstack.MarketProductKeyRingPass {
-		pricingMode = "subscription"
-		payloadFmt = "nektar-keyring"
+		pricingMode, payloadFmt = "subscription", "nektar-keyring"
 	}
 	desc := rec.Title
 	if len(desc) > 260 {
@@ -487,8 +459,7 @@ func (e *Engine) storeAndBroadcastListing(
 		return err
 	}
 	if e.disc != nil && e.mem != nil && e.mem.Chain() != nil && e.mem.Chain().WalletInterface() != nil {
-		tree := e.disc.CarrierTree(nil)
-		beef, outpoint, carrierTxID, mErr := tree.MintCarrier(ctx, payload)
+		beef, outpoint, carrierTxID, mErr := e.disc.CarrierTree(nil).MintCarrier(ctx, payload)
 		if mErr == nil {
 			rec.CarrierTxID = carrierTxID
 			rec.FundingTreeTxID, rec.FundingVout = splitOutpoint(outpoint)
@@ -521,7 +492,6 @@ func (e *Engine) Retract(ctx context.Context, offerID string) (*MarketListingRec
 	}
 	rec := st.Listings[idx]
 	e.mu.Unlock()
-
 	if rec.Status == "retracted" {
 		return &rec, nil
 	}
@@ -552,8 +522,7 @@ func (e *Engine) Retract(ctx context.Context, offerID string) (*MarketListingRec
 	now := time.Now().Unix()
 	e.mu.Lock()
 	st = e.loadStateLocked()
-	idx = slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == id })
-	if idx >= 0 {
+	if idx = slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == id }); idx >= 0 {
 		st.Listings[idx].Status = "retracted"
 		st.Listings[idx].RetractedAt = now
 		st.Listings[idx].ConfirmedHubs = nil
@@ -574,368 +543,15 @@ func (e *Engine) Retract(ctx context.Context, offerID string) (*MarketListingRec
 	_ = e.saveStateLocked(st)
 	e.mu.Unlock()
 
-	e.emitEvent("retracted", map[string]any{
-		"offerId":   rec.OfferID,
-		"fragments": collectRefStrings(rec.Fragments),
-		"sweepTxid": sweepTxID,
-	})
+	e.emitEvent("retracted", map[string]any{"offerId": rec.OfferID, "fragments": collectRefStrings(rec.Fragments), "sweepTxid": sweepTxID})
 	cp := rec
-	cp.PacketBase64 = ""
-	cp.KeyRingJSON = ""
+	cp.PacketBase64, cp.KeyRingJSON = "", ""
 	return &cp, nil
-}
-
-// Buy executes an atomic 1bsv purchase (or 0-sat claim), enforcing SpendGuard for AI agents,
-// auto-adopting the verified MemoryPacket / KeyRing, and recording exact money-flow provenance.
-func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
-	id := strings.TrimSpace(in.OfferID)
-	if id == "" {
-		return nil, errors.New("market buy: offerId is required")
-	}
-	target, err := e.resolveOfferForBuy(ctx, id, in.HubURL)
-	if err != nil {
-		return nil, err
-	}
-	if in.MaxPriceSats > 0 && target.PriceSats > in.MaxPriceSats {
-		return nil, fmt.Errorf("market buy: listing price %d sats exceeds maxPriceSats %d", target.PriceSats, in.MaxPriceSats)
-	}
-	if err := e.enforceSpendGuard(target.PriceSats, in.IsAgentCaller, "buy "+id); err != nil {
-		return nil, err
-	}
-
-	var payRes *nwallet.SendResult
-	if target.PriceSats > 0 {
-		if e.mem == nil || e.mem.Chain() == nil {
-			return nil, errors.New("market buy: wallet chain port required for paid purchase")
-		}
-		res, sErr := e.mem.Chain().Send(ctx, nwallet.SendArgs{
-			ToIdentityKey: target.SellerPubHex,
-			Satoshis:      target.PriceSats,
-			Description:   fmt.Sprintf("Nektar Market: %s (%s)", summarizeFragmentRefs(target), target.OfferID),
-		})
-		if sErr != nil {
-			return nil, fmt.Errorf("market buy payment failed: %w", sErr)
-		}
-		payRes = res
-		if e.mem.DB() != nil {
-			_ = e.mem.DB().RecordPayment(store.PaymentRecord{
-				Direction: store.PaymentDirOut,
-				Sats:      res.Satoshis,
-				Space:     firstNonEmpty(in.TargetSpace, target.Space, "personal"),
-				OfferID:   target.OfferID,
-				TxID:      res.TxID,
-				Kind:      store.PaymentKindPool,
-			})
-		}
-	}
-
-	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), target.Space, "adopted")
-	adopted, originOK := e.deliverAndAdoptListing(ctx, target, targetSpace)
-	now := time.Now().Unix()
-
-	var txid, dPrefix, dSuffix string
-	var feeSats uint64
-	status := "free"
-	evKind := "free_drop"
-	if payRes != nil {
-		txid = payRes.TxID
-		feeSats = payRes.FeeSats
-		dPrefix = payRes.DerivationPrefix
-		dSuffix = payRes.DerivationSuffix
-		status = "settled"
-		if target.ProductKind == bstack.MarketProductKeyRingPass {
-			evKind = "keyring_buy"
-		} else {
-			evKind = "fragment_buy"
-		}
-	}
-
-	purchasedCopy := *target
-	purchasedCopy.Purchased = true
-	purchasedCopy.AdoptedSpace = targetSpace
-	purchasedCopy.OriginVerified = originOK
-	purchasedCopy.PacketBase64 = ""
-	purchasedCopy.KeyRingJSON = ""
-
-	entry := MarketLedgerEntry{
-		ID:                 fmt.Sprintf("led-buy-%s-%d", target.OfferID, now),
-		AtUnix:             now,
-		Direction:          "out",
-		EventKind:          evKind,
-		Headline:           fmt.Sprintf("Acquired %s from %s", summarizeFragmentRefs(target), firstNonEmpty(target.SellerHandle, e.resolvePeerHandle(target.SellerPubHex))),
-		Space:              targetSpace,
-		FragmentRefs:       collectRefStrings(target.Fragments),
-		OfferID:            target.OfferID,
-		CounterpartyHandle: firstNonEmpty(target.SellerHandle, e.resolvePeerHandle(target.SellerPubHex)),
-		CounterpartyPubHex: target.SellerPubHex,
-		HubURL:             firstNonEmpty(in.HubURL, firstSliceItem(target.ConfirmedHubs)),
-		GrossSats:          target.PriceSats + feeSats,
-		FeeSats:            feeSats,
-		NetSats:            target.PriceSats,
-		Status:             status,
-		TxID:               txid,
-		DerivationPrefix:   dPrefix,
-		DerivationSuffix:   dSuffix,
-		ExpiresAt:          now + 7200,
-	}
-	if target.PriceSats == 0 {
-		entry.Direction = "self"
-	}
-
-	e.mu.Lock()
-	st := e.loadStateLocked()
-	st.Purchased = upsertListingByID(st.Purchased, purchasedCopy)
-	// Also credit local listing stats when testing self/loopback deals.
-	if idx := slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == target.OfferID }); idx >= 0 {
-		st.Listings[idx].Hits++
-		if target.PriceSats > 0 {
-			st.Listings[idx].SoldCount++
-			st.Listings[idx].EarnedSats += target.PriceSats
-		}
-	}
-	st.History = prependHistory(st.History, entry)
-	_ = e.saveStateLocked(st)
-	e.mu.Unlock()
-
-	e.emitEvent("bought", map[string]any{
-		"offerId":      target.OfferID,
-		"fragments":    collectRefStrings(target.Fragments),
-		"sellerHandle": entry.CounterpartyHandle,
-		"hubUrl":       entry.HubURL,
-		"sats":         target.PriceSats,
-		"feeSats":      feeSats,
-		"txid":         txid,
-		"adopted":      adopted,
-	})
-	return map[string]any{
-		"ok":          true,
-		"listing":     purchasedCopy,
-		"ledgerEntry": entry,
-		"adopted":     adopted,
-	}, nil
-}
-
-type preparedArtifact struct {
-	title       string
-	summary     string
-	fragments   []bstack.ListedFragmentRef
-	shared      []MarketPreviewItem
-	keptPrivate []MarketPreviewItem
-	packetB64   string
-	keyRingJSON string
-}
-
-func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind string, in PublishInput) (*preparedArtifact, error) {
-	if kind == bstack.MarketProductKeyRingPass {
-		return e.prepareKeyRingArtifact(ctx, space, in)
-	}
-	shareReq := map[string]any{
-		"space":      space,
-		"seq":        in.Seq,
-		"title":      strings.TrimSpace(in.Title),
-		"dryRun":     in.DryRun,
-		"wholeSpace": in.Seq == 0 && len(in.Seqs) == 0,
-	}
-	var shareOut struct {
-		SourceSpace      string              `json:"sourceSpace"`
-		SourceSeq        int64               `json:"sourceSeq"`
-		SharedSeq        int64               `json:"sharedSeq"`
-		Title            string              `json:"title"`
-		QualityTier      string              `json:"qualityTier"`
-		Shared           []MarketPreviewItem `json:"shared"`
-		KeptPrivate      []MarketPreviewItem `json:"keptPrivate"`
-		SanitizedMD      string              `json:"sanitizedMarkdown"`
-		PacketBase64     string              `json:"packetBase64"`
-		SecretsScrubbed  int                 `json:"secretsScrubbed"`
-		LockedBlocksKept int                 `json:"lockedBlocksKept"`
-	}
-	if err := e.callCompanionJSON(ctx, http.MethodPost, "/v1/share", shareReq, &shareOut); err != nil {
-		return nil, fmt.Errorf("market publish preview via memory companion: %w", err)
-	}
-	seq := uint64(max(in.Seq, max(shareOut.SourceSeq, 1))) // #nosec G115 -- clamped >= 1
-	title := firstNonEmpty(strings.TrimSpace(in.Title), strings.TrimSpace(shareOut.Title), fmt.Sprintf("%s#%d", space, seq))
-	badge := firstNonEmpty(strings.TrimSpace(shareOut.QualityTier), "verify_pass")
-	previewLine := extractCleanTeaser(shareOut.SanitizedMD)
-	frags := []bstack.ListedFragmentRef{{
-		Ref:         fmt.Sprintf("%s#%d", space, seq),
-		Space:       space,
-		Seq:         seq,
-		Title:       title,
-		Kind:        "fix",
-		ProofBadge:  badge,
-		Preview:     previewLine,
-		AccessLevel: 0,
-	}}
-	for _, extraSeq := range in.Seqs {
-		if extraSeq <= 0 || uint64(extraSeq) == seq {
-			continue
-		}
-		uSeq := uint64(extraSeq)
-		frags = append(frags, bstack.ListedFragmentRef{
-			Ref:         fmt.Sprintf("%s#%d", space, uSeq),
-			Space:       space,
-			Seq:         uSeq,
-			Title:       fmt.Sprintf("%s#%d", space, uSeq),
-			Kind:        "note",
-			ProofBadge:  badge,
-			AccessLevel: 0,
-		})
-	}
-	return &preparedArtifact{
-		title:       title,
-		summary:     previewLine,
-		fragments:   frags,
-		shared:      shareOut.Shared,
-		keptPrivate: shareOut.KeptPrivate,
-		packetB64:   shareOut.PacketBase64,
-	}, nil
-}
-
-func (e *Engine) prepareKeyRingArtifact(ctx context.Context, space string, in PublishInput) (*preparedArtifact, error) {
-	minE := max(in.MinEpoch, 1)
-	maxE := in.MaxEpoch
-	if maxE < minE {
-		maxE = minE + 4
-	}
-	title := firstNonEmpty(strings.TrimSpace(in.Title), fmt.Sprintf("%s · Live Epoch %d–%d Pass", space, minE, maxE))
-	var krJSON string
-	if !in.DryRun {
-		var krOut map[string]any
-		err := e.callCompanionJSON(ctx, http.MethodPost, "/v1/spaces/"+url.PathEscape(space)+"/keyring", map[string]any{
-			"space":      space,
-			"publicOnly": true,
-			"minEpoch":   minE,
-			"maxEpoch":   maxE,
-		}, &krOut)
-		if err == nil {
-			if raw, mErr := json.Marshal(krOut["keyRing"]); mErr == nil {
-				krJSON = string(raw)
-			}
-		} else if e.mem != nil {
-			if kr, iErr := e.mem.IssueOwnerKeyRing(ctx, space, minE, maxE, []int{0}, nil); iErr == nil {
-				if raw, mErr := json.Marshal(kr); mErr == nil {
-					krJSON = string(raw)
-				}
-			}
-		}
-	}
-	return &preparedArtifact{
-		title:   title,
-		summary: fmt.Sprintf("Epoch-bounded KeyRing [%d..%d] (Public level only; O(1) revocation on RotateEpoch)", minE, maxE),
-		fragments: []bstack.ListedFragmentRef{{
-			Ref:         fmt.Sprintf("%s#E%d..E%d", space, minE, maxE),
-			Space:       space,
-			Seq:         minE,
-			Title:       title,
-			Kind:        "keyring",
-			ProofBadge:  fmt.Sprintf("E%d..E%d", minE, maxE),
-			AccessLevel: 0,
-		}},
-		shared: []MarketPreviewItem{{
-			Kind:  "keyring_scope",
-			Label: fmt.Sprintf("Public fragments in %q across Epochs %d..%d", space, minE, maxE),
-		}},
-		keptPrivate: []MarketPreviewItem{{
-			Kind:  "vault_isolated",
-			Label: "All Context (level 25) and Vault ([!LOCK] / bsecret:// level 80) keys excluded mathematically",
-		}},
-		keyRingJSON: krJSON,
-	}, nil
-}
-
-func (e *Engine) callCompanionJSON(ctx context.Context, method, relPath string, reqBody any, out any) error {
-	e.mu.Lock()
-	baseURL := e.companionURL
-	e.mu.Unlock()
-	_, _, netName := e.selfIdentity()
-	if baseURL == "" {
-		baseURL = strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
-	}
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:18422"
-		if netName == "testnet" || netName == "test" {
-			baseURL = "http://127.0.0.1:18432"
-		}
-	}
-	if !sysutil.IsLoopbackEndpointURL(baseURL) {
-		return errors.New("refusing non-loopback memory companion URL")
-	}
-	var bodyReader io.Reader
-	if reqBody != nil {
-		raw, err := json.Marshal(reqBody)
-		if err != nil {
-			return err
-		}
-		bodyReader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(baseURL, "/")+relPath, bodyReader) //nolint:gosec // G704: strictly loopback companion URL verified above
-	if err != nil {
-		return err
-	}
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if tok := e.readCompanionToken(netName); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := e.httpClient.Do(req) //nolint:gosec // G704: strictly loopback companion URL verified above
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("companion HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawResp)))
-	}
-	if out != nil && len(rawResp) > 0 {
-		return json.Unmarshal(rawResp, out)
-	}
-	return nil
-}
-
-func (e *Engine) readCompanionToken(netName string) string {
-	for _, k := range []string{"NEKTAR_MEMORY_TOKEN", "NEKTAR_HTTP_TOKEN"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v
-		}
-	}
-	dir := strings.TrimSpace(e.dataDir)
-	if dir == "" && e.mem != nil && e.mem.Chain() != nil {
-		dir = e.mem.Chain().DataDir()
-	}
-	if dir == "" {
-		dir = protocol.ProfileDataDir("", protocol.ResolveEffectiveNetwork(netName, ""))
-	}
-	for _, candidate := range []string{
-		filepath.Join(dir, "memory", "http-token"),
-		filepath.Join(dir, "http-token"),
-	} {
-		if raw, err := os.ReadFile(filepath.Clean(candidate)); err == nil {
-			if tok := strings.TrimSpace(string(raw)); tok != "" {
-				return tok
-			}
-		}
-	}
-	return ""
-}
-
-func (e *Engine) signMarketArtifact(ctx context.Context, artifact bstack.SignedCBORArtifact) (string, error) {
-	if e.mem != nil && e.mem.Chain() != nil && e.mem.Chain().WalletInterface() != nil {
-		return bstack.SignArtifactWithWallet(ctx, e.mem.Chain().WalletInterface(), artifact)
-	}
-	return "", errors.New("BRC-100 wallet interface unavailable for signing market artifact")
 }
 
 func buildDeterministicOfferID(pub, space, kind string, frags []bstack.ListedFragmentRef, minE, maxE uint64) string {
 	var b strings.Builder
-	b.WriteString(pub)
-	b.WriteByte('|')
-	b.WriteString(space)
-	b.WriteByte('|')
-	b.WriteString(kind)
+	b.WriteString(pub + "|" + space + "|" + kind)
 	for _, f := range frags {
 		b.WriteString(fmt.Sprintf("|%s#%d", f.Space, f.Seq))
 	}

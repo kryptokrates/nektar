@@ -212,3 +212,47 @@ func TestRunStdioBridgeReconnectKeepsDockedClientClearance(t *testing.T) {
 		t.Fatalf("reconnect bearer = %q, want re-derived client dock token %q", gotTok, wantTok)
 	}
 }
+
+func TestDetectLiveDaemonSelfHealsMissingDaemonJSONFromInstanceLock(t *testing.T) {
+	dir := t.TempDir()
+	const livePID = 42424
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/health" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pid": livePID, "network": "main"})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	// Write daemon.json for livePID and verify RemoveDaemonInfoForPID with an older PID leaves it intact.
+	if err := WriteDaemonInfo(dir, DaemonInfo{PID: livePID, URL: srv.URL, Network: "main", DataDir: dir, AuthToken: "op-tok-live"}); err != nil {
+		t.Fatal(err)
+	}
+	RemoveDaemonInfoForPID(dir, 11111)
+	if _, err := os.Stat(DaemonInfoPath(dir)); err != nil {
+		t.Fatalf("RemoveDaemonInfoForPID with stale PID deleted live daemon.json: %v", err)
+	}
+
+	// Simulate missing daemon.json while instance.lock + operator-token + /v1/health remain live.
+	_ = os.Remove(DaemonInfoPath(dir))
+	listenHostPort := strings.TrimPrefix(srv.URL, "http://")
+	lockJSON, _ := json.Marshal(map[string]any{"pid": livePID, "startedAt": 1700000000, "listen": listenHostPort})
+	if err := os.WriteFile(filepath.Join(dir, "instance.lock"), lockJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "operator-token"), []byte("op-tok-healed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	info, ok := DetectLiveDaemon(dir)
+	if !ok || info == nil {
+		t.Fatal("expected DetectLiveDaemon to self-heal from instance.lock + /v1/health")
+	}
+	if info.PID != livePID || info.AuthToken != "op-tok-healed" || info.Network != "main" {
+		t.Fatalf("unexpected healed DaemonInfo: %+v", info)
+	}
+	if _, err := os.Stat(DaemonInfoPath(dir)); err != nil {
+		t.Fatalf("expected daemon.json to be rewritten on self-heal: %v", err)
+	}
+}

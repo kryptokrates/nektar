@@ -517,12 +517,7 @@ func cmdStop(args []string) error {
 			_ = p.Kill()
 		}
 	}
-	_ = os.Remove(server.DaemonInfoPath(info.DataDir))
-	if p := server.ActiveDaemonPointerPath(""); p != "" {
-		if raw, err := os.ReadFile(p); err == nil && strings.Contains(string(raw), fmt.Sprintf(`"pid": %d`, info.PID)) {
-			_ = os.Remove(p)
-		}
-	}
+	server.RemoveDaemonInfoForPID(info.DataDir, info.PID)
 	compPID := stopMemoryCompanionDaemon(info.DataDir)
 	if *verbose {
 		if compPID > 0 {

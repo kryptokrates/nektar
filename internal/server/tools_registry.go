@@ -16,6 +16,7 @@ import (
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/server/marketsvc"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
@@ -62,6 +63,7 @@ type Toolbox struct {
 	sessionAudit      *bstack.SessionAuditWriter
 	ensureOfferTunnel func(hubURL string)
 	freshness         *freshnessManager
+	market            *marketsvc.Engine
 	companionVerify   func(ctx context.Context, tok string) *judge.ReceiptVerification
 	mu                sync.RWMutex
 }
@@ -276,7 +278,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 	}
 	opOnly := []ToolSpec{
 		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and PolicyDAG authorization."},
-		{Name: "store", Profile: "operator", Description: "Live Pay-Per-Answer BRC-105 Oracle config, settlement stats, and metered channel status."},
+		{Name: "market", Profile: "operator", Description: "1bsv Fragment & Epoch KeyRing Market: publish, retract (L1 kill-switch), discover, buy, Wanted bounties, reclaim, and money-flow history."},
 	}
 	switch tb.profile {
 	case "strict-readonly", "readonly", "verify-only":
@@ -333,7 +335,9 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		"handle": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return callTypedTool(ctx, raw, tb.ExecHandle)
 		},
-		"store": tb.callStoreTool,
+		"market": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return callTypedTool(ctx, raw, tb.ExecMarketMCP)
+		},
 	}
 }
 

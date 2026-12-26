@@ -49,6 +49,7 @@ func (a *App) buildMux() http.Handler {
 		mux.HandleFunc("/chirp/v1/", bstack.ServeChirpObjectsHandler(a.mem.Objects(), a.mem.IsPublicChirp))
 	}
 	a.registerWalletRoutes(mux)
+	a.registerMarketRoutes(mux)
 
 	// 4. Hub, Policy, Autonomy, and Multi-Device Sync routes.
 	a.registerHubPolicyAndAutonomyRoutes(mux)

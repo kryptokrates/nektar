@@ -186,10 +186,6 @@ type MCPVerifyJudgeInput struct {
 	Force                bool            `json:"force,omitempty" jsonschema:"Bypass 5-minute freshness cache"`
 }
 
-type MCPStoreInput struct {
-	Action string `json:"action" jsonschema:"config"`
-}
-
 func isNonOperatorCaller(auth CallerAuth) bool {
 	return auth.IsCapabilityBearer || !auth.IsOperator
 }

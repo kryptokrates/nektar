@@ -14,17 +14,6 @@ import (
 
 const kvWalletLowAlertSats = "wallet_low_alert_sats_v1"
 
-// SellingSpaceItem joins one published paid offer with real settled earnings from `payments`.
-type SellingSpaceItem struct {
-	OfferID   string `json:"offerId"`
-	Space     string `json:"space"`
-	PriceSats uint64 `json:"priceSats"`
-	Answers   int    `json:"answers"`
-	Sats      uint64 `json:"sats"`
-	Active    bool   `json:"active"`
-	HubURL    string `json:"hubUrl,omitempty"`
-}
-
 func (a *App) registerWalletPaymentsRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/wallet/payments", a.withOperatorAuth(http.HandlerFunc(a.handleWalletPayments)))
 	mux.Handle("POST /v1/wallet/low-alert", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSetLowAlert)))

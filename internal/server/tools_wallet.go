@@ -311,18 +311,6 @@ func (tb *Toolbox) ExecWalletPayments(ctx context.Context, limit int) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	earnedBySpace := make(map[string]store.SpaceEarnings, len(sum.BySpace))
-	for _, se := range sum.BySpace {
-		earnedBySpace[se.Space] = se
-	}
-	selling := make([]SellingSpaceItem, 0)
-	for _, pol := range tb.mem.ListPublishedOfferPolicies() {
-		se := earnedBySpace[pol.Shard]
-		selling = append(selling, SellingSpaceItem{
-			OfferID: pol.OfferID, Space: pol.Shard, PriceSats: pol.VerdictPriceSats,
-			Answers: se.Answers, Sats: se.Sats, Active: true, HubURL: pol.HubURL,
-		})
-	}
 	var mounts []judge.TrustedOfferMount
 	hasPaidMounts := false
 	if tb.mem.OfferStore() != nil {
@@ -331,9 +319,9 @@ func (tb *Toolbox) ExecWalletPayments(ctx context.Context, limit int) (map[strin
 	}
 	bal, _ := tb.mem.Chain().Balance(ctx)
 	lowAlert := tb.readLowAlertSats()
-	activeWallet := bal.SpendableSats > 0 || bal.TotalSats > 0 || sum.CountIn > 0 || sum.CountOut > 0 || len(selling) > 0 || hasPaidMounts || lowAlert > 0
+	activeWallet := bal.SpendableSats > 0 || bal.TotalSats > 0 || sum.CountIn > 0 || sum.CountOut > 0 || hasPaidMounts || lowAlert > 0
 	return map[string]any{
-		"ok": true, "summary": sum, "payments": list, "selling": selling,
+		"ok": true, "summary": sum, "payments": list,
 		"mounts": mounts, "hasPaidMounts": hasPaidMounts, "lowAlertSats": lowAlert, "activeWallet": activeWallet,
 	}, nil
 }

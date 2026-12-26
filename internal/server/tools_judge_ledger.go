@@ -613,25 +613,6 @@ func (tb *Toolbox) execDeployRulebookAnchor(ctx context.Context, shard string, a
 	}
 }
 
-func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error) {
-	if err := requireOperatorForJudgeTool(ctx, "store"); err != nil {
-		return nil, err
-	}
-	if tb.verdictStore == nil {
-		return nil, errors.New("verdictstore is not initialized")
-	}
-	switch strings.ToLower(strings.TrimSpace(in.Action)) {
-	case "", "config":
-		return tb.verdictStore.ConfigSnapshot(), nil
-	default:
-		return nil, fmt.Errorf("unsupported store action %q (expected config)", in.Action)
-	}
-}
-
 func (tb *Toolbox) callAdjudicateTool(ctx context.Context, raw json.RawMessage) (any, error) {
 	return callTypedTool(ctx, raw, tb.ExecAdjudicate)
-}
-
-func (tb *Toolbox) callStoreTool(ctx context.Context, raw json.RawMessage) (any, error) {
-	return callTypedTool(ctx, raw, tb.ExecStore)
 }

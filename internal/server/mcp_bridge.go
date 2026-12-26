@@ -146,16 +146,22 @@ func WriteActiveDaemonPointer(home, dataDir string, info DaemonInfo) error {
 
 // RemoveDaemonInfo deletes <dataDir>/daemon.json (and active-daemon.json if owned by this PID) on clean exit.
 func RemoveDaemonInfo(dataDir string) {
-	removeDaemonFileIfOwned(DaemonInfoPath(dataDir))
+	RemoveDaemonInfoForPID(dataDir, os.Getpid())
+}
+
+// RemoveDaemonInfoForPID deletes <dataDir>/daemon.json and active-daemon.json only if owned by pid,
+// preventing a finishing `nektar down` from deleting a newly started daemon's pointer file.
+func RemoveDaemonInfoForPID(dataDir string, pid int) {
+	removeDaemonFileForPID(DaemonInfoPath(dataDir), pid)
 	if p := ActiveDaemonPointerPath(""); p != "" {
-		removeDaemonFileIfOwned(p)
+		removeDaemonFileForPID(p, pid)
 	}
 }
 
-func removeDaemonFileIfOwned(p string) {
+func removeDaemonFileForPID(p string, targetPID int) {
 	if b, err := os.ReadFile(p); err == nil {
 		var info DaemonInfo
-		if json.Unmarshal(b, &info) == nil && info.PID > 0 && info.PID != os.Getpid() {
+		if json.Unmarshal(b, &info) == nil && info.PID > 0 && targetPID > 0 && info.PID != targetPID {
 			return
 		}
 	}
@@ -211,9 +217,90 @@ func detectLiveDaemonAtFile(path string) (*DaemonInfo, bool) {
 	return &info, true
 }
 
-// DetectLiveDaemon reads <dataDir>/daemon.json and verifies GET /v1/health responds within 500ms.
+// DetectLiveDaemon reads <dataDir>/daemon.json and verifies GET /v1/health responds,
+// self-healing daemon.json from <dataDir>/instance.lock + operator-token if a prior `nektar down` raced.
 func DetectLiveDaemon(dataDir string) (*DaemonInfo, bool) {
-	return detectLiveDaemonAtFile(DaemonInfoPath(dataDir))
+	if info, ok := detectLiveDaemonAtFile(DaemonInfoPath(dataDir)); ok {
+		return info, true
+	}
+	return recoverLiveDaemonFromInstanceLock(dataDir)
+}
+
+func recoverLiveDaemonFromInstanceLock(dataDir string) (*DaemonInfo, bool) {
+	cleanDir := strings.TrimSpace(dataDir)
+	if cleanDir == "" || cleanDir == ":memory:" {
+		return nil, false
+	}
+	rawLock, err := os.ReadFile(filepath.Join(cleanDir, "instance.lock")) //nolint:gosec // local dataDir instance.lock
+	if err != nil {
+		return nil, false
+	}
+	var rec struct {
+		PID       int    `json:"pid"`
+		StartedAt int64  `json:"startedAt"`
+		Listen    string `json:"listen"`
+	}
+	if json.Unmarshal(rawLock, &rec) != nil || rec.PID <= 0 || strings.TrimSpace(rec.Listen) == "" {
+		return nil, false
+	}
+	baseURL := strings.TrimSpace(rec.Listen)
+	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		baseURL = "http://" + baseURL
+	}
+	if !sysutil.IsLoopbackEndpointURL(baseURL) {
+		return nil, false
+	}
+	hc := &http.Client{Timeout: 1500 * time.Millisecond}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, strings.TrimRight(baseURL, "/")+"/v1/health", nil)
+	if err != nil {
+		return nil, false
+	}
+	resp, err := hc.Do(req) //nolint:gosec // loopback-verified above
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	var health struct {
+		OK      bool   `json:"ok"`
+		PID     int    `json:"pid"`
+		Network string `json:"network"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&health) != nil || health.PID != rec.PID {
+		return nil, false
+	}
+	authTok := readTrimmedTokenFile(filepath.Join(cleanDir, "operator-token"))
+	dockTok := readTrimmedTokenFile(filepath.Join(cleanDir, "dock-token"))
+	if authTok == "" {
+		if ptr, ok := detectLiveDaemonAtFile(ActiveDaemonPointerPath("")); ok && ptr.PID == rec.PID {
+			authTok = ptr.AuthToken
+			if dockTok == "" {
+				dockTok = ptr.DockToken
+			}
+		}
+	}
+	info := DaemonInfo{
+		PID:       health.PID,
+		URL:       strings.TrimRight(baseURL, "/"),
+		Network:   health.Network,
+		DataDir:   filepath.Clean(cleanDir),
+		AuthToken: authTok,
+		DockToken: dockTok,
+		Token:     authTok,
+		StartedAt: rec.StartedAt,
+	}
+	_ = WriteDaemonInfo(cleanDir, info)
+	return &info, true
+}
+
+func readTrimmedTokenFile(p string) string {
+	raw, err := os.ReadFile(p) //nolint:gosec // local operator/dock token under dataDir
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // DetectAnyLiveDaemon finds the active Nektar daemon across preferredDir, ~/.nektar/active-daemon.json,

@@ -102,7 +102,7 @@ func BuildUnbroadcastBRC105PaymentWithMemo(
 	}
 
 	lockScript := script.Script(lockBytes)
-	tx, beef, feeSats, _, err := buyerChain.BuildFundedTxWithMeta(
+	tx, beef, feeSats, spendSats, err := buyerChain.BuildFundedTxWithMeta(
 		ctx,
 		[]*transaction.TransactionOutput{{Satoshis: sats, LockingScript: &lockScript}},
 		fmt.Sprintf("nektar BRC-105 verdict payment (%d sats)", sats),
@@ -115,7 +115,7 @@ func BuildUnbroadcastBRC105PaymentWithMemo(
 	var resID string
 	if sg := buyerChain.SpendGuard(); sg != nil {
 		var sgErr error
-		resID, sgErr = sg.Reserve(feeSats, sats)
+		resID, sgErr = sg.Reserve(feeSats, spendSats)
 		if sgErr != nil {
 			_ = buyerChain.AbortNoSend(ctx, txid)
 			return nil, sgErr
@@ -145,7 +145,9 @@ func BuildUnbroadcastBRC105PaymentWithMemo(
 		TxID:   txid,
 		Settle: func(sCtx context.Context) error {
 			if sg := buyerChain.SpendGuard(); sg != nil && resID != "" {
-				sg.CancelReservation(resID)
+				if cErr := sg.CommitReservation(resID, txid, feeSats, spendSats); cErr != nil {
+					return cErr
+				}
 				resID = ""
 			}
 			return buyerChain.MarkNoSendSubmitted(sCtx, txid)

@@ -37,17 +37,12 @@ func TestF1UnbroadcastPaymentZeroBurnOnAbortAndPayeeLedgerOnFulfill(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sellerDB.Close() })
-	sellerPort, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: sellerDir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sellerPort.Close() })
-	sellerMem, err := judge.New(sellerDB, sellerPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
+	sellerMem, err := judge.New(sellerDB, buyerPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sellerMem.Close() })
-	sellerPubHex, err := sellerPort.SigningPubKeyHex(ctx)
+	sellerPubHex, err := buyerPort.SigningPubKeyHex(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +50,10 @@ func TestF1UnbroadcastPaymentZeroBurnOnAbortAndPayeeLedgerOnFulfill(t *testing.T
 	balBefore, err := buyerPort.Balance(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var spentBefore uint64
+	if buyerPort.SpendGuard() != nil {
+		spentBefore, _, _, _ = buyerPort.SpendGuard().Stats()
 	}
 
 	// 1. Build unbroadcast BRC-105 payment -> reject preflight (HTTP 400) -> Abort() restores 100% of buyer's spendable sats & SpendGuard!
@@ -74,8 +73,8 @@ func TestF1UnbroadcastPaymentZeroBurnOnAbortAndPayeeLedgerOnFulfill(t *testing.T
 	}
 	if buyerPort.SpendGuard() != nil {
 		spentToday, _, _, _ := buyerPort.SpendGuard().Stats()
-		if spentToday != 0 {
-			t.Fatalf("expected 0 SpendGuard daily sats after Abort, got %d", spentToday)
+		if spentToday != spentBefore || buyerPort.SpendGuard().ReservedToday() != 0 {
+			t.Fatalf("expected 0 SpendGuard delta after Abort (was %d), got spent=%d reserved=%d", spentBefore, spentToday, buyerPort.SpendGuard().ReservedToday())
 		}
 	}
 

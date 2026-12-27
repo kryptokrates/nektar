@@ -68,18 +68,18 @@ func newFakeCompanionSpaceServer(t *testing.T, token string) (*fakeCompanionSpac
 					HeadCommit:  hd,
 					CommitCount: 1,
 					MaxLevel:    maxLvl,
-					CapsuleB64:  base64.StdEncoding.EncodeToString(raw),
+					PacketB64:  base64.StdEncoding.EncodeToString(raw),
 				},
 			})
 		case "/v1/sync/import":
 			var req struct {
 				Space              string `json:"space"`
-				CapsuleB64         string `json:"capsuleB64"`
+				PacketB64         string `json:"capsuleB64"`
 				IncludeLockedVault bool   `json:"includeLockedVault"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			fc.lastImportLocked = req.IncludeLockedVault
-			raw, _ := base64.StdEncoding.DecodeString(req.CapsuleB64)
+			raw, _ := base64.StdEncoding.DecodeString(req.PacketB64)
 			if fc.quarantineOnImport != "" {
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"ok":         true,

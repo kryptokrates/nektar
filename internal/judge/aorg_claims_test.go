@@ -395,9 +395,9 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 
 	// 2. Export .nkt Capsule from seller-sla and import into a pre-populated buyer Memory (shifting sequence numbers 1,2 -> 2,3!).
 	var capBuf strings.Builder
-	_, err = seller.ExportCapsuleStream(ctx, &capBuf, "seller-sla", "main", "", nil)
+	_, err = seller.ExportPacketStream(ctx, &capBuf, "seller-sla", "main", "", nil)
 	if err != nil {
-		t.Fatalf("ExportCapsuleStream: %v", err)
+		t.Fatalf("ExportPacketStream: %v", err)
 	}
 	buyer := newTestMemoryForChain(t)
 	if _, err := buyer.Remember(ctx, RememberInput{
@@ -503,8 +503,8 @@ func TestForeignCapsuleImportShiftedSupersedesDoesNotSelfSupersede(t *testing.T)
 	_ = r4
 
 	var buf strings.Builder
-	if _, err := seller.ExportCapsuleStream(ctx, &buf, "chaos-ha", "main", "", nil); err != nil {
-		t.Fatalf("ExportCapsuleStream: %v", err)
+	if _, err := seller.ExportPacketStream(ctx, &buf, "chaos-ha", "main", "", nil); err != nil {
+		t.Fatalf("ExportPacketStream: %v", err)
 	}
 
 	buyer := newTestMemoryForChain(t)

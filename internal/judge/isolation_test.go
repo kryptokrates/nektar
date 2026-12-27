@@ -76,16 +76,16 @@ func TestShardValidationAndPackVerificationHardening(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveChirp: %v", err)
 	}
-	capObj, err := memrepo.DecodeCapsule(packRaw)
+	capObj, err := memrepo.DecodeMemoryPacket(packRaw)
 	if err != nil {
-		t.Fatalf("DecodeCapsule: %v", err)
+		t.Fatalf("DecodeMemoryPacket: %v", err)
 	}
 
 	// Tamper fragment Data while keeping original HDP/Leaf -> capsule verification MUST fail closed!
 	tampered := *capObj
 	tampered.Fragments = append([]store.FragmentRecord(nil), capObj.Fragments...)
 	tampered.Fragments[0].Data = []byte("FORGED TEXT")
-	tamperedRaw, _ := memrepo.EncodeCapsule(&tampered)
+	tamperedRaw, _ := memrepo.EncodeMemoryPacket(&tampered)
 
 	db2, _ := store.Open(":memory:")
 	defer db2.Close()
@@ -116,7 +116,7 @@ func TestShardValidationAndPackVerificationHardening(t *testing.T) {
 		unsettled.Anchors[0].Settled = true
 		unsettled.Anchors[0].Beef = nil
 	}
-	unsettledRaw, _ := memrepo.EncodeCapsule(&unsettled)
+	unsettledRaw, _ := memrepo.EncodeMemoryPacket(&unsettled)
 	if _, err := mem2.ImportMemoryPacket(ctx, unsettledRaw, "imported-unsettled", memrepo.DefaultBranch, true, nil); err == nil {
 		t.Fatal("expected packet with stripped anchor BEEF to fail closed")
 	}

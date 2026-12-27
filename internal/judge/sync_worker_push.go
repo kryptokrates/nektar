@@ -391,10 +391,10 @@ func (w *SyncWorker) pushShardDelta(ctx context.Context, shard string) (bool, er
 		return false, nil
 	}
 
-	expRes, domains, rawCap, err := w.svc.ExportOwnerSyncCapsule(ctx, shard, "main", lastPushed)
+	expRes, domains, rawCap, err := w.svc.ExportOwnerSyncPacket(ctx, shard, "main", lastPushed)
 	if err != nil {
 		// If lastPushed commit no longer found (e.g. compaction), fall back to full export.
-		expRes, domains, rawCap, err = w.svc.ExportOwnerSyncCapsule(ctx, shard, "main", "")
+		expRes, domains, rawCap, err = w.svc.ExportOwnerSyncPacket(ctx, shard, "main", "")
 		if err != nil {
 			return false, fmt.Errorf("sync export %s: %w", shard, err)
 		}

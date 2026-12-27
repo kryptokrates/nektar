@@ -326,7 +326,7 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 		return "", nil, nil
 	}
 
-	impRes, err := w.svc.ImportOwnerSyncCapsule(ctx, capRaw, shard, domains)
+	impRes, err := w.svc.ImportOwnerSyncPacket(ctx, capRaw, shard, domains)
 	if err != nil {
 		c := SyncConflict{Shard: shard, Reason: err.Error(), OccurredAt: time.Now().Unix()}
 		w.rememberRejectedCommit(shard, env.HeadCommit, c.Reason)

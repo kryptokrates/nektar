@@ -156,14 +156,42 @@ func (e *Engine) execDiscover(ctx context.Context, in MCPInput) (any, error) {
 	return map[string]any{"ok": true, "discover": offers, "bounties": bounties, "hubHealth": ov.HubHealth}, nil
 }
 
+// CallerInfoFunc extracts caller agent status, operator status, and verified BRC-104 pubkey from request context.
+type CallerInfoFunc func(ctx context.Context) (isAgent, isOperator bool, callerPubHex string)
+
 // RegisterRoutes mounts `/v1/market/*` HTTP handlers onto mux using the server's auth middlewares.
 func RegisterRoutes(
 	mux *http.ServeMux,
 	getEngine func() *Engine,
-	isAgent func(context.Context) bool,
+	callerInfo CallerInfoFunc,
 	withAuth func(http.Handler) http.Handler,
 	withOpAuth func(http.Handler) http.Handler,
+	withCapAuth func(http.Handler) http.Handler,
 ) {
+	isAgent := func(ctx context.Context) bool {
+		if callerInfo == nil {
+			return false
+		}
+		a, _, _ := callerInfo(ctx)
+		return a
+	}
+	isOperator := func(ctx context.Context) bool {
+		if callerInfo == nil {
+			return true
+		}
+		_, op, _ := callerInfo(ctx)
+		return op
+	}
+	callerPub := func(ctx context.Context) string {
+		if callerInfo == nil {
+			return ""
+		}
+		_, _, pub := callerInfo(ctx)
+		return pub
+	}
+	if withCapAuth == nil {
+		withCapAuth = withAuth
+	}
 	mux.Handle("GET /v1/market/overview", withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		ov, err := getEngine().Overview(r.Context(), strings.TrimSpace(r.URL.Query().Get("space")))
@@ -279,12 +307,41 @@ func RegisterRoutes(
 			return
 		}
 		in.IsAgentCaller = isAgent(r.Context()) || strings.TrimSpace(r.Header.Get("X-Nektar-MCP-Client")) != ""
+		in.CallerIsOperator = isOperator(r.Context()) && !in.IsAgentCaller
+		in.callerAuthKnown = true
+		if !in.CallerIsOperator && (in.OwnerVaultConfirmed || in.HumanOverrideConfirmed || in.AccessLevel >= 80) {
+			writeMarketErr(w, http.StatusForbidden, errors.New("market_operator_required: Vault release and human policy overrides require operator authentication"))
+			return
+		}
 		res, err := getEngine().Publish(r.Context(), in)
 		if err != nil {
 			writeMarketErr(w, http.StatusBadRequest, err)
 			return
 		}
 		writeMarketJSON(w, http.StatusOK, map[string]any{"ok": true, "listing": res})
+	})))
+	mux.Handle("POST /v1/market/fulfill", withCapAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req FulfillRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		if req.Payment == nil {
+			if rawHdr := strings.TrimSpace(r.Header.Get("X-BSV-Payment")); rawHdr != "" {
+				var pay MarketBRC29Payment
+				if err := json.Unmarshal([]byte(rawHdr), &pay); err != nil {
+					writeMarketErr(w, http.StatusPaymentRequired, fmt.Errorf("malformed X-BSV-Payment header: %w", err))
+					return
+				}
+				req.Payment = &pay
+			}
+		}
+		res, code, err := getEngine().FulfillOrder(r.Context(), req, callerPub(r.Context()))
+		if err != nil {
+			writeMarketErr(w, code, err)
+			return
+		}
+		writeMarketJSON(w, http.StatusOK, res)
 	})))
 	mux.Handle("POST /v1/market/retract", withOpAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -308,6 +365,12 @@ func RegisterRoutes(
 			return
 		}
 		in.IsAgentCaller = isAgent(r.Context()) || strings.TrimSpace(r.Header.Get("X-Nektar-MCP-Client")) != ""
+		in.CallerIsOperator = isOperator(r.Context()) && !in.IsAgentCaller
+		in.callerAuthKnown = true
+		if !in.CallerIsOperator && in.HumanOverrideConfirmed {
+			writeMarketErr(w, http.StatusForbidden, errors.New("market_operator_required: human policy override requires operator authentication"))
+			return
+		}
 		res, err := getEngine().Buy(r.Context(), in)
 		writeMarketResp(w, res, err)
 	})))
@@ -318,6 +381,10 @@ func RegisterRoutes(
 			return
 		}
 		in.IsAgentCaller = isAgent(r.Context()) || strings.TrimSpace(r.Header.Get("X-Nektar-MCP-Client")) != ""
+		if (in.IsAgentCaller || !isOperator(r.Context())) && in.HumanOverrideConfirmed {
+			writeMarketErr(w, http.StatusForbidden, errors.New("market_operator_required: human policy override requires operator authentication"))
+			return
+		}
 		res, err := getEngine().Bounty(r.Context(), in)
 		if err != nil {
 			writeMarketResp(w, nil, err)

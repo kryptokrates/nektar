@@ -1,0 +1,130 @@
+From aab2dd7c4c53c46d447496384242358f823ec0ea Mon Sep 17 00:00:00 2001
+From: Nektar Contributors <opensource@nektar.network>
+Date: Sun, 27 Dec 2026 08:32:12 +0100
+Subject: [PATCH] homelock: add zero-CGO Windows LockFileEx support and shared
+ lease format
+
+---
+ homelock/homelock_windows.go | 88 ++++++++++++++++++++++++++++++++++++
+ homelock/id_other.go         |  2 +-
+ homelock/lease.go            |  2 +-
+ 3 files changed, 90 insertions(+), 2 deletions(-)
+ create mode 100644 homelock/homelock_windows.go
+
+diff --git a/homelock/homelock_windows.go b/homelock/homelock_windows.go
+new file mode 100644
+index 0000000..2c7a7ed
+--- /dev/null
++++ b/homelock/homelock_windows.go
+@@ -0,0 +1,88 @@
++//go:build windows
++
++package homelock
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"sync"
++	"syscall"
++	"time"
++	"unsafe"
++)
++
++const (
++	LockFile                = "lock"
++	LeaseFile               = "lease"
++	poll                    = 50 * time.Millisecond
++	lockfileExclusiveLock   = 0x00000002
++	lockfileFailImmediately = 0x00000001
++	errLockViolation        = syscall.Errno(33)
++	winLockSentinelOffset   = 0x7FFF0000
++)
++
++var (
++	ErrInUse         = errors.New("homelock: the home is in use by another process")
++	modkernel32      = syscall.NewLazyDLL("kernel32.dll")
++	procLockFileEx   = modkernel32.NewProc("LockFileEx")
++	procUnlockFileEx = modkernel32.NewProc("UnlockFileEx")
++)
++
++type Options struct {
++	Wait      time.Duration
++	TakeLease bool
++	Override  string
++	HostID    string
++}
++
++func Lock(ctx context.Context, home string, opt Options) (unlock func(), err error) {
++	f, err := os.OpenFile(filepath.Join(home, LockFile), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // the home's own file
++	if err != nil {
++		return nil, err
++	}
++	if err := winLock(ctx, f, opt.Wait); err != nil {
++		_ = f.Close()
++		if errors.Is(err, errLockViolation) {
++			return nil, fmt.Errorf("%w: %s", ErrInUse, home)
++		}
++		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
++			return nil, fmt.Errorf("homelock: waiting for the home %s, which another process holds: %w", home, err)
++		}
++		return nil, err
++	}
++	release := func() {
++		var ol syscall.Overlapped
++		ol.Offset = winLockSentinelOffset
++		_, _, _ = procUnlockFileEx.Call(f.Fd(), 0, 1, 0, uintptr(unsafe.Pointer(&ol)))
++		_ = f.Close()
++	}
++	if err := lease(home, opt); err != nil {
++		release()
++		return nil, err
++	}
++	var once sync.Once
++	return func() { once.Do(release) }, nil
++}
++
++func winLock(ctx context.Context, f *os.File, wait time.Duration) error {
++	deadline := time.Now().Add(wait)
++	for {
++		var ol syscall.Overlapped
++		ol.Offset = winLockSentinelOffset
++		r1, _, e1 := procLockFileEx.Call(f.Fd(), uintptr(lockfileExclusiveLock|lockfileFailImmediately), 0, 1, 0, uintptr(unsafe.Pointer(&ol)))
++		if r1 != 0 {
++			return nil
++		}
++		if !errors.Is(e1, errLockViolation) || !time.Now().Before(deadline) {
++			return e1
++		}
++		select {
++		case <-ctx.Done():
++			return ctx.Err()
++		case <-time.After(poll):
++		}
++	}
++}
+diff --git a/homelock/id_other.go b/homelock/id_other.go
+index 491414f..8b70438 100644
+--- a/homelock/id_other.go
++++ b/homelock/id_other.go
+@@ -1,4 +1,4 @@
+-//go:build unix && !linux && !darwin && !freebsd
++//go:build (unix && !linux && !darwin && !freebsd) || windows
+ 
+ package homelock
+ 
+diff --git a/homelock/lease.go b/homelock/lease.go
+index eefb106..e76bd76 100644
+--- a/homelock/lease.go
++++ b/homelock/lease.go
+@@ -1,4 +1,4 @@
+-//go:build unix
++//go:build unix || windows
+ 
+ package homelock
+ 
+-- 
+2.53.0.windows.2
+

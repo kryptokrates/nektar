@@ -34,7 +34,8 @@ type companionExportPayload struct {
 	CommitCount  int               `json:"commitCount"`
 	MaxLevel     int               `json:"maxLevel"`
 	DomainsByHDP map[string]string `json:"domainsByHdp,omitempty"`
-	CapsuleB64   string            `json:"capsuleB64"`
+	PacketB64        string            `json:"packetB64"`
+	LegacyCapsuleB64 string            `json:"capsuleB64,omitempty"`
 }
 
 type companionImportResponse struct {
@@ -208,10 +209,14 @@ func (w *SyncWorker) exportCompanionSpaceChunks(ctx context.Context, space, sinc
 		return nil, "", false, err
 	}
 	pl := wrap.Payload
-	if pl.CommitCount == 0 || pl.HeadCommit == "" || pl.CapsuleB64 == "" {
+	b64 := strings.TrimSpace(pl.PacketB64)
+	if b64 == "" {
+		b64 = strings.TrimSpace(pl.LegacyCapsuleB64)
+	}
+	if pl.CommitCount == 0 || pl.HeadCommit == "" || b64 == "" {
 		return nil, "", false, nil
 	}
-	rawCap, err := base64.StdEncoding.DecodeString(pl.CapsuleB64)
+	rawCap, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil || len(rawCap) == 0 {
 		return nil, "", false, err
 	}
@@ -307,7 +312,7 @@ func (w *SyncWorker) applySyncedCompanionSpaceDelta(ctx context.Context, space s
 	var impResp companionImportResponse
 	err = w.doCompanionJSON(ctx, 25*time.Second, http.MethodPost, "/v1/sync/import", map[string]any{
 		"space":              space,
-		"capsuleB64":         base64.StdEncoding.EncodeToString(capRaw),
+		"packetB64":         base64.StdEncoding.EncodeToString(capRaw),
 		"domainsByHdp":       domains,
 		"includeLockedVault": incLocked,
 	}, &impResp)

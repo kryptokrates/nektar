@@ -84,7 +84,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 		if bytes.Equal(tampered, raw) {
 			t.Fatal("expected seeded JSON bundle to contain base64 inline blob")
 		}
-		_, rep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(tampered), memrepo.CapsuleVerifyOpts{
+		_, rep, err := memrepo.VerifyMemoryPacketStream(ctx, bytes.NewReader(tampered), memrepo.PacketVerifyOpts{
 			MemoryMode: true, AllowMissingExternal: true,
 		})
 		if err == nil && rep != nil && rep.OK {
@@ -219,7 +219,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 	// Attack 5: Offline honesty on unanchored JSON bundle (verifies cleanly in MemoryMode).
 	t.Run("5_OfflineHonesty", func(t *testing.T) {
 		raw := buildSeedSpaceBundleJSON(t)
-		_, rep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(raw), memrepo.CapsuleVerifyOpts{
+		_, rep, err := memrepo.VerifyMemoryPacketStream(ctx, bytes.NewReader(raw), memrepo.PacketVerifyOpts{
 			MemoryMode: true, AllowMissingExternal: true,
 		})
 		if err != nil || rep == nil || !rep.OK {
@@ -231,7 +231,7 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 	t.Run("6_ReplaceManifest", func(t *testing.T) {
 		raw := buildSeedSpaceBundleJSON(t)
 		replaced := bytes.Replace(raw, []byte(`"atk1"`), []byte(`"hijacked-space"`), 1)
-		_, rep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(replaced), memrepo.CapsuleVerifyOpts{
+		_, rep, err := memrepo.VerifyMemoryPacketStream(ctx, bytes.NewReader(replaced), memrepo.PacketVerifyOpts{
 			MemoryMode: true, AllowMissingExternal: true,
 		})
 		if err == nil && rep != nil && rep.OK {
@@ -267,13 +267,13 @@ func TestProbity7AttackAdversarialMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, okRep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawBundle), memrepo.CapsuleVerifyOpts{
+		_, okRep, err := memrepo.VerifyMemoryPacketStream(ctx, bytes.NewReader(rawBundle), memrepo.PacketVerifyOpts{
 			Tracker: port.Tracker(),
 		})
 		if err != nil || okRep == nil || !okRep.OK {
 			t.Fatalf("expected valid anchored JSON bundle on live chain, err=%v rep=%+v", err, okRep)
 		}
-		_, reorgRep, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawBundle), memrepo.CapsuleVerifyOpts{
+		_, reorgRep, err := memrepo.VerifyMemoryPacketStream(ctx, bytes.NewReader(rawBundle), memrepo.PacketVerifyOpts{
 			Tracker: reorgRejectTracker{},
 		})
 		if err == nil && reorgRep != nil && reorgRep.OK {

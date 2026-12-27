@@ -31,6 +31,7 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"PLONK",
 		"L0 LLM Proxy",
 		"NKTCAP1",
+		"MemoryPacket",
 		"agenthooks",
 		"goredact",
 		"prose/v3",

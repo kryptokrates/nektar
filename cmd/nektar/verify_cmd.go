@@ -270,7 +270,7 @@ func isBundleJSONFileOnDisk(p string) bool {
 	if err != nil {
 		return false
 	}
-	return memrepo.IsArchiveBytes(raw)
+	return memrepo.IsMemoryPacketBytes(raw)
 }
 
 func verifyBundleJSONFileCLI(filePath, netFlag string, offlineStructural, asJSON bool) error {
@@ -288,7 +288,7 @@ func verifyBundleJSONFileCLI(filePath, netFlag string, offlineStructural, asJSON
 	if err != nil {
 		return err
 	}
-	_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
+	_, dagRep, dErr := memrepo.VerifyMemoryPacketStream(ctx, strings.NewReader(string(raw)), memrepo.PacketVerifyOpts{
 		Tracker:              tracker,
 		MemoryMode:           offlineStructural || memoryMode,
 		AllowMissingExternal: true,

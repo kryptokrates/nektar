@@ -6,7 +6,8 @@ import (
 )
 
 const (
-	kvMarketStateV1 = "nektar_fragment_market_state_v1"
+	kvMarketStateV1    = "nektar_fragment_market_state_v1"
+	kvMarketKeyRingsV1 = "nektar_fragment_market_keyrings_v1"
 )
 
 // MarketPreviewItem represents one human-readable entry in the "Shared vs. Kept Private" trust preview.
@@ -38,8 +39,10 @@ type MarketListingRecord struct {
 	ChirpURL         string                     `json:"chirpUrl,omitempty"`
 	PacketBase64     string                     `json:"packetBase64,omitempty"`
 	KeyRingJSON      string                     `json:"keyRingJson,omitempty"`
-	BboxOffice       string                     `json:"bboxOffice,omitempty"`
-	SellerPubHex     string                     `json:"sellerPubHex"`
+	BboxOffice          string                     `json:"bboxOffice,omitempty"`
+	SellerEndpoint      string                     `json:"sellerEndpoint,omitempty"`
+	OwnerVaultConfirmed bool                       `json:"ownerVaultConfirmed,omitempty"`
+	SellerPubHex        string                     `json:"sellerPubHex"`
 	SellerHandle     string                     `json:"sellerHandle,omitempty"`
 	RecipientHandle  string                     `json:"recipientHandle,omitempty"`
 	RecipientPubHex  string                     `json:"recipientPubHex,omitempty"`
@@ -226,17 +229,66 @@ type PublishInput struct {
 	HumanOverrideConfirmed bool     `json:"humanOverrideConfirmed,omitempty"`
 	DryRun                 bool     `json:"dryRun,omitempty"`
 	IsAgentCaller          bool     `json:"-"`
+	CallerIsOperator       bool     `json:"-"`
+	callerAuthKnown        bool
 }
 
 // BuyInput purchases (or claims at 0 sats) a Market listing and auto-adopts its verified MemoryPacket or KeyRing.
 type BuyInput struct {
 	OfferID                string `json:"offerId"`
 	HubURL                 string `json:"hubUrl,omitempty"`
+	SellerURL              string `json:"sellerUrl,omitempty"`
 	TargetSpace            string `json:"targetSpace,omitempty"`
 	MaxPriceSats           uint64 `json:"maxPriceSats,omitempty"`
 	HumanOverrideConfirmed bool   `json:"humanOverrideConfirmed,omitempty"`
 	IsAgentCaller          bool   `json:"-"`
+	CallerIsOperator       bool   `json:"-"`
+	callerAuthKnown        bool
 	CallerLabel            string `json:"-"`
+}
+
+// MarketBRC29Payment carries a buyer's unbroadcast or confirmed BRC-29 AtomicBEEF payment proof
+// for BRC-105 payment-gated seller fulfillment (`POST /v1/market/fulfill`).
+type MarketBRC29Payment struct {
+	DerivationPrefix  string `json:"derivationPrefix"`
+	DerivationSuffix  string `json:"derivationSuffix"`
+	SenderIdentityKey string `json:"senderIdentityKey,omitempty"`
+	Transaction       string `json:"transaction"` // base64 AtomicBEEF
+}
+
+// FulfillRequest requests post-payment E2E artifact delivery from a seller node.
+type FulfillRequest struct {
+	OfferID     string              `json:"offerId"`
+	BuyerPubHex string              `json:"buyerPubHex,omitempty"`
+	BuyerHandle string              `json:"buyerHandle,omitempty"`
+	Payment     *MarketBRC29Payment `json:"payment,omitempty"`
+}
+
+// FulfillResponse carries the seller's cryptographically bound, E2E-sealed deliverable after payment verification.
+type FulfillResponse struct {
+	OK                bool   `json:"ok"`
+	OfferID           string `json:"offerId"`
+	ProductKind       string `json:"productKind"`
+	AccessTier        string `json:"accessTier"`
+	SellerPubHex      string `json:"sellerPubHex"`
+	BuyerPubHex       string `json:"buyerPubHex,omitempty"`
+	PaymentTxID       string `json:"paymentTxid,omitempty"`
+	PaidSats          uint64 `json:"paidSats,omitempty"`
+	SealedEnvelopeB64 string `json:"sealedEnvelopeB64,omitempty"`
+	PacketBase64      string `json:"packetBase64,omitempty"`
+	KeyRingJSON       string `json:"keyRingJson,omitempty"`
+}
+
+// PurchasedKeyRingRecord stores a cryptographically verified Public-only KeyRing acquired via the Market.
+type PurchasedKeyRingRecord struct {
+	OfferID      string `json:"offerId"`
+	Space        string `json:"space"`
+	TargetSpace  string `json:"targetSpace"`
+	SellerPubHex string `json:"sellerPubHex"`
+	MinEpoch     uint64 `json:"minEpoch"`
+	MaxEpoch     uint64 `json:"maxEpoch"`
+	KeyRingJSON  string `json:"keyRingJson"`
+	AdoptedAt    int64  `json:"adoptedAt"`
 }
 
 // BountyInput posts or fulfills a demand-side Wanted Memory Bounty (`WantAd` + `bcommon/race`).

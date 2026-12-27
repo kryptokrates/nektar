@@ -21,7 +21,7 @@ func (e *Engine) resolveOfferForBuy(ctx context.Context, offerID, hubHint string
 	e.mu.Lock()
 	st := e.loadStateLocked()
 	for i := range st.Listings {
-		if st.Listings[i].OfferID == offerID && st.Listings[i].Status == "active" {
+		if st.Listings[i].OfferID == offerID {
 			cp := st.Listings[i]
 			e.mu.Unlock()
 			return &cp, nil
@@ -48,6 +48,7 @@ func (e *Engine) resolveOfferForBuy(ctx context.Context, offerID, hubHint string
 		return &MarketListingRecord{
 			OfferID:          o.OfferID,
 			ProductKind:      meta.ProductKind,
+			AccessTier:       meta.AccessTier,
 			Title:            firstNonEmpty(meta.Title, o.Description, o.OfferID),
 			Summary:          o.Description,
 			Space:            meta.Space,
@@ -61,9 +62,12 @@ func (e *Engine) resolveOfferForBuy(ctx context.Context, offerID, hubHint string
 			MaxEpoch:         meta.MaxEpoch,
 			ChirpURL:         o.ChirpURL,
 			BboxOffice:       firstNonEmpty(meta.BboxOffice, o.BboxOffice),
+			SellerEndpoint:   meta.SellerEndpoint,
 			SellerPubHex:     strings.ToLower(o.Pub),
 			SellerHandle:     firstNonEmpty(meta.SellerHandle, e.resolvePeerHandle(o.Pub)),
+			OriginVerified:   bstack.VerifySignedOffer(so) == nil,
 			ConfirmedHubs:    rep.OfferHubs[o.OfferID],
+			MissingHubs:      rep.OfferMissing[o.OfferID],
 			Status:           "active",
 			ExpiresAt:        o.Exp / 1000,
 		}, nil

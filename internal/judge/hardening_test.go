@@ -146,18 +146,18 @@ func TestShardPackRejectsEmptyProvenanceForgery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveChirp: %v", err)
 	}
-	capObj, err := memrepo.DecodeCapsule(raw)
+	capObj, err := memrepo.DecodeMemoryPacket(raw)
 	if err != nil {
-		t.Fatalf("DecodeCapsule: %v", err)
+		t.Fatalf("DecodeMemoryPacket: %v", err)
 	}
 	if len(capObj.Fragments) != 1 || capObj.Fragments[0].BatchN < 0 {
 		t.Fatalf("expected 1 anchored fragment in exported capsule, got %+v", capObj.Fragments)
 	}
 	capObj.Fragments[0].Data = []byte("forged plaintext without provenance")
 	capObj.Fragments[0].Provenance = []byte{}
-	tamperedRaw, err := memrepo.EncodeCapsule(capObj)
+	tamperedRaw, err := memrepo.EncodeMemoryPacket(capObj)
 	if err != nil {
-		t.Fatalf("EncodeCapsule: %v", err)
+		t.Fatalf("EncodeMemoryPacket: %v", err)
 	}
 
 	dst, _ := newTestMemoryService(t)

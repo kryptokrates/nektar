@@ -774,9 +774,9 @@ func TestSyncWorkerLargeOfflineDeltaChunkedHubAndP2P(t *testing.T) {
 	}
 
 	// Verify exported archive genuinely exceeds SyncChunkSize (160 KiB) -> multi-chunk transfer!
-	_, domCheck, zipCheck, err := svcA.ExportOwnerSyncCapsule(ctx, "big-book", "main", "")
+	_, domCheck, zipCheck, err := svcA.ExportOwnerSyncPacket(ctx, "big-book", "main", "")
 	if err != nil {
-		t.Fatalf("ExportOwnerSyncCapsule size check: %v", err)
+		t.Fatalf("ExportOwnerSyncPacket size check: %v", err)
 	}
 	chunksCheck, _, _, err := bstack.EncodeSyncShardChunks(bstack.SyncDeltaEnvelope{Shard: "big-book"}, domCheck, zipCheck)
 	if err != nil || len(chunksCheck) < 2 {

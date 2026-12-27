@@ -403,7 +403,7 @@ func exerciseLoad09CustodyWatchdogAndFuzz(t *testing.T, ctx context.Context, h *
 		sample := buf[:n]
 		_, _ = transaction.NewTransactionFromBEEF(sample)
 		_, _ = bstack.DecodePayload(sample)
-		_, _ = memrepo.DecodeCapsule(sample)
+		_, _ = memrepo.DecodeMemoryPacket(sample)
 		_, _ = bstack.DecodeBfingerRecord(sample)
 		_ = policy.Scrub(string(sample))
 		_ = policy.ScanInboundKnowledge(string(sample))

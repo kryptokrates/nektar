@@ -220,9 +220,9 @@ func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommi
 	devID, devLabel := cfg.LocalDeviceID, cfg.LocalLabel
 	a.w.mu.RUnlock()
 
-	expRes, domains, rawCap, err := a.w.svc.ExportOwnerSyncCapsule(ctx, shard, "main", sinceCommit)
+	expRes, domains, rawCap, err := a.w.svc.ExportOwnerSyncPacket(ctx, shard, "main", sinceCommit)
 	if err != nil && sinceCommit != "" {
-		expRes, domains, rawCap, err = a.w.svc.ExportOwnerSyncCapsule(ctx, shard, "main", "")
+		expRes, domains, rawCap, err = a.w.svc.ExportOwnerSyncPacket(ctx, shard, "main", "")
 	}
 	if err != nil || expRes.CommitCount == 0 || len(rawCap) == 0 {
 		return nil, false, err

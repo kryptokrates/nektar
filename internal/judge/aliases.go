@@ -19,7 +19,7 @@ const (
 	DecisionsShard                = memengine.DecisionsShard
 	OriginTierSelf                = memengine.OriginTierSelf
 	OriginTierPurchased           = memengine.OriginTierPurchased
-	OriginTierImportedCapsule     = memengine.OriginTierImportedCapsule
+	OriginTierImportedPacket     = memengine.OriginTierImportedPacket
 	OriginTierExternal            = memengine.OriginTierExternal
 	MaxTracePayloadRawBytes       = memengine.MaxTracePayloadRawBytes
 	MaxTraceDecompressedBytes     = memengine.MaxTraceDecompressedBytes
@@ -27,17 +27,17 @@ const (
 	LockedNoteLevel               = memengine.LockedNoteLevel
 	ClassAdjudicationCheckpoint   = memengine.ClassAdjudicationCheckpoint
 	DefaultUniversalVerifyBaseURL = memengine.DefaultUniversalVerifyBaseURL
-	MaxShareableCapsuleLevel      = memengine.MaxShareableCapsuleLevel
+	MaxShareablePacketLevel      = memengine.MaxShareablePacketLevel
 )
 
 type (
 	AppendTraceInput          = memengine.AppendTraceInput
 	AppendTraceResult         = memengine.AppendTraceResult
-	CapsuleExportOpts         = memengine.CapsuleExportOpts
-	CapsuleExportResult       = memengine.CapsuleExportResult
-	CapsuleImportOpts         = memengine.CapsuleImportOpts
-	CapsuleImportResult       = memengine.CapsuleImportResult
-	CapsuleInspectResult      = memengine.CapsuleInspectResult
+	PacketExportOpts         = memengine.PacketExportOpts
+	PacketExportResult       = memengine.PacketExportResult
+	PacketImportOpts         = memengine.PacketImportOpts
+	PacketImportResult       = memengine.PacketImportResult
+	PacketInspectResult      = memengine.PacketInspectResult
 	ClaimSpec                 = memengine.ClaimSpec
 	Config                    = memengine.Config
 	DisclosedAssertionOpening = memengine.DisclosedAssertionOpening
@@ -82,7 +82,7 @@ var (
 	OpenSealedKeyRingWithWallet     = memengine.OpenSealedKeyRingWithWallet
 	SealKeyRingBbox                 = krtransport.SealKeyRingBbox
 	RevocationKeyDigest             = memengine.RevocationKeyDigest
-	ShareableCapsulePrincipal       = memengine.ShareableCapsulePrincipal
+	ShareablePacketPrincipal       = memengine.ShareablePacketPrincipal
 	ValidateExternalImportShardName = memengine.ValidateExternalImportShardName
 	ValidateShardName               = memengine.ValidateShardName
 )

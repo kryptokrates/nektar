@@ -3,7 +3,6 @@ package marketsvc
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lightwebinc/bcommon/payee"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/discovery"
@@ -31,9 +32,11 @@ type Engine struct {
 	disc          *discovery.Service
 	httpClient    *http.Client
 	hubFastClient *http.Client
-	dataDir       string
-	companionURL  string // optional override for tests
-	mu            sync.Mutex
+	dataDir        string
+	companionURL   string // optional override for tests
+	sellerEndpoint string // advertised BRC-104/105 fulfillment URL
+	payClaims      *payee.Claims
+	mu             sync.Mutex
 	cachedState   *persistedMarketState
 	stateLoading  bool
 
@@ -69,6 +72,7 @@ func New(mem *judge.Service, disc *discovery.Service, hc *http.Client, dataDir s
 		httpClient:    hc,
 		hubFastClient: fastHC,
 		dataDir:       dataDir,
+		payClaims:     &payee.Claims{},
 	}
 }
 
@@ -446,9 +450,11 @@ func (e *Engine) buildDiscoveredOffers(
 			MaxEpoch:         meta.MaxEpoch,
 			ChirpURL:         o.ChirpURL,
 			BboxOffice:       firstNonEmpty(meta.BboxOffice, o.BboxOffice),
+			SellerEndpoint:   meta.SellerEndpoint,
 			SellerPubHex:     strings.ToLower(o.Pub),
 			SellerHandle:     firstNonEmpty(meta.SellerHandle, e.resolvePeerHandle(o.Pub)),
 			Purchased:        purchSet[o.OfferID],
+			OriginVerified:   bstack.VerifySignedOffer(so) == nil,
 			ConfirmedHubs:    rep.OfferHubs[o.OfferID],
 			MissingHubs:      rep.OfferMissing[o.OfferID],
 			Status:           "active",
@@ -466,6 +472,9 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 	actor := "human"
 	if in.IsAgentCaller {
 		actor = "agent"
+	}
+	if err := e.resolveAuthoritativePublishMeta(ctx, sp, &in); err != nil {
+		return nil, err
 	}
 	// Step 0: Policy Always Comes First (<1 ms deterministic BRC-179 + BRC-181 gate).
 	polOut, err := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
@@ -522,6 +531,25 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 	if err != nil {
 		return nil, err
 	}
+	// Defense-in-depth: if companion reported a higher Access Level than pre-check, re-evaluate Step 0!
+	if built.maxAccessLevel > in.AccessLevel {
+		in.AccessLevel = built.maxAccessLevel
+		reOut, rErr := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
+			Actor: actor, Action: "publish", Space: sp, Domains: in.Domains,
+			AccessLevel: in.AccessLevel, VaultKind: in.VaultKind, EpistemicBasis: in.EpistemicBasis,
+			TeaserTitle: built.title, PriceSats: in.PriceSats, RecipientHandle: in.RecipientHandle,
+			HubURLs: in.Hubs, HumanOverrideConfirmed: in.HumanOverrideConfirmed,
+		}, fmt.Sprintf("publish %s#%d", sp, in.Seq))
+		if rErr != nil {
+			return nil, rErr
+		}
+		if reOut.DeliveryMode != "" {
+			accessTier = reOut.DeliveryMode
+		}
+		if in.AccessLevel >= 80 && !in.DryRun && (!in.OwnerVaultConfirmed || in.IsAgentCaller || (in.callerAuthKnown && !in.CallerIsOperator)) {
+			return nil, errors.New("market policy: Vault E2E sale requires explicit human owner confirmation (ownerVaultConfirmed=true)")
+		}
+	}
 	// Re-verify auto-extracted teaser title against secret scanner before any Hub broadcast!
 	if built.title != in.Title {
 		if _, tErr := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
@@ -552,6 +580,7 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 		MinEpoch:         in.MinEpoch,
 		MaxEpoch:         in.MaxEpoch,
 		BboxOffice:       bstack.NormalizeBboxOffice("nektar"),
+		SellerEndpoint:   e.getSellerEndpoint(),
 	}
 	saleOfferJSON, err := bstack.EncodeFragmentListingMeta(meta)
 	if err != nil {
@@ -583,16 +612,23 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 		MaxEpoch:         in.MaxEpoch,
 		PacketBase64:     built.packetB64,
 		KeyRingJSON:      built.keyRingJSON,
-		BboxOffice:       meta.BboxOffice,
-		SellerPubHex:     selfPub,
-		SellerHandle:     selfHandle,
-		RecipientHandle:  strings.TrimSpace(in.RecipientHandle),
-		RecipientPubHex:  built.recipientPub,
-		IsMine:           true,
+		BboxOffice:          meta.BboxOffice,
+		SellerEndpoint:      meta.SellerEndpoint,
+		OwnerVaultConfirmed: in.OwnerVaultConfirmed && accessTier == "vault_e2e",
+		SellerPubHex:        selfPub,
+		SellerHandle:        selfHandle,
+		RecipientHandle:     strings.TrimSpace(in.RecipientHandle),
+		RecipientPubHex:     built.recipientPub,
+		IsMine:              true,
+		OriginVerified:      true,
 		TargetHubs:       e.activeHubs(in.Hubs),
 		Status:           "active",
 		CreatedAt:        now.Unix(),
 		ExpiresAt:        exp.Unix(),
+	}
+	if in.PriceSats > 0 && (accessTier == "context_e2e" || accessTier == "vault_e2e") {
+		// Paid private E2E packets are packaged & sealed per-buyer ONLY inside POST /v1/market/fulfill after payment!
+		rec.PacketBase64 = ""
 	}
 	if in.DryRun {
 		rec.PacketBase64 = ""
@@ -636,31 +672,6 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 	cp.PacketBase64 = ""
 	cp.KeyRingJSON = ""
 	return &cp, nil
-}
-
-func (e *Engine) maybeStorePublicListingInChirp(rec *MarketListingRecord) {
-	if rec.AccessTier == "context_e2e" || rec.AccessTier == "vault_e2e" {
-		return
-	}
-	if rec.PacketBase64 == "" || e.mem == nil || e.mem.Objects() == nil {
-		return
-	}
-	rawPkt, err := base64.StdEncoding.DecodeString(rec.PacketBase64)
-	if err != nil || len(rawPkt) == 0 {
-		return
-	}
-	chirpURL, _, hashes, cErr := bstack.StoreChirpWithHashes(e.mem.Objects(), rawPkt)
-	if cErr != nil {
-		return
-	}
-	rec.ChirpURL = chirpURL
-	if rec.PriceSats == 0 && e.mem.DB() != nil {
-		hexes := make([]string, len(hashes))
-		for i, h := range hashes {
-			hexes[i] = hex.EncodeToString(h[:])
-		}
-		_ = e.mem.DB().AllowPublicChirpHashes(hexes, time.Now().Unix())
-	}
 }
 
 func (e *Engine) storeAndBroadcastListing(
@@ -729,14 +740,13 @@ func (e *Engine) storeAndBroadcastListing(
 }
 
 func buildDeterministicOfferID(pub, space, kind string, frags []bstack.ListedFragmentRef, minE, maxE uint64) string {
-	var b strings.Builder
-	b.WriteString(pub + "|" + space + "|" + kind)
+	b := pub + "|" + space + "|" + kind
 	for _, f := range frags {
-		b.WriteString(fmt.Sprintf("|%s#%d", f.Space, f.Seq))
+		b += fmt.Sprintf("|%s#%d", f.Space, f.Seq)
 	}
 	if minE > 0 || maxE > 0 {
-		b.WriteString(fmt.Sprintf("|E%d..%d", minE, maxE))
+		b += fmt.Sprintf("|E%d..%d", minE, maxE)
 	}
-	sum := sha256.Sum256([]byte(b.String()))
+	sum := sha256.Sum256([]byte(b))
 	return "off-" + hex.EncodeToString(sum[:8])
 }

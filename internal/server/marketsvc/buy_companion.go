@@ -41,6 +41,10 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 	if in.IsAgentCaller {
 		actor = "agent"
 	}
+	if in.HumanOverrideConfirmed && (in.IsAgentCaller || (in.callerAuthKnown && !in.CallerIsOperator)) {
+		return nil, errors.New("market_operator_required: human policy override requires operator authentication")
+	}
+	freshness := e.checkPreBuyFreshness(ctx, target)
 	polOut, err := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
 		Actor:                  actor,
 		Action:                 "buy",
@@ -48,8 +52,8 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 		TargetSpace:            strings.TrimSpace(in.TargetSpace),
 		Domains:                target.Domains,
 		PriceSats:              target.PriceSats,
-		OriginVerified:         true,
-		FreshnessStatus:        "CURRENT_AT_TIP",
+		OriginVerified:         target.OriginVerified,
+		FreshnessStatus:        freshness,
 		CounterpartyHandle:     target.SellerHandle,
 		CounterpartyPubHex:     target.SellerPubHex,
 		HubURLs:                target.ConfirmedHubs,
@@ -57,6 +61,12 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 	}, "buy "+id)
 	if err != nil {
 		return nil, err
+	}
+	if target.Status == "retracted" {
+		return nil, fmt.Errorf("market buy: listing %s has been retracted by seller", target.OfferID)
+	}
+	if target.ExpiresAt > 0 && target.ExpiresAt <= time.Now().Unix() {
+		return nil, fmt.Errorf("market buy: listing %s has expired", target.OfferID)
 	}
 
 	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), polOut.ResolvedTargetSpace, target.Space, "adopted")
@@ -77,13 +87,17 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 				return nil, fmt.Errorf("market buy SpendGuard blocked: %w", sgErr)
 			}
 		}
-		adopted, originOK := e.deliverAndAdoptListing(ctx, target, targetSpace)
-		if !adopted && target.PacketBase64 == "" && strings.HasPrefix(target.ChirpURL, "chirp://") {
+		payProof := buildMarketPaymentProof(builtRes, e.mem.Chain().IdentityPubHex())
+		adopted, originOK, sellerCredited, deliverErr := e.fulfillAndAdoptPurchase(ctx, target, targetSpace, in.SellerURL, payProof)
+		if deliverErr != nil || !adopted {
 			if !alreadyBroadcast {
 				_ = e.mem.Chain().AbortNoSend(ctx, txid)
 				_ = e.mem.Chain().RefundSpendGuard(txid)
 			}
-			return nil, fmt.Errorf("market buy: fragment delivery or quarantine validation failed for %s (zero satoshis broadcast or charged)", target.OfferID)
+			if deliverErr != nil {
+				return nil, fmt.Errorf("market buy: delivery or quarantine validation failed for %s (zero satoshis broadcast): %w", target.OfferID, deliverErr)
+			}
+			return nil, fmt.Errorf("market buy: delivery or quarantine validation failed for %s (zero satoshis broadcast)", target.OfferID)
 		}
 		if !alreadyBroadcast {
 			if _, brErr := e.mem.Chain().Broadcast(ctx, tx, fee, spend); brErr != nil {
@@ -101,18 +115,24 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 				Kind:      store.PaymentKindPool,
 			})
 		}
-		return e.recordCompletedBuy(target, targetSpace, payRes, adopted, originOK), nil
+		return e.recordCompletedBuy(target, targetSpace, payRes, adopted, originOK, sellerCredited), nil
 	}
 
-	adopted, originOK := e.deliverAndAdoptListing(ctx, target, targetSpace)
-	return e.recordCompletedBuy(target, targetSpace, nil, adopted, originOK), nil
+	adopted, originOK, sellerCredited, deliverErr := e.fulfillAndAdoptPurchase(ctx, target, targetSpace, in.SellerURL, nil)
+	if deliverErr != nil || !adopted {
+		if deliverErr != nil {
+			return nil, fmt.Errorf("market buy: free delivery or adoption failed for %s: %w", target.OfferID, deliverErr)
+		}
+		return nil, fmt.Errorf("market buy: free delivery or adoption failed for %s", target.OfferID)
+	}
+	return e.recordCompletedBuy(target, targetSpace, nil, adopted, originOK, sellerCredited), nil
 }
 
 func (e *Engine) recordCompletedBuy(
 	target *MarketListingRecord,
 	targetSpace string,
 	payRes *nwallet.SendResult,
-	adopted, originOK bool,
+	adopted, originOK, sellerCredited bool,
 ) map[string]any {
 	now := time.Now().Unix()
 
@@ -165,11 +185,13 @@ func (e *Engine) recordCompletedBuy(
 	e.mu.Lock()
 	st := e.loadStateLocked()
 	st.Purchased = upsertListingByID(st.Purchased, purchasedCopy)
-	if idx := slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == target.OfferID }); idx >= 0 {
-		st.Listings[idx].Hits++
-		if target.PriceSats > 0 {
-			st.Listings[idx].SoldCount++
-			st.Listings[idx].EarnedSats += target.PriceSats
+	if !sellerCredited {
+		if idx := slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == target.OfferID }); idx >= 0 {
+			st.Listings[idx].Hits++
+			if target.PriceSats > 0 {
+				st.Listings[idx].SoldCount++
+				st.Listings[idx].EarnedSats += target.PriceSats
+			}
 		}
 	}
 	st.History = prependHistory(st.History, entry)
@@ -190,14 +212,15 @@ func (e *Engine) recordCompletedBuy(
 }
 
 type preparedArtifact struct {
-	title        string
-	summary      string
-	fragments    []bstack.ListedFragmentRef
-	shared       []MarketPreviewItem
-	keptPrivate  []MarketPreviewItem
-	packetB64    string
-	keyRingJSON  string
-	recipientPub string
+	title          string
+	summary        string
+	fragments      []bstack.ListedFragmentRef
+	shared         []MarketPreviewItem
+	keptPrivate    []MarketPreviewItem
+	packetB64      string
+	keyRingJSON    string
+	recipientPub   string
+	maxAccessLevel int
 }
 
 func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind, accessTier, selfHandle string, in PublishInput) (*preparedArtifact, error) {
@@ -209,6 +232,9 @@ func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind, access
 		incLineage = *in.IncludeLineage
 	}
 	isPrivateE2E := accessTier == "context_e2e" || accessTier == "vault_e2e"
+	// Paid private E2E listings NEVER deliver bbox envelopes or materialize plaintext at publish time:
+	// we preview metadata now and package + seal E2E per verified buyer ONLY inside POST /v1/market/fulfill after payment!
+	deferPrivatePackage := !in.DryRun && isPrivateE2E && in.PriceSats > 0
 	shareReq := map[string]any{
 		"space":             space,
 		"seq":               in.Seq,
@@ -220,15 +246,17 @@ func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind, access
 		"recipientPubHex":   strings.TrimSpace(in.RecipientHandle),
 		"viaHub":            firstSliceItem(e.activeHubs(in.Hubs)),
 		"title":             strings.TrimSpace(in.Title),
-		"dryRun":            in.DryRun,
+		"dryRun":            in.DryRun || deferPrivatePackage,
 		"wholeSpace":        in.Seq == 0 && len(in.Seqs) == 0,
-		"deliverBbox":       !in.DryRun && isPrivateE2E && strings.TrimSpace(in.RecipientHandle) != "",
+		"deliverBbox":       !in.DryRun && isPrivateE2E && in.PriceSats == 0 && strings.TrimSpace(in.RecipientHandle) != "",
 		"bboxHubUrl":        firstSliceItem(e.activeHubs(in.Hubs)),
 		"priceSats":         in.PriceSats,
 	}
 	var shareOut struct {
 		SourceSeq            int64               `json:"sourceSeq"`
 		SelectedSeqs         []int64             `json:"selectedSeqs"`
+		MaxAccessLevel       int                 `json:"maxAccessLevel"`
+		DeliveryMode         string              `json:"deliveryMode"`
 		Title                string              `json:"title"`
 		QualityTier          string              `json:"qualityTier"`
 		ResolvedRecipientPub string              `json:"resolvedRecipientPub"`
@@ -275,6 +303,7 @@ func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind, access
 		title: title, summary: previewLine, fragments: frags,
 		shared: shareOut.Shared, keptPrivate: shareOut.KeptPrivate,
 		packetB64: shareOut.PacketBase64, recipientPub: shareOut.ResolvedRecipientPub,
+		maxAccessLevel: max(shareOut.MaxAccessLevel, inferredLevelFromMode(shareOut.DeliveryMode)),
 	}, nil
 }
 

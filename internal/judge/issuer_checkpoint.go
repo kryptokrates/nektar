@@ -21,8 +21,8 @@ func (s *Service) GetIssuerCheckpoint(issuerPubHex string) (uint64, map[uint64]s
 	if s == nil || s.db == nil || pub == "" {
 		return 0, nil
 	}
-	s.paidCacheMu.Lock()
-	defer s.paidCacheMu.Unlock()
+	s.checkpointMu.Lock()
+	defer s.checkpointMu.Unlock()
 	var cp PeerIssuerCheckpoint
 	if ok, err := s.db.GetJSON(kvIssuerCheckpointPrefix+pub, &cp); err != nil || !ok {
 		return 0, nil
@@ -39,8 +39,8 @@ func (s *Service) RecordObservedIssuerTransition(tr *protocol.AdjudicationTransi
 	if pub == "" || root == "" {
 		return nil
 	}
-	s.paidCacheMu.Lock()
-	defer s.paidCacheMu.Unlock()
+	s.checkpointMu.Lock()
+	defer s.checkpointMu.Unlock()
 	var cp PeerIssuerCheckpoint
 	_, _ = s.db.GetJSON(kvIssuerCheckpointPrefix+pub, &cp)
 	if cp.LogRoots == nil {

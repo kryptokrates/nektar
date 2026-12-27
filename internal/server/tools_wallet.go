@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/sysutil"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // BRC29PaymentPacketKind identifies a self-contained peer-to-peer BRC-29 payment remittance JSON packet.

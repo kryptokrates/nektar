@@ -52,41 +52,6 @@ func TestRateLimiterIPv6Slash64AndHardCap(t *testing.T) {
 	}
 }
 
-func TestMCPPaywallGatesResourcesRead(t *testing.T) {
-	app, _ := newServerHardeningFixture(t)
-	defer app.Close()
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	// Fixture prices "recall": 100, which backs nektar://welcome.
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp",
-		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"nektar://welcome"}}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("expected 402 on priced MCP resources/read, got %d", resp.StatusCode)
-	}
-
-	// Batched priced resources/read MUST be rejected with 400.
-	bReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp",
-		strings.NewReader(`[{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"nektar://welcome"}}]`))
-	bReq.Header.Set("Content-Type", "application/json")
-	bReq.Header.Set("Accept", "application/json, text/event-stream")
-	bResp, err := http.DefaultClient.Do(bReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bResp.Body.Close()
-	if bResp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 on batched priced MCP resources/read, got %d", bResp.StatusCode)
-	}
-}
-
 func TestAppCloseDrainsBackgroundGoroutines(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")

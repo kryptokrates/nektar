@@ -43,10 +43,10 @@ flowchart LR
 
 Every item lives at coordinate **`(Space, Domain, Access Level)`** in the **Access Lattice**:
 
-- **Three-Layer Keep Gate:**
-  1. **Flight Recorder:** Raw tool steps stay ephemeral and excluded from recall.
-  2. **Working Summary:** Condensed 14-day state plus failed dead-end candidates.
-  3. **Verified Library (`Fragment`, `space#seq`):** Hashed, signed nodes promoted only after edit-then-verify checks or owner assertions; failed tries commit **Ruled-Out** cards so future sessions skip dead-ends.
+- **Dual-Class Automaton & Three-Layer Keep Gate (`arXiv:2506.13246v1`):**
+  1. **Flight Recorder (`RecordClassTrace`):** Domain-separated execution transitions (`0x02` Merkle leaves) stay ephemeral and never enter declarative recall or `MemoryPacket`s.
+  2. **Working Summary:** Disposable 14-day SQLite roll-up plus failed dead-end candidates (`session_capsules`), gated out of `Primary` recall.
+  3. **Knowledge Graph (`RecordClassFragment`, `space#seq`):** Append-only vertices $K_i = (d_i, p_i)$ with signed **Epistemic Modality** (`Provenance.Modality`) bound into `HDP`: **`Primary`** (local human owner, atomic `ingest`, or **Pinned Rules**; immutable against AI overwrite or path-shadowing and sole source of auto-synced **Rules**), **`Verified`** (code/proof-corroborated fixes, **Ruled-Out** cards, or adopted **Delegated Graph Instances**), and **`Unverified`** (14-day AI marginalia linked via `Refines`).
 - **Append-Only `Fragment` Lifecycle (Retire Without Erasure):**
   - Updates never overwrite; delta edges (`Refines`, `Supersedes`, `Contradicts`, `DerivedFrom`) advance state while preserving lineage.
   - **`FRESH`** — Matches cited files/symbols (or owner/grounded basis).

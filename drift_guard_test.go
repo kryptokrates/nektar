@@ -356,15 +356,15 @@ func TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints(t *testing.T) {
 		}
 	}
 	// Ensure compact MCP schemas for rules and adjudicate expose unified "space" instead of "ledger".
-	rawSchema, err := os.ReadFile("internal/server/mcp_schemas.go")
+	rawSchema, err := os.ReadFile("internal/server/mcpschemas/schemas.go")
 	if err != nil {
-		t.Fatalf("read internal/server/mcp_schemas.go: %v", err)
+		t.Fatalf("read internal/server/mcpschemas/schemas.go: %v", err)
 	}
 	schemaText := string(rawSchema)
 	if strings.Contains(schemaText, `"ledger":`) {
-		t.Errorf("internal/server/mcp_schemas.go still exposes \"ledger\" instead of unified \"space\"")
+		t.Errorf("internal/server/mcpschemas/schemas.go still exposes \"ledger\" instead of unified \"space\"")
 	}
 	if !strings.Contains(schemaText, `"space":`) {
-		t.Errorf("internal/server/mcp_schemas.go must expose unified \"space\" property")
+		t.Errorf("internal/server/mcpschemas/schemas.go must expose unified \"space\" property")
 	}
 }

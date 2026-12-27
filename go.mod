@@ -9,8 +9,8 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
-	github.com/kryptokrates/nektar-core v1.3.0-rc.3.0.20261226145654-3b835a6ed7d5
-	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261226145737-3f6394d7104d
+	github.com/kryptokrates/nektar-core v1.3.0-rc.3.0.20261227122857-0842f121d2eb
+	github.com/kryptokrates/nektar-frontend v0.1.1-0.20261227122901-c6e067c08114
 	github.com/lightwebinc/bcommon v0.69.0
 	github.com/lightwebinc/bstore v0.50.1
 	github.com/lightwebinc/overlay-bridge v0.26.2

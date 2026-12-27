@@ -57,6 +57,7 @@ type Service struct {
 	clockCache        map[string]cachedConsensusClock
 	anchorFlightMu    sync.Mutex
 	anchorInFlight    map[string]chan struct{}
+	checkpointMu      sync.Mutex
 	issuerLogMu       sync.Mutex
 	issuerHeadLoaded  bool
 	issuerHead        IssuerTransparencyHead

@@ -270,7 +270,6 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		APIToken:           opts.apiToken,
 		OperatorToken:      opts.operatorToken,
 		ToolProfile:        profile,
-		ToolPrices:         opts.toolPrices,
 		Discovery:          disc,
 		Watchdog:           wd,
 		Backup:             bakMgr,

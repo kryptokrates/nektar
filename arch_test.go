@@ -434,9 +434,9 @@ func TestArchNoOffThesisPackagesReintroduced(t *testing.T) {
 func TestArchPackageSizeRatchet(t *testing.T) {
 	const defaultMaxPkgProdLines = 5500
 	legacyPkgCeilings := map[string]int{
-		"cmd/nektar":      19800,
-		"internal/server": 17900,
-		"internal/judge":  17500,
+		"cmd/nektar":      19780,
+		"internal/server": 16500,
+		"internal/judge":  16000,
 	}
 
 	got := make(map[string]int)

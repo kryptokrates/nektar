@@ -6,7 +6,7 @@ Plain-English answers for installing, trusting, and troubleshooting Nektar.
 
 ## 1. Three Ways to Use Nektar
 
-- **Solo developer or Hermes operator (default):** Run `nektar setup`. All your agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini) share one encrypted **Context** in Immutable Memory, **Vault** (`> [!LOCK]`) secrets stay hidden from chat/browser bots, and no wallet or cold key is needed.
+- **Solo developer or Hermes operator (default):** Run `nektar setup`. All your agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, Devin, Antigravity, Gemini) share one encrypted **Context** in Immutable Memory, your own notes and imported folders stay **`Primary`** (protected against AI overwrite while AI agents attach **`Verified`** fixes and **`Unverified`** 14-day notes), **Vault** (`> [!LOCK]`) secrets stay hidden from chat/browser bots, and no wallet or cold key is needed.
 - **Team:** Share verified fixes as signed `MemoryPacket` files, JSON Rules audit snapshots (`nektar-lawbook/json`), `.receipt.json` files, or GitHub PR Verified Work Cards (`nektar pr`). Team access uses `borg` groups with monotonic epoch locks so removed teammates cannot be replayed back in by a stale relay.
 - **Operator (`--mainnet` / Hub):** Run `nektar doctor --mainnet --strict` before treating a node as production infrastructure. Pin an off-box cold public key (`NEKTAR_OPERATOR_PUBKEY`) and configure encrypted backups (`NEKTAR_BACKUP_DIR`).
 
@@ -70,7 +70,7 @@ Nektar uses **cryptographic selective disclosure** (not zero-knowledge SNARKs). 
 
 ## 7. Using Nektar with Obsidian (Zero Plugins Required)
 
-Encrypted local fragments are always the single source of truth — Obsidian vaults are simple reconstructed projections requiring **zero plugins and zero vendor lock-in**:
+Encrypted local fragments are always the single source of truth — Obsidian vaults are simple reconstructed projections requiring **zero plugins and zero vendor lock-in**. Notes imported via `nektar ingest` are stamped as immutable **`Primary`** truth so AI agents can recall them — or run 100%-complete **`SweepCoverageProof`** audits across every note in a Space — without ever overwriting your original writing:
 
 ```sh
 # Import an existing vault into encrypted fragments (> [!LOCK] callouts stay in your Vault Access Level)

@@ -15,7 +15,7 @@ This runbook takes a pure-Go Nektar Rules node, headless `nektar-memory` compani
    export NEKTAR_OPERATOR_PUBKEY="02<66-hex-compressed-cold-pubkey>"
    ```
    When set, operator policy changes and SpendGuard updates must carry a valid signature from `NEKTAR_OPERATOR_PUBKEY`; the hot node cannot raise its own caps.
-3. **Keep hot canary floats small:** Fund an embedded canary wallet with **5,000–10,000 sats** — enough for hundreds of 20-second `NektarAnchor` batches and Live Oracle canaries. Standard local adjudication + 0-sat BRC-104 Sponsored Notarization on `https://overlay.nektar.run` requires **0 sats**.
+3. **Keep hot canary floats small:** Fund an embedded canary wallet with **5,000–10,000 sats** — enough for hundreds of 20-second `NektarAnchor` batches. Standard local adjudication + 0-sat BRC-104 Sponsored Notarization on `https://overlay.nektar.run` requires **0 sats**.
 
 ---
 
@@ -66,10 +66,10 @@ nektar adjudicate -space canary -query 'can_spend("canary-1", "sats", 500)' -out
 nektar verify -network main canary.receipt.json
 ```
 
-### Step C — Scoped `.zip` Rules Export & Offline Replay
+### Step C — Scoped JSON Rules Export (`nektar-lawbook/json`) & Offline Replay
 ```bash
-nektar ledger export -space canary -out canary-lawbook.zip
-nektar verify canary-lawbook.zip -query 'can_spend("canary-1", "sats", 500)'
+nektar ledger export -space canary -out canary-lawbook.json
+nektar verify canary-lawbook.json -query 'can_spend("canary-1", "sats", 500)'
 ```
 Confirm a `GREEN` single-engine `internal/verifycore` verdict offline.
 

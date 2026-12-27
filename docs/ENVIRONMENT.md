@@ -37,9 +37,6 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_CONTAINER` | `0` (`1` in Dockerfile) | Forces non-loopback bind and auto-generated mode-0600 auth tokens |
 | `NEKTAR_INSECURE_LOOPBACK` | `0` | Test/dev-only loopback bypass (never active on `main`, behind proxies, or in containers) |
 | `NEKTAR_TOOL_PROFILE` | `judge` | Exposed Rules MCP `tools/list` surface (`judge` [3 tools, default] \| `strict-readonly` \| `operator`) |
-| `NEKTAR_TOOL_PRICES` / `NEKTAR_PRICES` | *(empty)* | Optional BRC-105 HTTP 402 prices per tool |
-| `NEKTAR_VERDICT_PRICE_SATS` | `0` | Optional BRC-105 HTTP 402 price (sats) for metered `POST /v1/adjudicate` |
-| `NEKTAR_CHECKOUT_HMAC_SECRET` | *(empty)* | Optional HMAC secret for enterprise fiat checkout webhooks in Formal Store |
 | `NEKTAR_MCP_NO_AUTOSTART` | `0` | Set `1` to prevent `nektar mcp` from auto-spawning a shared background daemon |
 | `NEKTAR_MEMORY_URL` / `NEKTAR_MEMORY_TOKEN` / `NEKTAR_NO_MEMORY` / `NEKTAR_NO_COMPANION` | `http://127.0.0.1:18422` / *(auto)* / `0` | Companion `nektar-memory` daemon URL, bearer token, or `1` to skip companion auto-start |
 | `NEKTAR_SERVER_URL` | *(auto-detected)* | Explicit Nektar HTTP daemon URL override for CLI commands |
@@ -66,7 +63,6 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_KILL_SWITCH` / `NEKTAR_KILL` | `0` | Immediate emergency spend & broadcast halt (`1` / `true`; complements live `<dataDir>/KILL` file check) |
 | `NEKTAR_REQUIRE_JUDGE_GATE` / `NEKTAR_NO_BASELINE_SHIELD` | `1` (paired autostart) / `0` | Enforces fail-closed `:18420` Rules policy gating in `nektar-memory` and seeds baseline `Public`-zone governance bans on startup |
 | `NEKTAR_TRUSTED_PROXIES` / `NEKTAR_ALLOWED_ORIGINS` | *(loopback only)* | Trusted reverse-proxy CIDRs and explicit loopback CORS origin allowlist |
-| `NEKTAR_VERDICT_PRICE_SATS` / `NEKTAR_TOOL_PRICES` / `NEKTAR_CHECKOUT_HMAC_SECRET` | `0` / *(empty)* | Live Oracle BRC-105 / `X-Nektar-Payment-Channel` per-query pricing (`verdictstore`) and HMAC checkout secret |
 | `NEKTAR_SPONSOR_ENABLED` / `NEKTAR_SPONSOR_POW_BITS` / `NEKTAR_SPONSOR_HOURLY_CAP_SATS` / `NEKTAR_SPONSOR_DAILY_CAP_SATS` / `NEKTAR_SPONSOR_RESERVE_FLOOR_SATS` | `0` / Hub defaults | Hub-side BRC-104 Sponsored Notarization toggle, anti-spam PoW bits, hourly/daily spend caps, and reserve alert floor |
 | `NEKTAR_MAX_MTP_DRIFT_MIN` | `150` | Maximum allowed drift (minutes) between local clock and consensus BSV PoW header `MedianTimePast` |
 

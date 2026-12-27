@@ -19,7 +19,7 @@ nektar up
 By default, `nektar serve` and `nektar up`:
 - Default to Mainnet (`~/.nektar/main`, `:18420`). Local Rules commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
 - Flush dirty Rules into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
-- Expose the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Memory + Rules** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`, `store`).
+- Expose the headless **3-tool Rules MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Memory + Rules** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`).
 
 ---
 
@@ -37,7 +37,7 @@ nektar dock --project               # Repo-scoped team setup (.mcp.json + .agent
 nektar dock claude --uninstall      # Revert cleanly
 ```
 
-Supported `--client` targets (21 clients): `auto`, `claude`, `claude-desktop`, `cursor`, `vscode`, `codex`, `antigravity`, `windsurf`, `zed`, `cline`, `roo-code`, `continue`, `opencode`, `gemini`, `copilot`, `hermes`, `openclaw`, `goose`, `openbot`, `openai`, `open-webui`, `postman`.
+Supported `--client` targets (22 clients): `auto`, `claude`, `claude-desktop`, `cursor`, `vscode`, `codex`, `devin`, `antigravity`, `windsurf`, `zed`, `cline`, `roo-code`, `continue`, `opencode`, `gemini`, `copilot`, `hermes`, `openclaw`, `goose`, `openbot`, `openai`, `open-webui`, `postman`.
 
 > **GUI/IDE restart note:** Claude Desktop, Cursor, VS Code, Windsurf, Zed, Cline, Roo Code, Antigravity, OpenClaw, and Goose do not hot-reload newly written MCP configs. Restart any app marked `restart app` in `nektar dock status`, then confirm live tool calls (`live`).
 
@@ -94,20 +94,21 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 ---
 
-## 3. Unified 1-Tool MECE Memory + Rules MCP Surface (`nektar mcp`)
+## 3. Unified 9-Tool Memory + Rules MCP Surface (`nektar mcp`)
 
-`nektar mcp` exposes a single `< 500`-token `nektar` MCP tool partitioned into 8 mutually exclusive, collectively exhaustive `do` operations:
+`nektar mcp` multiplexes Memory (`:18422`) and Rules (`:18420`) over stdio into **9 focused MCP tools** supporting one-word Access Levels (`Context` · `Public` · `Vault`; wire `context`, `public`, `vault`), canonical Epistemic Strata (`Primary` · `Verified` · `Unverified`; `stratum`: `primary`, `verified`, `agent`), and 100%-complete `SweepCoverageProof` document audits:
 
-| `nektar` `do` | Subsystem | Purpose |
+| MCP Tool | Subsystem | Purpose |
 |---|---|---|
-| `recall` | Memory (`:18422`) | Search verified Memory Fragments and ruled-out dead-ends (`text`: query, `space`). |
-| `remember` | Memory (`:18422`) | Save, supersede (`supersedes`), or rule out (`options.discarded=true`) encrypted Memory Fragments across Access Levels (`Context` · `Public` · `Vault`; wire `context`, `public`, `vault`). |
-| `spaces` | Memory (`:18422`) | List/read Spaces, manage Git branches/diffs/merges, inspect `Refines` graphs, backlinks, and sessions. |
-| `hygiene` | Memory (`:18422`) | Curate & audit Memory (`undo`, `list_undo`, `forget`, `refute`, `confirm`, `doors` `bsecret://` Vault handles, `verify_workspace`, `consolidate`, `audit`, `sync`, `summary`). |
-| `handoff` | Memory (`:18422`) | Cross-agent & cross-user transfer (`share` / `adopt` `MemoryPacket` Delegated Graph Instances, `issue_keyring` / `revoke_keyring` / `rotate_epoch` `KeyRing` licenses, `pr_proof`, `boot_packet`, `promote_to_judge`). |
-| `rules` | Rules (`:18420`) | List/inspect Rules by `space`, draft plain-English Rules (`draft_rule`), author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-level prohibition monotonicity, or export scoped `nektar-lawbook/json` snapshots (`export_json`). |
-| `check` | Rules (`:18420`) | Run pure keyless CLKA/GGM Rules adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof. |
-| `verify` | Rules & Memory | Ground answer claims with `options.claims` (`space#seq` citations -> `nektarr1.*`), or verify `nektarr1.*` / `nektarp1.*` tokens, PR proof `markdown`, `.receipt.json` Reconstructive Certificates (`AuditBundle`), `MemoryPacket` JSON, and signed `nektar-lawbook/json` snapshots offline. |
+| `remember` | Memory (`:18422`) | Save, supersede (`supersedes`), refine (`refines` linking AI notes to immutable `Primary` records), or rule out (`exclude=true`) encrypted Memory Fragments (`> [!LOCK]` auto-routes to `Vault`). |
+| `recall` | Memory (`:18422`) | Focused `<5 ms` subgraph search (`mode="focused"`) or snapshot-pinned 100%-complete sweeps (`mode="exhaustive"` / `read_exhaustive`, `cursor`, `partition`, `unmatchedRefs`) filtered by `stratum` (`primary` \| `verified` \| `agent`) with `<2 ms` Contextual Drift checks. |
+| `groundedAnswer` | Memory (`:18422`) | Verify verbatim `claims[]` (`space#seq` citations) and optional `sweepScope` (`{space, stratum, setDigest}`) completeness witnesses, returning a `nektarr1.*` Reconstructive Certificate (with CBOR Key `29` `SweepCoverageProof`). |
+| `spaces` | Memory (`:18422`) | List/read Spaces, manage Git branches/diffs/merges, inspect `Refines` lineage graphs, sessions, `pin_authority`, `ingest`, and `materialize`. |
+| `hygiene` | Memory (`:18422`) | Curate & audit Memory (`summary`, `verify_workspace`, 5m `undo`/`list_undo`, `confirm`/`refute`/`forget` [fail-closed on `Primary` for AI callers], `doors` `bsecret://` Vault handles, `consolidate`, `clients`, `audit`, `sync`). |
+| `handoff` | Memory (`:18422`) | Cross-agent & cross-user transfer (`share` / `share_preview` / `adopt` `MemoryPacket` Delegated Graph Instances, `issue_keyring` / `revoke_keyring` / `rotate_epoch` `KeyRing` licenses, `boot_packet`, `promote_to_judge`). |
+| `rules` | Rules (`:18420`) | List/inspect Rules by `space`, draft plain-English DNF Rules (`rule_schema`, `draft_rule`), author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-level prohibition monotonicity, or export scoped `nektar-lawbook/json` snapshots (`export_json`). |
+| `adjudicate` | Rules (`:18420`) | Run pure keyless CLKA/GGM Rules adjudication (`1..32` `queries[]`) in a `space`, emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` proof and `TruthNote`. |
+| `verify` | Rules (`:18420`) | Offline verifier for `nektarr1.*` / `nektarp1.*` tokens (including `SweepCoverageProof`), PR proof `markdown`, `.receipt.json` Reconstructive Certificates (`AuditBundle`), `MemoryPacket` JSON, `instance_dag`, and signed `nektar-lawbook/json` snapshots. |
 
 ---
 

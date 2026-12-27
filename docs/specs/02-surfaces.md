@@ -1,5 +1,5 @@
 ---
-subsystem: nektar/internal/{server,cli} + nektar/cmd/nektar + nektar-memory/internal/{server,hooks} + nektar-hermes + nektar-obsidian
+subsystem: nektar/internal/{server,cli,connprobe} + nektar/cmd/nektar + nektar-memory/internal/{server,hooks,dock} + nektar-frontend/localapp + nektar-obsidian
 altitude: L2-behavioral
 status: calibrated
 owner: founder
@@ -54,9 +54,9 @@ Expose one wallet-free **Memory & Rules** surface across IDEs, 24/7 assistants, 
 - **I3 — Bounded `<140 ms` Selective Prefetch & Verified Work Promotion:** Hooks enforce symlink/Space isolation, inject `::EXCLUDE` warnings within `1,800` bytes, and auto-promote only trajectory-verified sessions.
   - Chokepoints: `nektar-memory/internal/hooks` (`NewRunner`, `ReadWorkspaceFileSafe`, `RedactAndClassifyBytes`, `InProcessBackend.AutoPromoteSession`).
   - Evidence: `TestTier1HookRunnerPrePostSecretGuardAndStopDirectives`, `TestOpenRootRejectsEscapeAndSymlinkTraversal`, `TestPrefetchSuppressesPausedAndDisallowedSpaceNotes`, `TestRuledOutPreHookBudgetAndDedup`, `TestAutoPromoteCompletedWorkAndAgentBRecall`.
-- **I4 — Zero Fabricated Receipts:** Outbound replies reject unverified or synthetic `nektarr1.*` tokens.
-  - Chokepoints: `nektar-hermes` (`verify_receipt_token`, `on_transform_llm_output`), `nektar-obsidian` (`RamSecretVault`, `formatLockedStub`).
-  - Evidence: `TestOutboundReceiptGuard`, `TestNektarNativeToolsAndApprovalGate`, `TestCrossClientSeams_CodexClaudeObsidianHermes`.
+- **I4 — Zero Fabricated Receipts:** Outbound replies and hooks reject unverified or synthetic `nektarr1.*` tokens, and vault placeholders unlock only in RAM.
+  - Chokepoints: `nektar-memory/internal/hooks` (`Runner`), `nektar/internal/verifycore` (`VerifyToken`), `nektar-obsidian` (`RamSecretVault`, `formatLockedStub`).
+  - Evidence: `TestTier1HookRunnerPrePostSecretGuardAndStopDirectives`, `TestCrossClientSeams_CodexClaudeObsidianHermes`.
 - **I5 — Zero-Key Schema Abstention & Human-Gated Save:** Authoring abstains on complex prose without AI, compiles simple blocks or DNF specs offline, never auto-arms, and gates **Save** on Mangle validation.
   - Chokepoints: `nektar/internal/ilangpack` (`EvaluateRuleTypeahead`, `BuildUnifiedRulesOverview`), `nektar/internal/server` (`App.Handler`).
   - Evidence: `TestUniversalRuleSchemaDNFAndAgentAgeAllTools`, `TestUniversalRuleRejectsBadJSONAndSemanticErrorsWithFixHint`, `TestRulesSchemaFastPathGuidedSpecAndBundle`.

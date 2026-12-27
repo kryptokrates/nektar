@@ -3,7 +3,7 @@ subsystem: product-thesis
 altitude: L1-thesis
 status: calibrated
 owner: founder
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Nektar Product Thesis
@@ -24,9 +24,9 @@ updated: 2026-12-26
 
 Appending chat logs is storage, not memory. Nektar decides **outside** the LLM:
 
-1. **Keep:** Chatter stays ephemeral; verified work and owner facts become **Fragments**; failed tries become **Ruled-Out** cards and **Rules**.
-2. **Retire:** `<2 ms` **Contextual Drift** checks, 14-day unverified decay, and revision edges retire stale notes without erasure.
-3. **Recall:** Hooks load only closed `<1,800`-byte subgraphs for active files, symbols, and `Space`.
+1. **Keep:** Execution chatter stays in a disjoint Flight Recorder trace class; owner/ingested facts become immutable **`Primary`** **Fragments**, corroborated work and dead-ends become **`Verified`** **Fragments** / **Ruled-Out** cards, and working AI notes link as 14-day **`Unverified`** **Fragments**.
+2. **Retire:** `<2 ms` **Contextual Drift** checks, 14-day **`Unverified`** decay, and revision edges retire stale notes without erasure.
+3. **Recall:** Hooks load closed `<1,800`-byte focused subgraphs for active files, symbols, and `Space` — while full-set reviews page snapshot-pinned **Exhaustive Sweeps** sealed by a **`SweepCoverageProof`**.
 
 ## 2. The `#5 → #500` Flywheel & Fragment Monetization
 
@@ -60,11 +60,12 @@ Coordinates: **Space** (*project*) and **Access Level** in the **Access Lattice*
 | **Read-Only Projection** | One-way Markdown export — never authoritative. |
 | **Rules (`Policy Graph`)** | Deterministic policies enforced outside the LLM. |
 | **Space / Domain** | **Space** = project (`"finance"`); **Domain** = topic (`"billing"`). |
-| **Access Lattice (`Access Levels`)** | **`Context`** (private agents + human edits) · **`Public`** (shareable + base bans) · **`Vault`** (isolated `> [!LOCK]` & `bsecret://` secrets). |
+| **Access Lattice (`Access Levels`)** | **`Context`** (private agents + human edits) · **`Public`** (safe to share + base bans) · **`Vault`** (isolated `> [!LOCK]` & `bsecret://` secrets). |
+| **Epistemic Strata (`Primary` · `Verified` · `Unverified`)** | **`Primary`** (immutable human/ingested/pinned source truth; sole auto-source of **Rules**) · **`Verified`** (code/proof-corroborated work, **Ruled-Out** cards, or foreign `MemoryPacket`s) · **`Unverified`** (14-day AI notes linked via `Refines`). |
 | **Contextual Drift** | `<2 ms` file and symbol freshness check before recall. |
 | **Clearance** | Expiring key ring opening one `(Space, Domain, Access Level, Epoch)` slice. |
 | **Delegated Graph Instance** | Addressed signed `Public` bundle preserving lineage and blinded payment commitments. |
-| **Reconstructive Certificate** | Offline proof binding causality, inclusions, and derivations. |
+| **Reconstructive Certificate** | Offline proof binding causality, inclusions, derivations, and optional **`SweepCoverageProof`** 100%-inventory completeness witnesses. |
 | **Secret Door** | Swaps inline keys into `{{NAME}}` placeholders unlocked in RAM. |
 | **Clock Anchoring / Device sync** | **Clock Anchoring** = 32-byte root establishing **Consensus-Time** on the **Oracle of Record**; **Device sync** = E2EE machine sync. |
 | **`PROVEN` / `DENIED` / `UNPROVABLE`** | Derivable / blocked by base `Public` ban / not derivable (hard silence). |

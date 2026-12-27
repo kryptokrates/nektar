@@ -3,7 +3,7 @@ subsystem: nektar/internal/{reasoning,policy,verifycore,ilangpack,shellcanon,ren
 altitude: L2-behavioral
 status: calibrated
 owner: founder
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Deterministic Rules, Offline Proofs, Subgraphs, Tool Gates & Secret Doors
@@ -23,7 +23,7 @@ Enforce a deterministic boundary **outside** the LLM where untrusted inputs, obf
   - Replaces legacy 9-template lexers, `NEKTAR_DECISION_URL`, and local loopback LLMs (Ollama/LM Studio) with one fixed-depth DNF JSON Schema (`conditionGroups[].all[]`, `negated`, `kind: "sub_rule"` via `jsonschema-go`, served at `GET /v1/rules/schema` and MCP `rules(action="rule_schema")`).
   - Simple blocks (`block rm -rf`, `block all tool calls`) compile locally; expressive rules use connected AI sessions (MCP `rules(action="draft_rule", spec=...)` or toolless CLIs via `authornlp` with 1 retry) or the guided `When / And / Then` builder. Candidates validate in `mangle-go` and wait for human **Save** / **Confirm**.
   - `forbid_*` rules sit at Tier `0` (`Public`) per `ValidateTieredMonotonicityClosure` (`R2/R-02`): reversible `"context"` rules carry `!revoked_custom_rule(id)` and `!context_allow_*`; locked `"public"` bans omit `!context_allow_*`. Doors use arity-3 `forbid_door(Actor, Vault, Door)`.
-  - Runtime checks project server-verified `agent`, `agent_principal_type` (Owner exempt), `request_unix`, `request_local_minute`, and `request_utc_minute` (node clock sealed in `InputDigest`, `:ge(Now, RegUnix)` skew guard, `TruthNote` disclosure); Memory policies match committed `Seq > 0` ABox facts (`fragment/7`, `fragment_tag/3`; `Vault >= 80` emits zero atoms/tags/drafts). Trusted policy notes queue **1-click Confirm Drafts** (`/v1/rules/drafts`).
+  - Runtime checks project server-verified `agent`, `agent_principal_type` (Owner exempt), `request_unix`, `request_local_minute`, and `request_utc_minute` (node clock sealed in `InputDigest`, `:ge(Now, RegUnix)` skew guard, `TruthNote` disclosure); Memory policies match committed `Seq > 0` ABox facts (`fragment/7`, `fragment_tag/3`, `fragment_stratum/3`; `Vault >= 80` emits zero atoms/tags/drafts), and only `Primary` fragments (`epistemic.Resolve`) auto-sync executable **Rules** or queue **1-click Confirm Drafts** (`/v1/rules/drafts`).
 - **Three Verdicts, `IssuerSeq` Transparency, §17 `InstanceDAG` & Offline `verifycore`:**
   - Emits **`PROVEN`**, **`DENIED`**, or **`UNPROVABLE`** (*"Signed operator non-derivation attestation (requires full JSON Rules snapshot for independent replay)"* — mandatory `TruthNote`).
   - Verdicts advance monotonic `IssuerSeq` and `IssuerLogRoot`. Offline checks flag `partial_disclosure_gap`, reject equivocation or truncated chains (`REFUSED-TRUNCATED-TRAJECTORY`), bound `MaxOfflineAnchorAgeSec`, and report `UNCHECKED_UTXO_SPENT_OFFLINE` (`Paper Limit #6`).

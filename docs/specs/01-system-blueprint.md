@@ -3,7 +3,7 @@ subsystem: system-blueprint
 altitude: L1-blueprint
 status: calibrated
 owner: founder
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # 30,000-Foot System & Domain Blueprint
@@ -75,8 +75,8 @@ Every item lives at coordinate **`(Space, Domain, Access Level)`** in the **Acce
 
 | Spec | Owns | Primary Repositories & Packages |
 |---|---|---|
-| [`02-surfaces.md`](02-surfaces.md) | UX Moments (`A0–A4`/`Q1–Q7`/`C1–C3`), 9 MCP tools, CLI, Control Panel, hooks, plugins | `nektar` (`cmd/nektar`, `internal/{server,cli}`), `nektar-memory` (`internal/{server,hooks}`), `nektar-hermes`, `nektar-obsidian`, `nektar-frontend/localapp` |
-| [`03-memory-vault-and-sync.md`](03-memory-vault-and-sync.md) | 3-layer keep gate, `::EXCLUDE` cards, Fragments, `[!LOCK]` Vault, `<2 ms` drift, 14d decay, `ingest`/`materialize`, `KeyRing` & `MemoryPacket` licensing, Device sync | `nektar-memory` (`internal/{service,memindex,extract,ingest,materialize,fraglaw}`), `nektar-core` (`memrepo`, `memengine`, `lattice`), `nektar` (`internal/judge`) |
+| [`02-surfaces.md`](02-surfaces.md) | UX Moments (`A0–A4`/`Q1–Q7`/`C1–C3`), 9 MCP tools, CLI, Control Panel, hooks, plugins | `nektar` (`cmd/nektar`, `internal/{server,cli,connprobe}`), `nektar-memory` (`internal/{server,hooks,dock}`), `nektar-obsidian`, `nektar-frontend/localapp` |
+| [`03-memory-vault-and-sync.md`](03-memory-vault-and-sync.md) | 3-layer keep gate, `Primary`/`Verified`/`Unverified` strata, `::EXCLUDE` cards, Fragments, `[!LOCK]` Vault, `<2 ms` drift, 14d decay, exhaustive `SweepCoverageProof`, `ingest`/`materialize`, `KeyRing` & `MemoryPacket` licensing, Device sync | `nektar-memory` (`internal/{service,memindex,extract,ingest,materialize,fraglaw}`), `nektar-core` (`epistemic`, `receipt`, `memrepo`, `memengine`, `lattice`), `nektar` (`internal/judge`) |
 | [`04-rules-proofs-and-doors.md`](04-rules-proofs-and-doors.md) | Deterministic `mangle-go` Rules, Typeahead Rule Composer, offline `verifycore` & `InstanceDAG`, `IssuerSeq`, `shellcanon`, Secret Doors | `nektar` (`internal/{reasoning,policy,verifycore,ilangpack,shellcanon,render,judge}`, `cmd/nektar`), `nektar-memory` (`internal/doors`) |
 | [`05-runtime-storage-and-anchoring.md`](05-runtime-storage-and-anchoring.md) | Loopback daemon pairing, SQLite WAL, 20s `NektarAnchor` Clock Anchoring & `SpendGuard` breaker | `nektar-core` (`store`, `memengine`, `spendguard`, `core`), `nektar-memory` (`internal/judgebridge`), `nektar` (`internal/server`) |
 | *(Permanently Banned)* | Off-thesis crypto-banking & `.zip` selling (`TestArchNoOffThesisPackagesReintroduced`) | `nektar/internal/{vault,spendpolicy,capmanifest,automaton}` (must stay absent) |

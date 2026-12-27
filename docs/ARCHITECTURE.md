@@ -10,26 +10,23 @@ Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`) local **Immutable Memory & Poli
 
 ```mermaid
 flowchart TB
-  subgraph L5["Layer 5 — Transport & CLI Surfaces (internal/server, internal/cli, cmd/nektar)"]
-    SRV["Unified 9-Tool MCP Bridge · Loopback JSON REST API · Boiled-Down CLI & Control Panel Launcher"]
-  end
-  subgraph L4["Layer 4 — Metered Oracle Middleware (internal/verdictstore)"]
-    VST["Optional Creator Live Oracle (BRC-105 HTTP 402) · Validate-Before-Charge · Durable txid->QueryHash Anti-Replay"]
+  subgraph L5["Layer 5 — Transport, Live Connection Prober & CLI Surfaces (internal/{server,cli,connprobe,authornlp}, cmd/nektar)"]
+    SRV["Unified 9-Tool MCP Bridge · Loopback JSON REST API · Live AI/Hub Prober · Boiled-Down CLI & Native Control Panel"]
   end
   subgraph L3["Layer 3 — Rules Service & Reproducible Evals (internal/judge, internal/evalsuite)"]
     MEM["Facts/Rules/Policy Commits · Keyless Scoped Adjudicate · IssuerSeq Transparency · E2EE Device Sync"]
   end
-  subgraph L2["Layer 2 — Pure Offline Verifier & Offer Store (internal/verifycore, internal/offers)"]
-    VER["Single-Engine verifycore (JSON Rules, .receipt.json, InstanceDAG, Zero SQLite/HTTP) · Hub Offer & Fraud-Proof Breakers"]
+  subgraph L2["Layer 2 — Pure Offline Verifier (internal/verifycore)"]
+    VER["Single-Engine verifycore (nektar-lawbook/json, .receipt.json, SweepCoverageProof, InstanceDAG — Zero SQLite/HTTP)"]
   end
   subgraph L1["Layer 1 — Pure Formal Core (internal/{reasoning,policy,render,ilangpack,glasswall})"]
-    GOV["Canonical mangle-go · Base-Zone Monotonicity · PolicyDAG v2 · Closed-Grammar Output Compiler (Zero net/http)"]
+    GOV["Canonical mangle-go · Base-Zone Monotonicity · PolicyDAG v2 · Universal DNF Rules · Closed-Grammar Output Compiler"]
   end
   subgraph L0["Layer 0 — Leaf Primitives & Shared Substrate (internal/{shellcanon,ipcutil,promscrape}, nektar-core/*)"]
-    FND["AST Shell Canonicalizer · SQLite WAL · Git-DAG Fragments · CLKA GGM KeyRing · SpendGuard · Rúnar Covenants"]
+    FND["AST Shell Canonicalizer · Dual-Class RecordClass · epistemic.Resolve (Primary/Verified/Unverified) · SQLite WAL · Git-DAG Fragments · CLKA GGM KeyRing · SpendGuard · Rúnar Covenants"]
   end
 
-  SRV --> VST --> MEM --> VER --> GOV --> FND
+  SRV --> MEM --> VER --> GOV --> FND
 ```
 
 ## 2. Rules Write Path (`AssertFact` / `CommitRules` / `CommitPolicy` — Zero TOCTOU)
@@ -73,8 +70,7 @@ sequenceDiagram
 
 ## 4. Rúnar Bitcoin Script Covenants (`contracts/src/*.runar.go`)
 
-- **`NektarAnchor` (Singleton Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` (binding `HeadStepStateQ`, `AdjudicationPostStateRoot`, and `SupersededSMTRoot`), and `MmrRoot` across `Append` and `Rotate`.
-- **`NektarRelayBounty`:** Multi-hop LightBSV Hub relay bounties *(retired off-thesis `NektarAutomaton` and static `.zip` `DisclosureSale` covenants were permanently removed)*.
+- **`NektarAnchor` (Singleton Head UTXO — §5 Oracle of Record):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` (binding `HeadStepStateQ`, `AdjudicationPostStateRoot`, and `SupersededSMTRoot`), and `MmrRoot` across `Append` and `Rotate` *(retired off-thesis `NektarAutomaton`, `NektarRelayBounty`, and static `.zip` `DisclosureSale` covenants were permanently removed)*.
 
 ## 5. Build & Purity Verification Gates
 

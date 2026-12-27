@@ -316,16 +316,16 @@
           win: 'irm https://nektar.run/install.ps1 | iex',
           obsidian: 'nektar ingest ~/Obsidian/MyVault\nnektar materialize ~/Obsidian/MyVault-NektarView -format obsidian --read-only',
           skills: 'npx skills add kryptokrates/nektar',
-          hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable',
+          hermes: 'nektar dock hermes',
           agent: 'Read https://nektar.run/llms.txt and set up Nektar for me.'
         };
         var META_HTML = {
           unix: '<span>Installs <code>nektar</code> + <code>nektar-memory</code>. Then run <code>nektar setup</code>.</span>',
           win: '<span>PowerShell one-liner for Windows. Then run <code>nektar setup</code>.</span>',
-          obsidian: '<span>Zero Obsidian plugins. Keeps <code>[!LOCK]</code> in your Vault and preserves <code>[[wikilinks]]</code>.</span><a class="inst-meta-link obsidian-link" href="/docs#obsidian">Obsidian guide →</a>',
-          skills: '<span>Adds Nektar skills for Claude Code, Cursor, Codex, and compatible agents.</span>',
-          hermes: '<span>One-line Hermes plugin. Then run <code>/nektar connect</code> inside Hermes.</span>',
-          agent: '<span>Paste into Claude, Cursor, Codex, or Gemini to let it install &amp; wire Nektar.</span>'
+          obsidian: '<span>Zero Obsidian plugins. Imports notes as immutable <code>Primary</code> truth, keeps <code>[!LOCK]</code> in your Vault, and preserves <code>[[wikilinks]]</code>.</span><a class="inst-meta-link obsidian-link" href="/docs#obsidian">Obsidian guide →</a>',
+          skills: '<span>Adds Nektar skills for Claude Code, Cursor, Codex, Devin, and compatible agents.</span>',
+          hermes: '<span>Wires Hermes MCP + native <code>config.yaml</code> safety hooks directly (also included in <code>nektar setup</code>).</span>',
+          agent: '<span>Paste into Claude, Cursor, Codex, Devin, or Gemini to let it install &amp; wire Nektar.</span>'
         };
         var activeOS = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
         var instCmd = document.getElementById('inst-cmd');

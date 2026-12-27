@@ -20,9 +20,9 @@
 
 | Scope | Packages | Prod LOC | Notes |
 | :--- | :--- | :---: | :--- |
-| **Audit Package A — Go Applied Crypto TCB** | `nektar-core/core` (`4,338`), `merkle` (`1,914`), `abox` (`1,638`), `lattice`, `ipc`, `signer`, `nektar/cmd/nektar-signer`, `nektar/internal/verifycore` | `~8k` core math + verifier | `core` shrunk 69% from `14,050` LOC (`legacyPkgCeilings["core"]` removed). |
-| **Audit Package B — Bitcoin Script Covenants** | `nektar-core/contracts/` (`anchor*.go`, `rotation.go`, `relay_bounty.go`, `runar_runtime*.go`, `script_vm.go`) | `~3.4k` | Audit separately with a Bitcoin Script specialist. |
-| **Out of crypto TCB** | `spendguard`, `sqliteutil`, `sysutil`, `store`, `cmd/nektar` UX | — | Operational caps, SQLite plumbing, CLI/TUI surface. |
+| **Audit Package A — Go Applied Crypto TCB** | `nektar-core/core`, `epistemic`, `merkle`, `abox`, `lattice`, `receipt`, `ipc`, `signer`, `nektar/cmd/nektar-signer`, `nektar/internal/verifycore` | `~8.5k` core math + verifier | `core` kept under `6,000` LOC ratchet (`epistemic` isolated at Layer 0). |
+| **Audit Package B — Bitcoin Script Covenants** | `nektar-core/contracts/` (`anchor*.go`, `rotation.go`, `runar_runtime*.go`, `script_vm.go`) | `~3.2k` | Audit separately with a Bitcoin Script specialist. |
+| **Out of crypto TCB** | `spendguard`, `sqliteutil`, `sysutil`, `store`, `cmd/nektar` UX | — | Operational caps, SQLite plumbing, CLI/Control Panel surface. |
 
 ---
 

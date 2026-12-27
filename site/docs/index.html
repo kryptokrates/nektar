@@ -176,22 +176,23 @@ nektar demo -open</pre>
             Nektar connects locally via MCP and pre-tool hooks — your prompts and model API calls go straight to your provider.
           </p>
 
-          <h3 id="coding-agents">Claude Code, Cursor, Codex, Gemini, and OpenClaw</h3>
+          <h3 id="coding-agents">Claude Code, Cursor, Codex, Devin, Antigravity, Gemini, and OpenClaw</h3>
           <div class="docs-code">
-            <pre class="mono">nektar setup</pre>
+            <pre class="mono">nektar setup
+nektar --open</pre>
             <button type="button" class="copy-mini" data-copy="nektar setup">Copy</button>
           </div>
           <p>
-            Hooks finish in under 20 ms, start the background daemons on reboot, arm baseline safety rules, and automatically capture verified work (file edits + passing tests) into shared memory with a 5-minute undo window (<code>nektar undo</code>).
+            Hooks finish in under 20 ms, start the background daemons on reboot, arm baseline safety rules, and automatically capture verified work (file edits + passing tests) into shared memory with a 5-minute undo window (<code>nektar undo</code>). Open the native Control Panel (<code>nektar --open</code>) anytime to run live end-to-end MCP + BRC-104 hook connection verification across all installed AIs and Hubs.
           </p>
 
-          <h3 id="hermes-agent">Hermes Agent (1-line plugin)</h3>
+          <h3 id="hermes-agent">Hermes Agent (native MCP + hooks)</h3>
           <div class="docs-code">
-            <pre class="mono">hermes plugins install kryptokrates/nektar-hermes --enable</pre>
-            <button type="button" class="copy-mini" data-copy="hermes plugins install kryptokrates/nektar-hermes --enable">Copy</button>
+            <pre class="mono">nektar dock hermes</pre>
+            <button type="button" class="copy-mini" data-copy="nektar dock hermes">Copy</button>
           </div>
           <p>
-            Wires the exact same 3 Rules tools (<code>nektar_rules</code>, <code>nektar_adjudicate</code>, <code>nektar_verify</code>) plus outbound fake-proof blocking, human approval on any spend/chain action, and read-only subagents. Inside Hermes, run <code>/nektar connect</code>.
+            Included automatically in <code>nektar setup</code>. Wires the unified 9-tool <code>mcp_servers.nektar</code> server and native <code>config.yaml</code> lifecycle hooks (<code>pre_tool_call</code>, <code>pre_llm_call</code>, <code>post_tool_call</code>, <code>on_session_end</code>) directly — zero external Python plugins needed.
           </p>
         </section>
 
@@ -199,7 +200,22 @@ nektar demo -open</pre>
         <section class="docs-sec" id="memory">
           <h2>Shared memory</h2>
           <p>
-            Encrypted local fragments are the single source of truth. Every recall checks cited source files in &lt;2 ms so stale notes are flagged before your agent repeats an outdated fix.
+            Encrypted local fragments are the single source of truth. Nektar keeps your authoritative human documents strictly separated from AI working notes and execution traces, and checks cited source files in &lt;2 ms so stale advice is flagged before your agent repeats an outdated fix.
+          </p>
+
+          <h3 id="epistemic-strata">Source truth vs. AI notes (<code>Primary</code> · <code>Verified</code> · <code>Unverified</code>)</h3>
+          <table class="docs-table">
+            <thead>
+              <tr><th>Epistemic Stratum</th><th><code>stratum</code> filter</th><th>How it is created</th><th>Guarantees</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Primary</strong></td><td><code>primary</code></td><td>Written by you (Control Panel, CLI, Obsidian), imported via <code>ingest</code>, or Pinned Rules</td><td><strong>Immutable against AI agents</strong> — agents cannot overwrite, delete, or path-shadow <code>Primary</code> truth, and only <code>Primary</code> records auto-draft executable Rules.</td></tr>
+              <tr><td><strong>Verified</strong></td><td><code>verified</code></td><td>AI fixes corroborated by live file hashes/tests, Ruled-Out dead-ends, or verified <code>MemoryPacket</code> imports</td><td>Active while cited code matches (&lt;2 ms Contextual Drift check); external <code>MemoryPacket</code> imports cap at <code>Verified</code>.</td></tr>
+              <tr><td><strong>Unverified</strong></td><td><code>agent</code></td><td>Working AI notes and hypotheses</td><td>Linked to <code>Primary</code> records via <code>Refines</code> lineage instead of overwriting them; ages out after 14 days if unconfirmed.</td></tr>
+            </tbody>
+          </table>
+          <p>
+            <strong>Fast subgraphs vs. 100% complete audits:</strong> Everyday turns recall a compact &lt;1,800-byte subgraph (<code>mode="focused"</code>, &lt;140 ms). When an agent must review <em>every</em> contract or specification without skipping any document, <code>recall(mode="exhaustive", stratum="primary")</code> + <code>groundedAnswer(sweepScope)</code> walks a snapshot-pinned inventory and seals a cryptographic <strong><code>SweepCoverageProof</code></strong>.
           </p>
 
           <h3 id="recall-and-share">Search, hand off, undo, and share</h3>
@@ -207,7 +223,6 @@ nektar demo -open</pre>
             <pre class="mono">nektar ask "how did we fix the webhook retry bug"
 nektar handoff --copy
 nektar undo -list
-nektar proof
 nektar share -preview
 nektar share -out fix.packet.json</pre>
             <button type="button" class="copy-mini" data-copy="nektar ask &quot;how did we fix the webhook retry bug&quot;">Copy</button>
@@ -397,7 +412,7 @@ nektar pr verify</pre>
           <details class="docs-details">
             <summary>Advanced: tool profiles</summary>
             <ul>
-              <li><strong><code>NEKTAR_TOOL_PROFILE=operator</code></strong> adds 4 admin tools on <code>:18420</code>: <code>network</code> (Hubs &amp; handles), <code>node</code> (status, wallet &amp; doctor), <code>security</code> (clearances, device groups &amp; policies), and <code>store</code> (optional Live Oracles).</li>
+              <li><strong><code>NEKTAR_TOOL_PROFILE=operator</code></strong> adds 3 admin tools on <code>:18420</code>: <code>network</code> (Hubs &amp; handles), <code>node</code> (status, wallet &amp; doctor), and <code>security</code> (clearances, device groups &amp; policies).</li>
               <li><strong><code>NEKTAR_TOOL_PROFILE=strict-readonly</code></strong> restricts <code>:18420</code> to read-only <code>rules</code>, <code>adjudicate</code>, and <code>verify</code>.</li>
             </ul>
           </details>
@@ -434,11 +449,11 @@ git push nektar main</pre>
             <button type="button" class="copy-mini" data-copy="nektar sync pair">Copy</button>
           </div>
 
-          <h3 id="creators">Optional creator exchange</h3>
+          <h3 id="creators">Fragment licensing (<code>MemoryPacket</code> &amp; <code>KeyRing</code>)</h3>
           <details class="docs-details">
-            <summary>Live pay-per-answer oracles (optional)</summary>
+            <summary>Recipient-addressed MemoryPackets &amp; epoch-bounded licenses</summary>
             <p>
-              Keep specialist memory and rules private on your machine and serve paid per-query answers over HTTP 402 with <code>nektar store</code>. Completely optional — never required for everyday use.
+              Transfer verified <code>Public</code> subgraphs via recipient-addressed <code>MemoryPacket</code> Delegated Graph Instances (<code>nektar share</code>, preserving immutable author <code>Origin</code>, <code>TransferHop</code> lineage, and blinded <code>PaymentCommitment</code>s) or issue expiring <code>Clearance KeyRing</code> slices (<code>[MinEpoch..MaxEpoch]</code>). Everyday local use stays 100% free and wallet-free.
             </p>
           </details>
         </section>
@@ -508,6 +523,8 @@ nektar doctor --mainnet --hub</pre>
               <tr><td><strong>Immutable Memory</strong></td><td>Append-only, hash-addressed Memory Fragments shared across all connected local AI agents.</td></tr>
               <tr><td><strong>Space</strong></td><td>One project namespace (<code>space</code>) holding both your Memory Fragments and its Policy Graph Rules.</td></tr>
               <tr><td><strong>Access Lattice &amp; Access Levels</strong></td><td>Three one-word Access Levels: <code>Context</code> (private AI memory + human edits), <code>Public</code> (safe to share &amp; base safety bans), and <code>Vault</code> (separated <code>[!LOCK]</code> &amp; <code>bsecret://</code> secrets).</td></tr>
+              <tr><td><strong>Epistemic Strata</strong></td><td>Three canonical provenance strata (<code>nektar-core/epistemic</code>): <code>Primary</code> (immutable human/ingested/pinned truth; sole auto-source of Rules), <code>Verified</code> (code/test-corroborated fixes, Ruled-Out dead-ends, or adopted <code>MemoryPacket</code>s), and <code>Unverified</code> (14-day AI notes linked via <code>Refines</code>).</td></tr>
+              <tr><td><strong>SweepCoverageProof</strong></td><td>Cryptographic completeness witness (<code>nektarr1.*</code> CBOR Key <code>29</code>) proving 100% of active fragments in a snapshot-pinned <code>setDigest</code> were read during an exhaustive sweep.</td></tr>
               <tr><td><strong>Policy Graph (Rules)</strong></td><td>The signed set of facts and deterministic Mangle derivation rules enforced inside a Space.</td></tr>
               <tr><td><strong>Contextual Drift check</strong></td><td>Automatic &lt;2 ms check comparing recalled fragments against live files so stale fragments are flagged immediately.</td></tr>
               <tr><td><strong>Delegated Graph Instance</strong></td><td>Signed offline <code>MemoryPacket</code> (<code>.json</code>) transferring a verified subgraph across users while preserving immutable Origin and <code>TransferHop</code> lineage.</td></tr>
@@ -573,22 +590,22 @@ nektar doctor --mainnet --hub</pre>
             name: 'remember',
             title: 'Save Memory Fragment',
             badge: ['write', 'Write'],
-            desc: 'Save or supersede an encrypted Memory Fragment. Auto-locks <code>&gt; [!LOCK]</code> blocks.',
-            params: 'text*, space, zone (context|public|vault), path, branch, supersedes, cwd'
+            desc: 'Save, supersede, refine (linking AI notes to immutable <code>Primary</code> truth), or rule out an encrypted Memory Fragment. Auto-locks <code>&gt; [!LOCK]</code> blocks.',
+            params: 'text*, space, zone (context|public|vault), path, branch, supersedes, refines, exclude, cwd'
           },
           {
             name: 'recall',
-            title: 'Search Memory Fragments',
+            title: 'Search or Sweep Memory Fragments',
             badge: ['ro', 'Read-only'],
-            desc: 'Search across Spaces in &lt;5 ms with automatic &lt;2 ms live Contextual Drift checks and optional graph hops.',
-            params: 'query, space, branch, atCommit, cwd, limit, includeGraph, includeSessions, excludeStale'
+            desc: 'Focused &lt;5 ms subgraph search (<code>mode="focused"</code>) or 100%-complete snapshot-pinned pagination (<code>mode="exhaustive"</code> / <code>read_exhaustive</code>) filtered by <code>stratum</code> with &lt;2 ms Contextual Drift checks.',
+            params: 'query, space, stratum (primary|verified|agent), mode (focused|exhaustive|read_exhaustive), cursor, partition, seqs, branch, cwd, limit, includeGraph, excludeStale'
           },
           {
             name: 'groundedAnswer',
             title: 'Verify Grounded Answer',
             badge: ['ro', 'Read-only'],
-            desc: 'Verify exact verbatim claims against cited notes and issue a signed <code>nektarr1.*</code> proof.',
-            params: 'claims* ([{ text, citations: [{ space, seq, quote? }] }]), allowUnanchoredDraft'
+            desc: 'Verify verbatim claims against cited fragments — plus optional 100%-inventory <code>sweepScope</code> completeness (<code>SweepCoverageProof</code>) — and issue a signed <code>nektarr1.*</code> proof.',
+            params: 'claims* ([{ text, citations: [{ space, seq, quote? }] }]), sweepScope ({ space, stratum, setDigest }), allowUnanchoredDraft'
           },
           {
             name: 'spaces',
@@ -668,10 +685,10 @@ nektar doctor --mainnet --hub</pre>
           {
             id: 'proof',
             bin: 'nektar ',
-            name: 'proof / share / pr / adopt',
+            name: 'share / pr / adopt',
             roleText: 'Delegated Graph Instances & GitHub PRs',
-            keywords: 'proof share preview bundle packet pr verify init-ci adopt secret scrub',
-            desc: 'Preview Shared vs. Private boundaries, export signed offline MemoryPacket (.json) Delegated Graph Instances (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external packets.',
+            keywords: 'share preview bundle packet pr verify init-ci adopt secret scrub',
+            desc: 'Preview Shared vs. Private boundaries, export recipient-addressed offline MemoryPacket (.json) Delegated Graph Instances (verified in the local Nektar app or nektar verify), attach/verify GitHub PR Agent Work Proofs, or safely adopt external packets.',
             example: 'nektar share -preview\nnektar pr --md\nnektar adopt fix.packet.json'
           },
           {
@@ -731,10 +748,10 @@ nektar doctor --mainnet --hub</pre>
           {
             id: 'hub',
             bin: 'nektar ',
-            name: 'hub / handle / store',
-            roleText: 'Hubs & optional exchange',
-            keywords: 'hub up handle claim store oracle wallet',
-            desc: 'Host a Hub, claim name@domain handles, or manage optional pay-per-answer Live Oracles.',
+            name: 'hub / handle',
+            roleText: 'Hubs & handles',
+            keywords: 'hub up handle claim overlay sponsor wallet',
+            desc: 'Host a Clock Anchoring & encrypted-sync Overlay Hub or claim name@domain handles.',
             example: 'nektar hub up --domain overlay.example.com\nnektar handle claim alice'
           }
         ];

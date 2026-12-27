@@ -2,25 +2,18 @@ package judge
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/p2pgasp"
 )
@@ -334,35 +327,31 @@ func (a *syncP2PAdapter) PublishSignalingCard(ctx context.Context, targetPub str
 	a.w.mu.RUnlock()
 
 	af := a.w.authFetch()
-	if af == nil {
-		return errors.New("sync rendezvous: BRC-104 wallet unavailable")
+	w := a.Wallet()
+	if af == nil || w == nil {
+		return errors.New("sync signaling: BRC-104 wallet unavailable")
 	}
-	body, err := json.Marshal(hub.SyncRendezvousPostRequest{
-		GroupTag:  groupTag,
-		TargetPub: targetPub,
-		SealedB64: base64.StdEncoding.EncodeToString(sealedCard),
+	now := uint64(max(time.Now().Unix(), 1)) // #nosec G115 -- unix seconds > 0
+	_, envCBOR, _, err := bstack.SealBboxHandoffEnvelope(ctx, w, bstack.SealBboxHandoffInput{
+		Box:         "p2psig",
+		FromPub:     a.LocalPubHex(),
+		ToPub:       targetPub,
+		Kind:        "p2p_signal",
+		Space:       groupTag,
+		PacketBytes: sealedCard,
+		Created:     now,
+		Expires:     now + 300,
 	})
 	if err != nil {
 		return err
 	}
 	var lastErr error
 	for _, hURL := range hubs {
-		u := strings.TrimRight(hURL, "/") + "/v1/sync/rendezvous"
-		resp, fErr := af.Fetch(ctx, u, &authhttp.SimplifiedFetchRequestOptions{
-			Method:  http.MethodPost,
-			Headers: map[string]string{"Content-Type": "application/json"},
-			Body:    body,
-		})
-		if fErr != nil {
-			lastErr = fErr
-			continue
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusOK {
+		if _, sErr := bstack.SubmitBboxFastlaneEnvelope(ctx, af, hURL, "", envCBOR, nil); sErr == nil {
 			return nil
+		} else {
+			lastErr = sErr
 		}
-		lastErr = fmt.Errorf("rendezvous post %s: HTTP %d", hURL, resp.StatusCode)
 	}
 	return lastErr
 }
@@ -378,37 +367,29 @@ func (a *syncP2PAdapter) FetchSignalingCards(ctx context.Context) ([]p2pgasp.Sig
 	a.w.mu.RUnlock()
 
 	af := a.w.authFetch()
-	if af == nil {
-		return nil, errors.New("sync rendezvous: BRC-104 wallet unavailable")
+	w := a.Wallet()
+	if af == nil || w == nil {
+		return nil, errors.New("sync signaling: BRC-104 wallet unavailable")
 	}
 	var out []p2pgasp.SignalingCardEnvelope
 	var lastErr error
 	for _, hURL := range hubs {
-		u := strings.TrimRight(hURL, "/") + "/v1/sync/rendezvous?tag=" + url.QueryEscape(groupTag)
-		resp, fErr := af.Fetch(ctx, u, &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
-		if fErr != nil {
-			lastErr = fErr
+		items, dErr := bstack.DrainBboxFastlaneInbox(ctx, w, af, hURL, "", false)
+		if dErr != nil {
+			lastErr = dErr
 			continue
 		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("rendezvous get %s: HTTP %d", hURL, resp.StatusCode)
-			continue
-		}
-		var listRes hub.SyncRendezvousListResponse
-		if json.Unmarshal(raw, &listRes) != nil {
-			continue
-		}
-		for _, c := range listRes.Cards {
-			sealed, dErr := base64.StdEncoding.DecodeString(strings.TrimSpace(c.SealedB64))
-			if dErr != nil || len(sealed) == 0 {
+		for _, it := range items {
+			if it == nil || it.Box != "p2psig" || len(it.PacketBytes) == 0 {
+				continue
+			}
+			if groupTag != "" && (it.Payload == nil || it.Payload.Space != groupTag) {
 				continue
 			}
 			out = append(out, p2pgasp.SignalingCardEnvelope{
-				WriterPub: c.WriterPub,
-				Sealed:    sealed,
-				CreatedAt: c.CreatedAt,
+				WriterPub: it.FromPubHex,
+				Sealed:    it.PacketBytes,
+				CreatedAt: int64(it.Created), // #nosec G115 -- bounded unix timestamp
 			})
 		}
 		return out, nil
@@ -416,50 +397,7 @@ func (a *syncP2PAdapter) FetchSignalingCards(ctx context.Context) ([]p2pgasp.Sig
 	return out, lastErr
 }
 
-// FetchTURNCredentials requests a short-lived RFC 5766/8656 TURN relay lease from a configured Hub
-// ONLY after direct LAN and STUN ICE hole-punching have failed (double symmetric CGNAT).
-// Uses authFetch() with cappedSyncPaymentWallet so BRC-105 HTTP 402 TURN leases auto-pay safely.
-func (a *syncP2PAdapter) FetchTURNCredentials(ctx context.Context) ([]p2pgasp.TURNServerSpec, error) {
-	a.w.mu.RLock()
-	if a.w.cfg == nil || len(a.w.cfg.HubURLs) == 0 {
-		a.w.mu.RUnlock()
-		return nil, nil
-	}
-	hubs := append([]string(nil), a.w.cfg.HubURLs...)
-	a.w.mu.RUnlock()
-
-	af := a.w.authFetch()
-	if af == nil {
-		return nil, errors.New("sync turn: BRC-104 wallet unavailable")
-	}
-	var lastErr error
-	for _, hURL := range hubs {
-		u := strings.TrimRight(hURL, "/") + "/v1/sync/turn-credentials"
-		resp, fErr := af.Fetch(ctx, u, &authhttp.SimplifiedFetchRequestOptions{
-			Method:  http.MethodPost,
-			Headers: map[string]string{"Content-Type": "application/json"},
-			Body:    []byte("{}"),
-		})
-		if fErr != nil {
-			lastErr = fErr
-			continue
-		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("turn-credentials %s: HTTP %d", hURL, resp.StatusCode)
-			continue
-		}
-		var tr hub.SyncTURNCredentialsResponse
-		if json.Unmarshal(raw, &tr) != nil || !tr.OK || len(tr.URLs) == 0 || tr.Username == "" || tr.Credential == "" {
-			continue
-		}
-		return []p2pgasp.TURNServerSpec{{
-			URLs:       tr.URLs,
-			Username:   tr.Username,
-			Credential: tr.Credential,
-			ExpiresAt:  tr.ExpiresAt,
-		}}, nil
-	}
-	return nil, lastErr
+// FetchTURNCredentials returns nil (custom Hub TURN server retired in favor of direct LAN/QUIC + bbox signaling).
+func (a *syncP2PAdapter) FetchTURNCredentials(_ context.Context) ([]p2pgasp.TURNServerSpec, error) {
+	return nil, nil
 }

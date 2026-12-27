@@ -1,20 +1,19 @@
 package server
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/verifycore"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
@@ -44,19 +43,9 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/identity/bfinger/proof", a.withOperatorAuth(http.HandlerFunc(a.handlePublishBfingerHandle)))
 	mux.Handle("GET /v1/identity/bfinger/proof", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
 
-	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 pay-per-use metering)
-	// Store dedicated metered handlers (WITHOUT operator-token bypass) for Track 3 Hub reverse-tunnel dispatch.
-	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
-	adjBatchHandler := http.Handler(http.HandlerFunc(a.handleAdjudicateBatch))
-	if a.verdictStore != nil {
-		a.verdictStore.SetOfferPriceResolver(a.resolvePublishedOfferPrice)
-		adjHandler = a.verdictStore.MeteredAdjudicateMiddlewareWithValidator(a.validatePaidSingleAdjudicateBody, adjHandler)
-		adjBatchHandler = a.verdictStore.MeteredBatchAdjudicateMiddleware(a.validatePaidBatchAdjudicateBody, adjBatchHandler)
-	}
-	a.externalAdjudicateHandler = adjHandler
-	a.externalAdjudicateBatchHandler = adjBatchHandler
-	mux.Handle("POST /v1/adjudicate", a.withAdjudicateAuth(adjHandler))
-	mux.Handle("POST /v1/adjudicate/batch", a.withAdjudicateAuth(adjBatchHandler))
+	// Deterministic Adjudication (zero-directory BRC-104 capability auth)
+	mux.Handle("POST /v1/adjudicate", a.withCapabilityAuth(http.HandlerFunc(a.handleAdjudicate)))
+	mux.Handle("POST /v1/adjudicate/batch", a.withCapabilityAuth(http.HandlerFunc(a.handleAdjudicateBatch)))
 	mux.HandleFunc("POST /v1/gate/fast", a.handleFastLoopbackGate)
 
 	// Output-as-a-Compiler standalone Glass Wall renderer
@@ -447,149 +436,4 @@ func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
 		return
 	}
 	writeErr(w, http.StatusBadRequest, err)
-}
-
-func (a *App) lookupPublishedOfferPolicy(ctx context.Context, shard string) (*judge.PublishedOfferPolicy, bool) {
-	if a == nil || a.mem == nil {
-		return nil, false
-	}
-	if meta, ok := offerTunnelMetaFromContext(ctx); ok {
-		return a.mem.GetPublishedOfferPolicyForTunnel(meta.HubHost, meta.OfferID, shard)
-	}
-	return a.mem.GetPublishedOfferPolicy(shard)
-}
-
-func (a *App) resolvePublishedOfferPrice(r *http.Request, reqBody []byte) uint64 {
-	if a == nil || a.mem == nil {
-		return 0
-	}
-	if auth, hasAuth := CallerAuthFromContext(r.Context()); !hasAuth || auth.Authenticated {
-		return 0
-	}
-	var probe struct {
-		Shard string `json:"shard"`
-	}
-	if json.Unmarshal(reqBody, &probe) != nil {
-		return 0
-	}
-	pol, ok := a.lookupPublishedOfferPolicy(r.Context(), probe.Shard)
-	if !ok || pol == nil {
-		return 0
-	}
-	return pol.VerdictPriceSats
-}
-
-func (a *App) withAdjudicateAuth(next http.Handler) http.Handler {
-	capWrapped := a.withCapabilityAuth(next)
-	return a.withBRC104Optional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.verdictStore == nil || (a.verdictStore.VerdictPriceSats() == 0 && !a.verdictStore.HasOfferPriceResolver()) {
-			capWrapped.ServeHTTP(w, r)
-			return
-		}
-		if brcAuth, ok := a.brc104CallerAuth(r.Context()); ok {
-			ctx := attachAgentContext(WithCallerAuth(r.Context(), brcAuth), r)
-			next.ServeHTTP(w, r.WithContext(ctx))
-			return
-		}
-		if who := brc104CallerFrom(r.Context()); who != nil {
-			if pub := strings.ToLower(strings.TrimSpace(who.Hex)); pub != "" {
-				cAuth := CallerAuth{
-					Authenticated:      true,
-					IsOperator:         false,
-					CallerPubHex:       pub,
-					IsCapabilityBearer: true,
-				}
-				ctx := attachAgentContext(WithCallerAuth(r.Context(), cAuth), r)
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
-		}
-		if !a.authConfigured() {
-			ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: true, IsOperator: true}), r)
-			next.ServeHTTP(w, r.WithContext(ctx))
-			return
-		}
-		tok := a.extractToken(r)
-		if tok != "" && (a.isOperatorToken(tok) || a.tokenMatches(tok, false)) {
-			ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{
-				Authenticated: true,
-				IsOperator:    a.isOperatorToken(tok),
-			}), r)
-			next.ServeHTTP(w, r.WithContext(ctx))
-			return
-		}
-		// Unauthenticated external pay-per-use caller: admitted strictly into MeteredAdjudicateMiddleware
-		// with Authenticated=false; handleAdjudicate enforces verified BRC-105 payment + published-shard allowlist!
-		ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: false, IsOperator: false}), r)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	}))
-}
-
-func (a *App) validatePaidSingleAdjudicateBody(r *http.Request, reqBody []byte) (int, int, error) {
-	auth, hasAuth := CallerAuthFromContext(r.Context())
-	if !hasAuth || auth.Authenticated {
-		return 1, 0, nil
-	}
-	var in judge.AdjudicateInput
-	if err := json.Unmarshal(reqBody, &in); err != nil {
-		return 0, http.StatusBadRequest, fmt.Errorf("invalid adjudicate JSON payload: %w", err)
-	}
-	pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
-	if !allowed || pol == nil {
-		return 0, http.StatusForbidden, errors.New("access denied")
-	}
-	if strings.TrimSpace(in.PublicQuery) != "" {
-		if !pol.AllowPublicMemory {
-			return 0, http.StatusForbidden, errors.New("public memory recall is not enabled on this offer")
-		}
-		if len(in.PublicQuery) > 512 {
-			return 0, http.StatusBadRequest, errors.New("publicQuery exceeds 512 bytes")
-		}
-		if strings.TrimSpace(in.QueryAtom) == "" {
-			in.QueryAtom = fmt.Sprintf("public_oracle_space(%q)", in.Shard)
-		}
-	}
-	if _, ok := reasoning.ParseGroundFact(in.QueryAtom); !ok {
-		return 0, http.StatusBadRequest, errors.New("queryAtom must be a strict ground Mangle atom")
-	}
-	if pq := strings.TrimSpace(in.ProhibitionQueryAtom); pq != "" {
-		if _, ok := reasoning.ParseGroundFact(pq); !ok {
-			return 0, http.StatusBadRequest, errors.New("prohibitionQueryAtom must be a strict ground Mangle atom")
-		}
-	}
-	if _, err := a.mem.ValidateCallerQueryFactsForShard(in.Shard, in.QueryFacts); err != nil {
-		return 0, http.StatusBadRequest, err
-	}
-	return 1, 0, nil
-}
-
-func (a *App) validatePaidBatchAdjudicateBody(r *http.Request, reqBody []byte) (int, int, error) {
-	var in judge.AdjudicateBatchInput
-	if err := json.Unmarshal(reqBody, &in); err != nil {
-		return 0, http.StatusBadRequest, fmt.Errorf("invalid batch adjudicate JSON payload: %w", err)
-	}
-	if len(in.Queries) == 0 || len(in.Queries) > 32 {
-		return 0, http.StatusBadRequest, fmt.Errorf("batch adjudicate requires 1..32 queries (got %d)", len(in.Queries))
-	}
-	auth, hasAuth := CallerAuthFromContext(r.Context())
-	if hasAuth && !auth.Authenticated {
-		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
-		if !allowed || pol == nil {
-			return 0, http.StatusForbidden, errors.New("access denied")
-		}
-		for i, q := range in.Queries {
-			if _, ok := reasoning.ParseGroundFact(q.QueryAtom); !ok {
-				return 0, http.StatusBadRequest, fmt.Errorf("queries[%d].queryAtom must be a strict ground Mangle atom", i)
-			}
-			if pq := strings.TrimSpace(q.ProhibitionQueryAtom); pq != "" {
-				if _, ok := reasoning.ParseGroundFact(pq); !ok {
-					return 0, http.StatusBadRequest, fmt.Errorf("queries[%d].prohibitionQueryAtom must be a strict ground Mangle atom", i)
-				}
-			}
-			if _, err := a.mem.ValidateCallerQueryFactsForShard(in.Shard, q.QueryFacts); err != nil {
-				return 0, http.StatusBadRequest, fmt.Errorf("queries[%d]: %w", i, err)
-			}
-		}
-	}
-	return len(in.Queries), 0, nil
 }

@@ -273,8 +273,6 @@ type AdjudicateBatchInput struct {
 	AuthenticatedCallerPubHex string                 `json:"-"`
 	AuthenticatedDockClient   string                 `json:"-"`
 	ZeroRetention             bool                   `json:"-"`
-	PaidTxID                  string                 `json:"-"`
-	PaidSats                  uint64                 `json:"-"`
 }
 
 // AdjudicateBatchResult is the compact multi-verdict output of AdjudicateBatch.
@@ -385,8 +383,6 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
 			AuthenticatedDockClient:   in.AuthenticatedDockClient,
 			ZeroRetention:             in.ZeroRetention,
-			PaidTxID:                  in.PaidTxID,
-			PaidSats:                  in.PaidSats,
 		}
 
 		res, err := s.adjudicateSingleOnSnapshot(ctx, adjSingleSnapshotInput{
@@ -481,4 +477,50 @@ func (s *Service) AnchorShardDedup(ctx context.Context, shard string) (*store.Ba
 		}
 	}
 	return batch, nil
+}
+
+func isCallerInputPrefixPred(pred string) bool {
+	p := strings.ToLower(strings.TrimSpace(pred))
+	return strings.HasPrefix(p, "input_") || strings.HasPrefix(p, "req_") || strings.HasPrefix(p, "case_")
+}
+
+// ValidateCallerQueryFactsForShard validates ephemeral caller-supplied ground facts (`QueryFacts`)
+// so callers can only pass strict ground Mangle atoms whose predicate begins with `input_`, `req_`,
+// or `case_` (or is explicitly declared via `caller_input_pred("<pred>", <arity>)` in Public/Context ABox),
+// never spoofing `consensus_*`, `caller_input_pred`, or internal/Vault predicates.
+func (s *Service) ValidateCallerQueryFactsForShard(shard string, rawFacts []string) ([]string, error) {
+	if len(rawFacts) == 0 {
+		return nil, nil
+	}
+	if len(rawFacts) > 64 {
+		return nil, fmt.Errorf("memory: queryFacts exceeds maximum 64 ephemeral facts (got %d)", len(rawFacts))
+	}
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	out := make([]string, 0, len(rawFacts))
+	for i, raw := range rawFacts {
+		clean := strings.TrimSpace(raw)
+		if clean == "" {
+			continue
+		}
+		atom, err := reasoning.ParseGroundFactErr(clean)
+		if err != nil {
+			return nil, fmt.Errorf("memory: queryFacts[%d] must be a strict ground Mangle atom (got %q): %w", i, clean, err)
+		}
+		sym := atom.Predicate.Symbol
+		low := strings.ToLower(sym)
+		if strings.HasPrefix(low, "consensus_") || low == "caller_input_pred" {
+			return nil, fmt.Errorf("memory: queryFacts[%d] predicate %q is reserved and cannot be supplied by caller", i, sym)
+		}
+		if !isCallerInputPrefixPred(sym) {
+			decl := []string{fmt.Sprintf("caller_input_pred(%q, %d)", sym, atom.Predicate.Arity)}
+			if s == nil || (!s.HasAllShardAtomsAtTier(context.Background(), sh, 0, decl) && !s.HasAllShardAtomsAtTier(context.Background(), sh, 25, decl)) {
+				return nil, fmt.Errorf("memory: queryFacts[%d] predicate %s/%d is not declared as a caller input (use input_*/req_*/case_* or declare caller_input_pred(%q, %d))", i, sym, atom.Predicate.Arity, sym, atom.Predicate.Arity)
+			}
+		}
+		out = append(out, atom.String())
+	}
+	return out, nil
 }

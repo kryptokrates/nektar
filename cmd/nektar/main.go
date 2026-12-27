@@ -588,27 +588,6 @@ func killActive(dataDir string) bool {
 	return false
 }
 
-func parseToolPricesEnv(raw string) map[string]uint64 {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	out := make(map[string]uint64)
-	for part := range strings.SplitSeq(raw, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		if sats, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64); err == nil && sats > 0 {
-			out[strings.TrimSpace(k)] = sats
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
 func extractPort(listenAddr string) (int, string) {
 	_, portStr, err := net.SplitHostPort(listenAddr)
 	if err != nil {

@@ -16,7 +16,6 @@ import (
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
@@ -43,8 +42,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	}
 
 	app, err := NewApp(mem, Config{
-		ToolPrices: map[string]uint64{"adjudicate": 100},
-		Hub:        hubNode,
+		Hub: hubNode,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -71,23 +69,11 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	}
 	rResp.Body.Close()
 
-	// 3. BRC-105 HTTP 402 Paywall + bcommon/payee.Claims replay protection on /v1/tools/adjudicate!
+	// 3. Unified /v1/tools/adjudicate returns PROVEN with nektarr1.* receipt!
 	adjPayload := []byte(`{"ledger":"ops","queryAtom":"binary_kind(\"nektar\", \"static_go\")"}`)
-	// Missing payment -> 402!
-	p402, err := http.Post(ts.URL+"/v1/tools/adjudicate", "application/json", bytes.NewReader(adjPayload))
-	if err != nil || p402.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("expected 402 Payment Required, got %+v err=%v", p402, err)
-	}
-	p402.Body.Close()
-
-	// Valid X-BSV-Payment -> 200 OK with nektarr1.* receipt!
-	payHdr, _ := json.Marshal(verdictstore.MemoryPaymentClaim{TxID: "aabbcc112233", AmountSats: 100, Inputs: []string{"prevtx:0"}})
-	reqPaid, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader(adjPayload))
-	reqPaid.Header.Set("Content-Type", "application/json")
-	reqPaid.Header.Set("X-BSV-Payment", string(payHdr))
-	p200, err := http.DefaultClient.Do(reqPaid)
+	p200, err := http.Post(ts.URL+"/v1/tools/adjudicate", "application/json", bytes.NewReader(adjPayload))
 	if err != nil || p200.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on paid /v1/tools/adjudicate, got %+v err=%v", p200, err)
+		t.Fatalf("expected 200 on /v1/tools/adjudicate, got %+v err=%v", p200, err)
 	}
 	var ga struct {
 		Verdict      string `json:"verdict"`
@@ -98,16 +84,6 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	if ga.Verdict != "PROVEN" || !strings.HasPrefix(ga.ReceiptToken, "nektarr1.") {
 		t.Fatalf("expected PROVEN + nektarr1 token, got %+v", ga)
 	}
-
-	// Replay of same payment txid or conflicting input -> 409 Conflict via bcommon/payee.Claims!
-	reqReplay, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader(adjPayload))
-	reqReplay.Header.Set("Content-Type", "application/json")
-	reqReplay.Header.Set("X-BSV-Payment", string(payHdr))
-	p409, _ := http.DefaultClient.Do(reqReplay)
-	if p409.StatusCode != http.StatusConflict {
-		t.Fatalf("expected 409 Conflict on payment replay, got %d", p409.StatusCode)
-	}
-	p409.Body.Close()
 
 	// 4. Receipt verification endpoint (JSON)!
 	vResp, err := http.Get(ts.URL + "/v1/verify/" + ga.ReceiptToken)

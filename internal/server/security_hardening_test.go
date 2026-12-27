@@ -33,7 +33,6 @@ func TestHardeningOAuthOperatorBoundaryAndMCPBatchPaywall(t *testing.T) {
 	app, err := NewApp(mem, Config{
 		APIToken:      "nkt_admin_secret_123",
 		OperatorToken: "nkt_operator_secret_456",
-		ToolPrices:    map[string]uint64{"groundedAnswer": 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,19 +56,18 @@ func TestHardeningOAuthOperatorBoundaryAndMCPBatchPaywall(t *testing.T) {
 		}
 	}
 
-	// F-17: JSON-RPC batch containing a priced MCP tool call MUST NOT bypass the 402 paywall!
-	batchBody := `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"groundedAnswer","arguments":{}}}]`
+	// Unauthenticated JSON-RPC call to /mcp MUST be rejected fail-closed with 401!
+	batchBody := `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rules","arguments":{}}}]`
 	mReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(batchBody))
-	mReq.Header.Set("Authorization", "Bearer nkt_admin_secret_123")
 	mReq.Header.Set("Content-Type", "application/json")
 	mReq.Header.Set("Accept", "application/json, text/event-stream")
 	mResp, err := http.DefaultClient.Do(mReq)
 	if err != nil {
-		t.Fatalf("POST /mcp batch: %v", err)
+		t.Fatalf("POST /mcp unauthenticated: %v", err)
 	}
 	mResp.Body.Close()
-	if mResp.StatusCode != http.StatusPaymentRequired && mResp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("F-17 REGRESSION: JSON-RPC batch bypassed /mcp paywall (status=%d)", mResp.StatusCode)
+	if mResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated JSON-RPC call bypassed /mcp auth (status=%d)", mResp.StatusCode)
 	}
 }
 

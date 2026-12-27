@@ -47,7 +47,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	isDocked := hasAuth && isDockedWorkingMemoryCaller(auth)
 	if isDocked {
 		switch act {
-		case "anchor", "publish_offer", "revoke_offer", "issue_keyring", "rotate_epoch", "set_domains", "set_counterparty":
+		case "anchor", "issue_keyring", "rotate_epoch", "set_domains", "set_counterparty":
 			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: rules action=%q requires human CLI (`nektar`) or operator authentication (hint: docked agents can inspect Rules, author user rules/facts in Public or Context, and export scoped JSON snapshots)", act)
 		}
 		effMax, err := resolveJudgeMaxZoneCap(ctx, "", in.MaxTier)
@@ -275,91 +275,8 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			return nil, err
 		}
 		return map[string]any{"ok": true, "ledger": sh, "counterpartyPubHex": strings.ToLower(strings.TrimSpace(in.CounterpartyPubHex))}, nil
-	case "publish_offer":
-		hubURL := strings.TrimSpace(in.HubURL)
-		if hubURL == "" {
-			hubURL = tb.defaultPrimaryHubURL()
-		}
-		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
-			HubURL:            hubURL,
-			OfferID:           in.OfferID,
-			Shard:             sh,
-			Title:             in.Title,
-			Summary:           in.Summary,
-			Category:          in.Category,
-			AdjudicateURL:     in.AdjudicateURL,
-			Tunnel:            in.Tunnel,
-			MaxPublicTier:     in.MaxPublicTier,
-			VerdictPriceSats:  in.VerdictPriceSats,
-			ABoxMode:          in.ABoxMode,
-			TTLSeconds:        in.TTLSeconds,
-			ExpectedOutcomes:  in.ExpectedOutcomes,
-			Lang:              in.Lang,
-			AllowPublicMemory: in.AllowPublicMemory,
-			MemorySpace:       in.MemorySpace,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if offer.TunnelMode && hubURL != "" {
-			tb.triggerOfferTunnel(hubURL)
-		}
-		return offer, nil
 	case "deploy_rulebook":
 		return tb.execDeployRulebookAtomic(ctx, sh, in)
-	case "discover_offers":
-		hubs := []string{}
-		if u := strings.TrimSpace(in.HubURL); u != "" {
-			hubs = append(hubs, u)
-		} else {
-			hubs = tb.defaultHubTargets()
-		}
-		offers := tb.mem.DiscoverHubOffers(ctx, hubs)
-		if wantID := strings.ToLower(strings.TrimSpace(in.OfferID)); wantID != "" {
-			filtered := make([]judge.HubDiscoveredOffer, 0, 1)
-			for _, off := range offers {
-				if strings.ToLower(strings.TrimSpace(off.Offer.ID)) == wantID {
-					filtered = append(filtered, off)
-				}
-			}
-			offers = filtered
-		}
-		return map[string]any{
-			"hubs":             hubs,
-			"count":            len(offers),
-			"manifestIncluded": true,
-			"offers":           offers,
-		}, nil
-	case "offer_manifest":
-		hubURL := strings.TrimSpace(in.HubURL)
-		if hubURL == "" {
-			hubURL = tb.defaultPrimaryHubURL()
-		}
-		return tb.mem.FetchHubOfferManifest(ctx, hubURL, in.OfferID)
-	case "revoke_offer":
-		hubURL := strings.TrimSpace(in.HubURL)
-		if hubURL == "" {
-			hubURL = tb.defaultPrimaryHubURL()
-		}
-		if err := tb.mem.RevokeServiceOfferOnHub(ctx, hubURL, in.OfferID, sh); err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "offerId": in.OfferID, "ledger": sh, "status": "revoked"}, nil
-	case "list_mounts":
-		var mounts []judge.TrustedOfferMount
-		if tb.mem != nil && tb.mem.OfferStore() != nil {
-			mounts = tb.mem.OfferStore().ListMounts()
-		}
-		return map[string]any{"ok": true, "count": len(mounts), "mounts": mounts}, nil
-	case "ask_mounted_oracle":
-		return tb.execAskMountedOracle(ctx, askMountedOracleReq{
-			HubURL:       in.HubURL,
-			OfferID:      in.OfferID,
-			Query:        in.Query,
-			QueryAtom:    in.QueryAtom,
-			QueryFacts:   in.QueryFacts,
-			MaxPriceSats: in.MaxPriceSats,
-		})
 	default:
 		return nil, fmt.Errorf("unsupported ledger action %q", act)
 	}
@@ -367,12 +284,11 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 
 // execDeployRulebookAtomic pre-validates EVERY fact atom and rule clause (syntax, determinism,
 // L0 prohibition monotonicity, and joint stratification across all tiers) strictly in memory
-// BEFORE writing a single record to SQLite, then commits facts, rules, optional Hub offer
-// (with auto reverse-tunnel when tunnel=true or adjudicateUrl==""), and optional BSV anchor in 1 call.
+// BEFORE writing a single record to SQLite, then commits facts, rules, and optional BSV anchor in 1 call.
 func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, in MCPLedgerInput) (any, error) {
 	if auth, ok := CallerAuthFromContext(ctx); ok && isDockedWorkingMemoryCaller(auth) {
-		if in.PublishOffer || in.AnchorAfter || in.VerdictPriceSats > 0 {
-			return nil, errors.New("ERR_OPERATOR_REQUIRED: publishing Live Oracles or manual on-chain spend anchoring requires human CLI (`nektar`) or operator authentication")
+		if in.AnchorAfter {
+			return nil, errors.New("ERR_OPERATOR_REQUIRED: manual on-chain spend anchoring requires human CLI (`nektar`) or operator authentication")
 		}
 	}
 	if len(in.FactEntries) == 0 && len(in.RuleEntries) == 0 {
@@ -535,38 +451,7 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 		out["state"] = st
 	}
 
-	// Phase 3 (optional): Publish Hub offer & auto-open reverse-tunnel when requested.
-	if in.PublishOffer || (strings.TrimSpace(in.HubURL) != "" && in.VerdictPriceSats > 0) {
-		hubURL := strings.TrimSpace(in.HubURL)
-		if hubURL == "" {
-			hubURL = tb.defaultPrimaryHubURL()
-		}
-		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
-			HubURL:           hubURL,
-			OfferID:          in.OfferID,
-			Shard:            shard,
-			Title:            in.Title,
-			Summary:          in.Summary,
-			Category:         in.Category,
-			AdjudicateURL:    in.AdjudicateURL,
-			Tunnel:           in.Tunnel,
-			MaxPublicTier:    in.MaxPublicTier,
-			VerdictPriceSats: in.VerdictPriceSats,
-			ABoxMode:         in.ABoxMode,
-			TTLSeconds:       in.TTLSeconds,
-			ExpectedOutcomes: in.ExpectedOutcomes,
-			Lang:             in.Lang,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("deploy_rulebook publish_offer: %w", err)
-		}
-		if offer.TunnelMode && hubURL != "" {
-			tb.triggerOfferTunnel(hubURL)
-		}
-		out["offer"] = offer
-	}
-
-	// Phase 4 (optional): Anchor shard on BSV without discarding already-committed facts/rules
+	// Phase 3 (optional): Anchor shard on BSV without discarding already-committed facts/rules
 	// or breaching MCP client tool timeouts (~30s) when a sponsor Hub is slow or temporarily unfunded.
 	if in.AnchorAfter {
 		tb.execDeployRulebookAnchor(ctx, shard, in.Async, out)

@@ -320,8 +320,8 @@ func TestDockedAgentWorkingMemoryClearanceAndBootShieldLock(t *testing.T) {
 	if _, fsErr := tb.ExecVerifyJudge(dockCtx, MCPVerifyJudgeInput{LawBookJSONPath: "C:/secret.json"}); fsErr == nil || !strings.Contains(fsErr.Error(), "ERR_OPERATOR_REQUIRED") {
 		t.Fatalf("SECURITY FAILURE: docked agent read arbitrary host lawBookJsonPath: err=%v", fsErr)
 	}
-	if _, spErr := tb.ExecRules(dockCtx, MCPRulesInput{Action: "publish_offer", Ledger: "project-alpha"}); spErr == nil || !strings.Contains(spErr.Error(), "ERR_OPERATOR_REQUIRED") {
-		t.Fatalf("SECURITY FAILURE: docked agent triggered publish_offer: err=%v", spErr)
+	if _, spErr := tb.ExecRules(dockCtx, MCPRulesInput{Action: "anchor", Ledger: "project-alpha"}); spErr == nil || !strings.Contains(spErr.Error(), "ERR_OPERATOR_REQUIRED") {
+		t.Fatalf("SECURITY FAILURE: docked agent triggered anchor: err=%v", spErr)
 	}
 }
 

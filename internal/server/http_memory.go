@@ -49,22 +49,18 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
-	a.withToolPaywall(name, exec).ServeHTTP(w, r)
+	exec.ServeHTTP(w, r)
 }
 
 func (a *App) buildPublicCardSummary() map[string]any {
 	receipts, _ := a.mem.DB().ListReceipts(1000)
-	earnedSats := uint64(0)
-	if a.verdictStore != nil {
-		earnedSats = a.verdictStore.SettlementStats().SettledSats
-	}
 	return map[string]any{
 		"version":         buildinfo.CleanVersion(),
 		"protocolVersion": buildinfo.APIProtocolVersion,
 		"identityPub":     a.mem.Chain().IdentityPubHex(),
 		"network":         a.mem.Chain().Network(),
 		"receiptCount":    len(receipts),
-		"earnedSats":      earnedSats,
+		"earnedSats":      uint64(0),
 		"truthNote":       reasoning.TruthNote,
 	}
 }

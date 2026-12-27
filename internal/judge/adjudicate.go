@@ -57,10 +57,8 @@ type AdjudicateInput struct {
 	RequireExplicitKeyRing    bool                     `json:"-"` // server-enforced for non-operator callers
 	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
 	AuthenticatedDockClient   string                   `json:"-"` // server-verified docked client token ID (claude|cursor|codex|gemini|hermes)
-	ZeroRetention             bool                     `json:"-"` // server-enforced for external paid BRC-105 callers: detached Seq=0 verdict, zero plaintext SQLite persistence
+	ZeroRetention             bool                     `json:"-"` // detached Seq=0 verdict, zero plaintext SQLite persistence
 	ReadOnlyFastGate          bool                     `json:"-"` // loopback read-only PreToolUse fast gate: RAM-signed nektarr1.* + 100ms group-committed __access__ audit
-	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
-	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
 	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
 	skipGateEscalationCheck   bool                     `json:"-"` // internal gate_strict re-entry check flag
 	forcePolicyDeny           bool                     `json:"-"` // internal fail-closed flag for obfuscated shell or unattributed agent-scoped calls
@@ -554,7 +552,6 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		if err != nil {
 			return nil, fmt.Errorf("memory: finalize detached adjudication transition: %w", err)
 		}
-		s.recordPaidMeterAudit(f.shard, f.normQuery, f.in.QueryFacts, tr, f.in.PaidTxID, f.in.PaidSats)
 	} else {
 		tr, causalLinks, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, baseCausalLinks, f.issuerPubHex)
 		if err != nil {

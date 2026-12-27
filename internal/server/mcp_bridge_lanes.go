@@ -160,7 +160,6 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 				Space   string            `json:"space"`
 				Memory  string            `json:"memory"`
 				Kind    string            `json:"kind"`
-				OfferID string            `json:"offerId"`
 				Trigger bool              `json:"trigger"`
 				Atoms   []json.RawMessage `json:"atoms"`
 				Rules   []json.RawMessage `json:"rules"`
@@ -186,9 +185,6 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 	case "verify":
 		return true, "", false
 	case "adjudicate":
-		if strings.TrimSpace(args.OfferID) != "" {
-			return true, "", false
-		}
 		return true, resolveShard("lb:"), false
 	case "rules":
 		if strings.EqualFold(strings.TrimSpace(args.Kind), "policy") {
@@ -198,12 +194,12 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 			return true, resolveShard("lb:"), true
 		}
 		switch act {
-		case "", "list", "status", "discover_offers", "offer_manifest":
+		case "", "list", "status":
 			return true, "", false
 		case "state", "schema", "transitions", "get_domains", "instance_dag":
 			return true, resolveShard("lb:"), false
 		case "add_facts", "add_rules", "anchor", "deploy_rulebook", "rotate_epoch",
-			"set_domains", "set_counterparty", "publish_offer", "revoke_offer", "export_json", "issue_keyring":
+			"set_domains", "set_counterparty", "export_json", "issue_keyring":
 			return true, resolveShard("lb:"), true
 		default:
 			return false, "", true

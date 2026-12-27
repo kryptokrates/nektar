@@ -2,14 +2,10 @@ package auditring
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 const (
@@ -119,66 +115,4 @@ func (r *Ring) Close() {
 	close(r.stopCh)
 	r.mu.Unlock()
 	<-r.doneCh
-}
-
-// CachedPaidReceipt stores a verified AuditBundle received by a Buyer from an external pay-per-use
-// Hub offer so the Buyer can later re-verify its own nektarr1.* receipt token locally while the
-// Provider preserves strict ZeroRetention.
-type CachedPaidReceipt struct {
-	ReceiptHash        string                  `json:"receiptHash"`
-	ReceiptToken       string                  `json:"receiptToken"`
-	OfferID            string                  `json:"offerId,omitempty"`
-	HubURL             string                  `json:"hubUrl,omitempty"`
-	ProviderPubHex     string                  `json:"providerPubHex"`
-	ExpectedRulesRoot  string                  `json:"expectedRulesRoot,omitempty"`
-	ExpectedPolicyRoot string                  `json:"expectedPolicyRoot,omitempty"`
-	ExpectedABoxMode   string                  `json:"expectedAboxMode,omitempty"`
-	ExpectedABoxRoot   string                  `json:"expectedAboxRoot,omitempty"`
-	PaidSats           uint64                  `json:"paidSats,omitempty"`
-	PaidTxID           string                  `json:"paidTxId,omitempty"`
-	CachedAt           int64                   `json:"cachedAt"`
-	Bundle             *verifycore.AuditBundle `json:"bundle"`
-}
-
-func ValidateCachedPaidReceiptBundle(
-	ctx context.Context,
-	entry *CachedPaidReceipt,
-	expectedHash string,
-	knownHeadSeq uint64,
-	knownLogRoots map[uint64]string,
-	failDetailFn func(*verifycore.AuditBundleVerification, error) string,
-) (*verifycore.AuditBundleVerification, string) {
-	if entry == nil || entry.Bundle == nil {
-		return nil, "cached paid receipt bundle is missing"
-	}
-	recomputed, err := reasoning.ReceiptHash(entry.Bundle.Receipt)
-	if err != nil || !strings.EqualFold(recomputed, expectedHash) {
-		return nil, "cached paid receipt hash mismatch"
-	}
-	vRes, vErr := verifycore.VerifyAuditBundle(ctx, entry.Bundle, verifycore.AuditVerifyOptions{
-		OfflineStructural:    true,
-		AllowUnanchored:      true,
-		TrustedPolicyDAGRoot: entry.ExpectedPolicyRoot,
-		ExpectedGenesisPub:   entry.ProviderPubHex,
-		KnownIssuerHeadSeq:   knownHeadSeq,
-		KnownIssuerLogRoots:  knownLogRoots,
-	})
-	if vErr != nil || vRes == nil || !vRes.OK {
-		detail := ""
-		if failDetailFn != nil {
-			detail = failDetailFn(vRes, vErr)
-		}
-		return vRes, fmt.Sprintf("cached paid AuditBundle failed offline verification: %s", detail)
-	}
-	tr := entry.Bundle.Adjudication
-	if entry.ExpectedRulesRoot != "" && (tr == nil || !strings.EqualFold(tr.RulesRoot, entry.ExpectedRulesRoot)) {
-		return vRes, "cached paid receipt rulesRoot mismatch"
-	}
-	if entry.ExpectedABoxMode == "pinned" && entry.ExpectedABoxRoot != "" && (tr == nil || !strings.EqualFold(tr.ABoxRoot, entry.ExpectedABoxRoot)) {
-		return vRes, "cached paid receipt pinned aboxRoot mismatch"
-	}
-	if entry.ExpectedABoxMode == "anchored_tip" && entry.ProviderPubHex != "" && tr != nil && tr.SignerPub != "" && !strings.EqualFold(tr.SignerPub, entry.ProviderPubHex) {
-		return vRes, "cached paid receipt transition signerPub mismatch"
-	}
-	return vRes, ""
 }

@@ -34,13 +34,13 @@ func (a *App) buildMux() http.Handler {
 		}
 		mcpHandler.ServeHTTP(w, r)
 	})
-	mux.Handle("/mcp", a.withCapabilityAuth(a.withMCPPaywall(brc104MCPAccept)))
+	mux.Handle("/mcp", a.withCapabilityAuth(brc104MCPAccept))
 
 	// 2. Health, discovery, network switchboard, app manifest/icons, public card & A2A Agent Card.
 	a.registerDiscoveryAndToolRoutes(mux)
 	a.registerNetworkRoutes(mux)
 
-	// 3. Rules, Adjudicate, Render, VerdictStore & Memory REST API.
+	// 3. Rules, Adjudicate, Render & Memory REST API.
 	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
 	a.registerSecurityTrustRoutes(mux)

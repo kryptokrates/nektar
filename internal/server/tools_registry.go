@@ -17,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server/marketsvc"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 
 	"github.com/kryptokrates/nektar-core/sysutil"
 )
@@ -35,7 +34,7 @@ func isValidToolProfile(profile string) bool {
 // isReadOnlyLedgerAction reports whether a ledger sub-action is permitted under strict-readonly profile.
 func isReadOnlyLedgerAction(act string) bool {
 	switch strings.ToLower(strings.TrimSpace(act)) {
-	case "", "list", "status", "schema", "state", "transitions", "export_zip", "instance_dag", "get_domains", "discover_offers", "offer_manifest", "list_mounts":
+	case "", "list", "status", "schema", "state", "transitions", "export_json", "export", "instance_dag", "get_domains":
 		return true
 	default:
 		return false
@@ -51,21 +50,19 @@ type ToolSpec struct {
 
 // Toolbox is the single source of truth backing MCP stdio/HTTP and REST /v1/tools/{name}.
 type Toolbox struct {
-	mem               *judge.Service
-	disc              *discovery.Service
-	hubNode           *hub.Node
-	verdictStore      *verdictstore.Store
-	watchdog          *autonomy.Watchdog
-	backupMgr         *backup.Manager
-	profile           string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
-	httpClient        *http.Client
-	dataDir           string
-	sessionAudit      *bstack.SessionAuditWriter
-	ensureOfferTunnel func(hubURL string)
-	freshness         *freshnessManager
-	market            *marketsvc.Engine
-	companionVerify   func(ctx context.Context, tok string) *judge.ReceiptVerification
-	mu                sync.RWMutex
+	mem             *judge.Service
+	disc            *discovery.Service
+	hubNode         *hub.Node
+	watchdog        *autonomy.Watchdog
+	backupMgr       *backup.Manager
+	profile         string // "judge" (3 Rules tools default) | "strict-readonly" | "memory" | "agent" | "operator"
+	httpClient      *http.Client
+	dataDir         string
+	sessionAudit    *bstack.SessionAuditWriter
+	freshness       *freshnessManager
+	market          *marketsvc.Engine
+	companionVerify func(ctx context.Context, tok string) *judge.ReceiptVerification
+	mu              sync.RWMutex
 }
 
 func NewToolbox(mem *judge.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
@@ -88,17 +85,6 @@ func NewToolbox(mem *judge.Service, disc *discovery.Service, hubNode *hub.Node, 
 
 func (tb *Toolbox) Profile() string { return tb.profile }
 
-// SetEnsureOfferTunnel attaches the App reverse-tunnel activator so MCP publish_offer / deploy_rulebook
-// immediately open an outbound SSE tunnel when TunnelMode is enabled.
-func (tb *Toolbox) SetEnsureOfferTunnel(fn func(hubURL string)) {
-	if tb == nil {
-		return
-	}
-	tb.mu.Lock()
-	tb.ensureOfferTunnel = fn
-	tb.mu.Unlock()
-}
-
 // SetFreshness attaches the App's freshness watcher & cache for MCP verify parity.
 func (tb *Toolbox) SetFreshness(fm *freshnessManager) {
 	if tb == nil {
@@ -117,18 +103,6 @@ func (tb *Toolbox) currentFreshness() *freshnessManager {
 	fm := tb.freshness
 	tb.mu.RUnlock()
 	return fm
-}
-
-func (tb *Toolbox) triggerOfferTunnel(hubURL string) {
-	if tb == nil || strings.TrimSpace(hubURL) == "" {
-		return
-	}
-	tb.mu.RLock()
-	fn := tb.ensureOfferTunnel
-	tb.mu.RUnlock()
-	if fn != nil {
-		fn(hubURL)
-	}
 }
 
 func (tb *Toolbox) defaultHubTargets() []string {
@@ -208,13 +182,6 @@ func (tb *Toolbox) EnforceLedgerActionAllowed(act string) error {
 		return fmt.Errorf("%w: ledger action %q is disabled under strict-readonly profile", errToolForbidden, act)
 	}
 	return nil
-}
-
-// SetVerdictStore attaches the lean Formal Rules & Paid Verdict Store to Toolbox.
-func (tb *Toolbox) SetVerdictStore(vs *verdictstore.Store) {
-	tb.mu.Lock()
-	tb.verdictStore = vs
-	tb.mu.Unlock()
 }
 
 // SetDataDir records the active profile dataDir on Toolbox.

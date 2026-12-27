@@ -310,18 +310,12 @@ func (tb *Toolbox) ExecWalletPayments(ctx context.Context, limit int) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	var mounts []judge.TrustedOfferMount
-	hasPaidMounts := false
-	if tb.mem.OfferStore() != nil {
-		mounts = tb.mem.OfferStore().ListMounts()
-		hasPaidMounts = tb.mem.OfferStore().HasActivePaidMounts()
-	}
 	bal, _ := tb.mem.Chain().Balance(ctx)
 	lowAlert := tb.readLowAlertSats()
-	activeWallet := bal.SpendableSats > 0 || bal.TotalSats > 0 || sum.CountIn > 0 || sum.CountOut > 0 || hasPaidMounts || lowAlert > 0
+	activeWallet := bal.SpendableSats > 0 || bal.TotalSats > 0 || sum.CountIn > 0 || sum.CountOut > 0 || lowAlert > 0
 	return map[string]any{
 		"ok": true, "summary": sum, "payments": list,
-		"mounts": mounts, "hasPaidMounts": hasPaidMounts, "lowAlertSats": lowAlert, "activeWallet": activeWallet,
+		"lowAlertSats": lowAlert, "activeWallet": activeWallet,
 	}, nil
 }
 

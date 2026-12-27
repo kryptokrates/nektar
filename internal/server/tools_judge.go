@@ -3,19 +3,16 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
-	"strings"
-
-	"github.com/kryptokrates/nektar-core/protocol"
 )
 
 // --- 3 Memory-First Rules MCP Tools (default "judge" profile) ---
@@ -98,13 +95,10 @@ type MCPAdjudicateInput struct {
 	Space                 string                   `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
 	Ledger                string                   `json:"ledger,omitempty" jsonschema:"Alias for space"`
 	Shard                 string                   `json:"shard,omitempty" jsonschema:"Alias for space"`
-	HubURL                string                   `json:"hubUrl,omitempty" jsonschema:"External paid Rules mode: Hub URL hosting the provider's signed Capability Manifest"`
-	OfferID               string                   `json:"offerId,omitempty" jsonschema:"External paid Rules mode: Offer ID discovered on hubUrl; pays via BRC-105 HTTP 402 and verifies AuditBundle + RulesRoot offline"`
-	MaxPriceSats          uint64                   `json:"maxPriceSats,omitempty" jsonschema:"External paid Rules mode: buyer maximum satoshis willing to pay per check (default: 100)"`
 	QueryAtom             string                   `json:"queryAtom,omitempty" jsonschema:"Strict ground Mangle query atom to prove or refute (omit when using queries[])"`
 	ProhibitionQueryAtom  string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
 	QueryFacts            []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated without persisting them"`
-	Queries               []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Rules snapshot (or paid external Hub offer)"`
+	Queries               []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Rules snapshot"`
 	KeyRing               map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
 	MaxZone               string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Level ceiling: public | context | vault"`
 	MaxTier               *int                     `json:"maxTier,omitempty" jsonschema:"Optional operator-only CLKA tier ceiling (e.g. 25 excludes Tier 80 secrets via a real GGM KeyRing); rejected for delegated agents"`
@@ -124,42 +118,22 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                    `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|list_mounts|ask_mounted_oracle"`
-	Space              string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
-	Ledger             string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
-	Shard              string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
-	MaxTier            *int                      `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
-	IncludeRules       bool                      `json:"includeRules,omitempty" jsonschema:"For action=state: include tier-bounded predicates, requiredInputs, and visible rules inline"`
-	HubURL             string                    `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
-	OfferID            string                    `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, revoke_offer, or deploy_rulebook"`
-	Title              string                    `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer or deploy_rulebook"`
-	Summary            string                    `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rules validate (publish_offer or deploy_rulebook)"`
-	Category           string                    `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
-	AdjudicateURL      string                    `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
-	Tunnel             bool                      `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
-	MaxPublicTier      *int                      `json:"maxPublicTier,omitempty" jsonschema:"Highest Access Level reachable by external paid callers (default: 0 Public; 25 Context; Vault >= 80 rejected)"`
-	VerdictPriceSats   uint64                    `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer or deploy_rulebook)"`
-	ABoxMode           string                    `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer or deploy_rulebook"`
-	TTLSeconds         int64                     `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer or deploy_rulebook)"`
-	ExpectedOutcomes   []hub.ExpectedVerdictSpec `json:"expectedOutcomes,omitempty" jsonschema:"Optional documented example queries and expected verdicts in the signed Capability Manifest"`
-	Lang               string                    `json:"lang,omitempty" jsonschema:"Optional language for plain-language capability summaries (en|de)"`
-	FactEntries        []MCPAssertFactEntry      `json:"factEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier ground fact groups pre-validated and committed atomically"`
-	RuleEntries        []MCPCommitRuleEntry      `json:"ruleEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier stratified Horn clauses pre-validated and committed atomically"`
-	PublishOffer       bool                      `json:"publishOffer,omitempty" jsonschema:"For action=deploy_rulebook: also sign and publish Hub Capability Manifest in the same call"`
-	AnchorAfter        bool                      `json:"anchorAfter,omitempty" jsonschema:"For action=deploy_rulebook: anchor shard on BSV after committing facts and rules"`
-	Async              bool                      `json:"async,omitempty" jsonschema:"For action=anchor: start anchoring asynchronously and return immediately"`
-	IncludeTransitions bool                      `json:"includeTransitions,omitempty" jsonschema:"For action=anchor or action=state: include decision transition history inline"`
-	Predicates         []string                  `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
-	KeyRingReq         *lattice.KeyRingRequest   `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
-	KeyRing            map[string]any            `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
-	DomainEdges        []lattice.DomainEdge      `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
-	CounterpartyPubHex string                    `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
-	Query              string                    `json:"query,omitempty" jsonschema:"For action=ask_mounted_oracle: plain-English question for Public memory recall"`
-	QueryAtom          string                    `json:"queryAtom,omitempty" jsonschema:"For action=ask_mounted_oracle: optional formal ground query atom"`
-	QueryFacts         []string                  `json:"queryFacts,omitempty" jsonschema:"For action=ask_mounted_oracle: optional ephemeral input_*/req_*/case_* facts"`
-	MaxPriceSats       uint64                    `json:"maxPriceSats,omitempty" jsonschema:"For action=ask_mounted_oracle: optional per-call cap (clamped to owner's Trusted Mount maxPriceSats)"`
-	AllowPublicMemory  bool                      `json:"allowPublicMemory,omitempty" jsonschema:"For action=publish_offer: serve Public Markdown recall alongside Rules checks"`
-	MemorySpace        string                    `json:"memorySpace,omitempty" jsonschema:"For action=publish_offer: Memory Space name for Public recall"`
+	Action             string                  `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_json|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|deploy_rulebook"`
+	Space              string                  `json:"space,omitempty" jsonschema:"Target Space name (holds the Rules; default: default)"`
+	Ledger             string                  `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard              string                  `json:"shard,omitempty" jsonschema:"Alias for space"`
+	MaxTier            *int                    `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
+	IncludeRules       bool                    `json:"includeRules,omitempty" jsonschema:"For action=state: include tier-bounded predicates, requiredInputs, and visible rules inline"`
+	FactEntries        []MCPAssertFactEntry    `json:"factEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier ground fact groups pre-validated and committed atomically"`
+	RuleEntries        []MCPCommitRuleEntry    `json:"ruleEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier stratified Horn clauses pre-validated and committed atomically"`
+	AnchorAfter        bool                    `json:"anchorAfter,omitempty" jsonschema:"For action=deploy_rulebook: anchor shard on BSV after committing facts and rules"`
+	Async              bool                    `json:"async,omitempty" jsonschema:"For action=anchor: start anchoring asynchronously and return immediately"`
+	IncludeTransitions bool                    `json:"includeTransitions,omitempty" jsonschema:"For action=anchor or action=state: include decision transition history inline"`
+	Predicates         []string                `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
+	KeyRingReq         *lattice.KeyRingRequest `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
+	KeyRing            map[string]any          `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_json or instance_dag"`
+	DomainEdges        []lattice.DomainEdge    `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
+	CounterpartyPubHex string                  `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
 }
 
 type MCPVerifyJudgeInput struct {
@@ -449,11 +423,6 @@ type MCPAdjudicateCompactResult struct {
 	ILangEscalated       bool                          `json:"ilangEscalated,omitempty"`
 	EscalationID         string                        `json:"escalationId,omitempty"`
 	Failure              *protocol.FailurePresentation `json:"failure,omitempty"`
-	OfferID              string                        `json:"offerId,omitempty"`
-	PaidSats             uint64                        `json:"paidSats,omitempty"`
-	PaidTxID             string                        `json:"paidTxid,omitempty"`
-	VerifiedOffline      bool                          `json:"verifiedOffline,omitempty"`
-	RulesRootMatched     bool                          `json:"rulesRootMatched,omitempty"`
 }
 
 type MCPAdjudicateBatchCompactResult struct {
@@ -517,112 +486,7 @@ func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote, includ
 	return out
 }
 
-func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudicateInput) (any, error) {
-	hubURL := strings.TrimSpace(in.HubURL)
-	offerID := strings.TrimSpace(in.OfferID)
-	if offerID == "" {
-		return nil, errors.New("adjudicate external paid offer requires offerId")
-	}
-	if hubURL == "" {
-		hubURL = tb.defaultPrimaryHubURL()
-	}
-	if hubURL == "" {
-		return nil, errors.New("adjudicate external paid offer requires hubUrl")
-	}
-	maxPrice := in.MaxPriceSats
-	if maxPrice == 0 {
-		maxPrice = 100
-	}
-	payUnbroadcastFn := func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, func(context.Context) error, func(context.Context) error, error) {
-		ub, uErr := verdictstore.BuildUnbroadcastBRC105PaymentWithMemo(pCtx, tb.mem.Chain(), payeePubHex, sats, memo)
-		if uErr != nil {
-			return "", nil, nil, uErr
-		}
-		return ub.Header, ub.Settle, ub.Abort, nil
-	}
-	toCompact := func(pr *judge.QueryPaidOfferResult) MCPAdjudicateCompactResult {
-		var out MCPAdjudicateCompactResult
-		if pr.AdjudicationResult != nil {
-			out = compactAdjudicateResult(pr.AdjudicationResult, false, len(in.Queries) == 0)
-		} else {
-			out = MCPAdjudicateCompactResult{Verdict: pr.Verdict, QueryAtom: pr.QueryAtom, Space: pr.Shard, Shard: pr.Shard, ReceiptToken: pr.ReceiptToken, VerifyURL: pr.VerifyURL}
-		}
-		out.OfferID, out.PaidSats, out.PaidTxID, out.VerifiedOffline, out.RulesRootMatched = pr.OfferID, pr.PaidSats, pr.PaidTxID, pr.VerifiedOffline, pr.RulesRootMatched
-		return out
-	}
-
-	if len(in.Queries) > 0 {
-		if len(in.Queries) > 32 {
-			return nil, fmt.Errorf("adjudicate paid batch supports at most 32 queries (got %d)", len(in.Queries))
-		}
-		batchItems := make([]judge.QueryPaidOfferBatchItem, 0, len(in.Queries))
-		for _, q := range in.Queries {
-			qFacts := q.QueryFacts
-			if len(qFacts) == 0 && len(in.QueryFacts) > 0 {
-				qFacts = in.QueryFacts
-			}
-			batchItems = append(batchItems, judge.QueryPaidOfferBatchItem{
-				QueryAtom:            q.QueryAtom,
-				ProhibitionQueryAtom: q.ProhibitionQueryAtom,
-				QueryFacts:           qFacts,
-			})
-		}
-		batchCap := maxPrice
-		if in.MaxPriceSats == 0 {
-			batchCap = maxPrice * uint64(len(batchItems))
-		}
-		br, err := tb.mem.QueryPaidHubOfferBatch(ctx, judge.QueryPaidOfferBatchInput{
-			HubURL:         hubURL,
-			OfferID:        offerID,
-			Queries:        batchItems,
-			MaxPriceSats:   batchCap,
-			PayUnbroadcast: payUnbroadcastFn,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("adjudicate paid batch offer %q: %w", offerID, err)
-		}
-		results := make([]MCPAdjudicateCompactResult, 0, len(br.Results))
-		for _, pr := range br.Results {
-			results = append(results, toCompact(pr))
-		}
-		return map[string]any{
-			"hubUrl":           hubURL,
-			"offerId":          offerID,
-			"space":            br.Shard,
-			"ledger":           br.Shard,
-			"count":            len(results),
-			"totalPaidSats":    br.TotalPaidSats,
-			"paidTxid":         br.PaidTxID,
-			"idempotentReplay": br.IdempotentReplay,
-			"results":          results,
-			"truthNote":        reasoning.TruthNote,
-		}, nil
-	}
-
-	pr, err := tb.mem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
-		HubURL:               hubURL,
-		OfferID:              offerID,
-		QueryAtom:            in.QueryAtom,
-		ProhibitionQueryAtom: in.ProhibitionQueryAtom,
-		QueryFacts:           in.QueryFacts,
-		MaxPriceSats:         maxPrice,
-		PayUnbroadcast:       payUnbroadcastFn,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := toCompact(pr)
-	out.TruthNote = reasoning.TruthNote
-	return out, nil
-}
-
 func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (any, error) {
-	if strings.TrimSpace(in.OfferID) != "" {
-		if err := requireOperatorForJudgeTool(ctx, "adjudicate"); err != nil {
-			return nil, err
-		}
-		return tb.execPaidHubOfferAdjudicate(ctx, in)
-	}
 	kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 	if err != nil {
 		return nil, err

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -24,35 +23,29 @@ import (
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/spendguard"
+	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar-core/telemetry"
 	"github.com/kryptokrates/nektar/internal/authornlp"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server/fastlane"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
-
-	"github.com/kryptokrates/nektar-core/spendguard"
-	"github.com/kryptokrates/nektar-core/sysutil"
 )
 
 // Config configures the headless HTTP / MCP / Hub server.
 type Config struct {
 	ListenAddr          string
 	PublicURL           string
-	DataDir             string            // explicit runtime data directory (injected from CLI/config)
-	APIToken            string            // optional HTTP/agent bearer token (Public Access Level, wire 0)
-	DockToken           string            // optional local client bearer token (Context Access Level, wire 25)
-	OperatorToken       string            // optional higher-privilege operator token (admin/policies/Vault Access Level)
-	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
-	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile         string            // judge (default 3-tool Rules) | strict-readonly | operator
-	ToolPrices          map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
-	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
-	AllowZeroConf       *bool             // optional explicit 0-conf policy for BRC-105 oracles (nil => false on main)
-	CheckoutHMACSecret  string            // optional enterprise fiat checkout HMAC secret for /v1/clearances & /v1/store
-	Hub                 *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
-	OverlayOrigin       string            // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
+	DataDir             string   // explicit runtime data directory (injected from CLI/config)
+	APIToken            string   // optional HTTP/agent bearer token (Public Access Level, wire 0)
+	DockToken           string   // optional local client bearer token (Context Access Level, wire 25)
+	OperatorToken       string   // optional higher-privilege operator token (admin/policies/Vault Access Level)
+	OperatorPubKey      string   // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
+	AllowedAgentPubKeys []string // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
+	ToolProfile         string   // judge (default 3-tool Rules) | strict-readonly | operator
+	Hub                 *hub.Node
+	OverlayOrigin       string // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
 	Discovery           *discovery.Service
 	Watchdog            *autonomy.Watchdog // optional consensus clock-skew & spend anomaly safety watchdog
 	Backup              *backup.Manager    // optional scheduled encrypted state backup manager
@@ -65,22 +58,21 @@ type Config struct {
 
 // App bundles all Nektar headless HTTP & MCP interfaces into one net/http Handler.
 type App struct {
-	mem          *judge.Service
-	disc         *discovery.Service
-	verdictStore *verdictstore.Store
-	watchdog     *autonomy.Watchdog
-	backupMgr    *backup.Manager
-	syncWorker   *judge.SyncWorker
-	freshness    *freshnessManager
-	toolbox      *Toolbox
-	mcpSrv       *mcp.Server
-	authorNLP    *authornlp.Extractor
-	cfg          Config
-	startedAt    time.Time
-	httpClient   *http.Client
-	denyList     *policy.DenyList
-	sponsor      *sponsorBreaker
-	handler      http.Handler
+	mem        *judge.Service
+	disc       *discovery.Service
+	watchdog   *autonomy.Watchdog
+	backupMgr  *backup.Manager
+	syncWorker *judge.SyncWorker
+	freshness  *freshnessManager
+	toolbox    *Toolbox
+	mcpSrv     *mcp.Server
+	authorNLP  *authornlp.Extractor
+	cfg        Config
+	startedAt  time.Time
+	httpClient *http.Client
+	denyList   *policy.DenyList
+	sponsor    *sponsorBreaker
+	handler    http.Handler
 
 	metricsSF    singleflight.Group
 	metricsCache *ttlCache[string, []byte]
@@ -109,13 +101,9 @@ type App struct {
 	bgWG      sync.WaitGroup
 	closed    bool
 
-	auth104                        *auth104.Server
-	fastVault                      *fastlane.TicketVault
-	externalAdjudicateHandler      http.Handler
-	externalAdjudicateBatchHandler http.Handler
-	tunnelMu                       sync.Mutex
-	offerTunnels                   map[string]context.CancelFunc
-	sessionAudit                   *bstack.SessionAuditWriter
+	auth104      *auth104.Server
+	fastVault    *fastlane.TicketVault
+	sessionAudit *bstack.SessionAuditWriter
 }
 
 func appNetworkName(mem *judge.Service) string {
@@ -150,24 +138,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		return nil, fmt.Errorf("server: unsupported tool profile %q (expected strict-readonly, judge, or operator)", toolProfile)
 	}
 	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
-	var vs *verdictstore.Store
-	if mem != nil {
-		vdPol := verdictstore.DefaultValueDiscriminatorPolicy()
-		var payeeLedger string
-		if strings.TrimSpace(cfg.DataDir) != "" {
-			payeeLedger = filepath.Join(cfg.DataDir, "payments.jsonl")
-		}
-		if created, vsErr := verdictstore.New(mem, verdictstore.Config{
-			VerdictPriceSats:   cfg.VerdictPriceSats,
-			CheckoutHMACSecret: cfg.CheckoutHMACSecret,
-			AllowZeroConf:      cfg.AllowZeroConf,
-			AcceptancePolicy:   &vdPol,
-			PayeeLedgerPath:    payeeLedger,
-		}); vsErr == nil {
-			vs = created
-			tb.SetVerdictStore(vs)
-		}
-	}
 	tb.SetDataDir(cfg.DataDir)
 	HardenDataDirSecretACLs(cfg.DataDir)
 	tb.SetSessionAudit(sessionAudit)
@@ -211,7 +181,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	app := &App{
 		mem:           mem,
 		disc:          disc,
-		verdictStore:  vs,
 		watchdog:      wd,
 		backupMgr:     cfg.Backup,
 		toolbox:       tb,
@@ -258,17 +227,6 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	}
 	if app.freshness != nil {
 		app.goBackground(app.freshness.runLoop)
-	}
-	if tb != nil {
-		tb.SetEnsureOfferTunnel(app.EnsureOfferTunnel)
-	}
-	// Auto-reconnect outbound Hub reverse-tunnels for any locally published tunnel-mode offers.
-	if mem != nil {
-		for _, pol := range mem.ListPublishedOfferPolicies() {
-			if pol.TunnelMode && strings.TrimSpace(pol.HubURL) != "" {
-				app.EnsureOfferTunnel(pol.HubURL)
-			}
-		}
 	}
 	return app, nil
 }

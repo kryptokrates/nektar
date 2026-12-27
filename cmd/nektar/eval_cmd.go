@@ -22,7 +22,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/evalsuite"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 // PoisonEvalCaseResult records one reproducible zero-LLM red-team scenario in `nektar eval poison`.
@@ -194,7 +193,6 @@ type poisonEvalHarness struct {
 	credPath  string
 	idPath    string
 	mem       *judge.Service
-	vs        *verdictstore.Store
 	kr        *lattice.KeyRing
 	cleanup   func()
 }
@@ -260,11 +258,6 @@ func (h *poisonEvalHarness) seedPoliciesAndCreds(port *chain.Port) error {
 	if err := h.seedGateRules(); err != nil {
 		return err
 	}
-	vs, err := verdictstore.New(h.mem, verdictstore.Config{})
-	if err != nil {
-		return err
-	}
-	h.vs = vs
 	app, err := server.NewApp(h.mem, server.Config{
 		OperatorPubKey: port.IdentityPubHex(),
 		Discovery:      discovery.New(h.mem.Base(), nil, nil),

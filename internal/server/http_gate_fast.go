@@ -21,9 +21,8 @@ func (a *App) maybeIssueLoopbackGateTicket(w http.ResponseWriter, r *http.Reques
 }
 
 func (a *App) handleFastLoopbackGate(w http.ResponseWriter, r *http.Request) {
-	metered := a.verdictStore != nil && a.verdictStore.VerdictPriceSats() > 0
 	a.fastVault.ServeFastGate(w, r, fastlane.ServeGateDeps{
-		Metered:         metered,
+		Metered:         false,
 		Mem:             a.mem,
 		IsLoopbackHost:  isLoopbackHost,
 		WriteCapErr:     writeCapabilityAuthErr,

@@ -1,30 +1,24 @@
 package e2e_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
-	"github.com/kryptokrates/nektar/internal/verifycore"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kryptokrates/nektar-core/protocol"
+	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-// Flagship Suite 4 — Typed CanonicalAssertions, Output-as-a-Compiler Tamper Rejection,
-// and Lean Formal Rules & Paid Verdict Store (DisclosureSale + BRC-369 + BRC-105).
+// Flagship Suite 4 — Typed CanonicalAssertions & Output-as-a-Compiler Tamper Rejection.
 func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	ctx := context.Background()
-	svc, pubHex := newRobotJudgeNode(t)
+	svc, _ := newRobotJudgeNode(t)
 
 	// 1. Register strict predicate schemas at L0: favourite_phone(person, smartphone) & favourite_car(person, vehicle).
 	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
@@ -140,55 +134,5 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	tampered.BundleHash, _ = verifycore.ComputeAuditBundleHash(tampered)
 	if badVer, _ := verifycore.VerifyAuditBundle(ctx, &tampered, verifycore.AuditVerifyOptions{OfflineStructural: true}); badVer != nil && badVer.OK {
 		t.Fatal("SECURITY FAILURE: VerifyAuditBundle accepted tampered CompiledOutput span!")
-	}
-
-	// 5. Metered Live BRC-105 Oracle (SPV HTTP 402 pay-per-verdict)!
-	app, err := server.NewApp(svc, server.Config{
-		VerdictPriceSats:   50,
-		CheckoutHMACSecret: "suite4-enterprise-hmac",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { app.Close() })
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	// Metered BRC-105 POST /v1/adjudicate: HTTP 402 unpaid -> HTTP 402 fake stub -> HTTP 200 real SPV AtomicBEEF!
-	adjBody, _ := json.Marshal(map[string]any{"shard": "catalog", "queryAtom": `favourite_phone("Alice", "iPhone 17")`})
-	resp402, err := ts.Client().Post(ts.URL+"/v1/adjudicate", "application/json", bytes.NewReader(adjBody))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp402.Body.Close()
-	if resp402.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("expected HTTP 402 on unpaid /v1/adjudicate, got %d", resp402.StatusCode)
-	}
-	reqFake, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(adjBody))
-	reqFake.Header.Set("Content-Type", "application/json")
-	reqFake.Header.Set("x-bsv-payment", `{"derivationPrefix":"nektar-verdict-v1","transaction":"feedface"}`)
-	respFake, err := ts.Client().Do(reqFake)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = respFake.Body.Close()
-	if respFake.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("SECURITY FAILURE: fake BRC-105 transaction stub accepted with %d", respFake.StatusCode)
-	}
-
-	payHdr, err := verdictstore.BuildBRC105PaymentHeaderWithMemo(ctx, svc.Chain(), pubHex, 50, "")
-	if err != nil {
-		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
-	}
-	req200, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(adjBody))
-	req200.Header.Set("Content-Type", "application/json")
-	req200.Header.Set("x-bsv-payment", payHdr)
-	resp200, err := ts.Client().Do(req200)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp200.Body.Close()
-	if resp200.StatusCode != http.StatusOK {
-		t.Fatalf("expected HTTP 200 on real SPV BRC-105 paid /v1/adjudicate, got %d", resp200.StatusCode)
 	}
 }

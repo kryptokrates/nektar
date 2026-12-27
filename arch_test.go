@@ -30,16 +30,12 @@ var packageLayer = map[string]int{
 	"reasoning": 1,
 	"render":    1,
 
-	// Layer 2: offline single-engine verifier & decoupled Live Oracle offer store.
+	// Layer 2: offline single-engine verifier.
 	"verifycore": 2,
-	"offers":     2,
 
 	// Layer 3: Rules domain service & offline reproducible eval suites wrapping nektar-core/memengine.
 	"judge":     3,
 	"evalsuite": 3,
-
-	// Layer 4: Formal Rules & Live Oracle Store (BRC-105).
-	"verdictstore": 4,
 
 	// Layer 5: HTTP / MCP server transport, Cobra CLI scaffolding, Live Connection Prober & optional Rule Authoring NLP.
 	"server":    5,
@@ -251,8 +247,8 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 					t.Errorf("%s: forbidden dependency %q (violates Rules purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, render, shellcanon, glasswall, ilangpack, offers, and offline verifycore packages must never make outbound HTTP calls.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "shellcanon" || pkg == "glasswall" || pkg == "ilangpack" || pkg == "offers") && p == "net/http" {
+			// Glass Wall invariant: formal logic, policy, render, shellcanon, glasswall, ilangpack, and offline verifycore packages must never make outbound HTTP calls.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "shellcanon" || pkg == "glasswall" || pkg == "ilangpack") && p == "net/http" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
 			if pkg == "verifycore" && (p == "github.com/lightwebinc/bdns" || strings.HasPrefix(p, "github.com/lightwebinc/bdns/")) {
@@ -424,7 +420,7 @@ func TestArchFileSizeRatchet(t *testing.T) {
 // retired off-thesis crypto-banking packages (internal/{vault,spendpolicy,capmanifest,automaton})
 // have been deleted and must never be reintroduced without explicit founder sign-off.
 func TestArchNoOffThesisPackagesReintroduced(t *testing.T) {
-	retiredOffThesis := []string{"vault", "spendpolicy", "capmanifest", "automaton"}
+	retiredOffThesis := []string{"vault", "spendpolicy", "capmanifest", "automaton", "offers", "verdictstore"}
 	for _, pkg := range retiredOffThesis {
 		dir := filepath.Join("internal", pkg)
 		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
@@ -541,16 +537,14 @@ func TestArchAllowedDependencies(t *testing.T) {
 		"policy":       {"reasoning": true},
 		"render":       {"reasoning": true},
 		"ilangpack":    {"policy": true, "reasoning": true, "render": true, "shellcanon": true},
-		"verifycore":   {"policy": true, "reasoning": true, "render": true},
-		"offers":       {"reasoning": true, "verifycore": true},
-		"evalsuite":    {},
-		"judge":        {"glasswall": true, "ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "shellcanon": true, "verifycore": true},
-		"verdictstore": {"ilangpack": true, "judge": true},
-		"authornlp":    {"ilangpack": true},
-		"connprobe":    {},
-		"server":       {"authornlp": true, "connprobe": true, "glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
-		"cli":          {"glasswall": true, "reasoning": true},
-		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
+		"verifycore": {"policy": true, "reasoning": true, "render": true},
+		"evalsuite":  {},
+		"judge":      {"glasswall": true, "ilangpack": true, "policy": true, "reasoning": true, "render": true, "shellcanon": true, "verifycore": true},
+		"authornlp":  {"ilangpack": true},
+		"connprobe":  {},
+		"server":     {"authornlp": true, "connprobe": true, "glasswall": true, "ilangpack": true, "ipcutil": true, "judge": true, "policy": true, "promscrape": true, "reasoning": true, "render": true, "verifycore": true},
+		"cli":        {"glasswall": true, "reasoning": true},
+		"e2e":        {"ilangpack": true, "judge": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verifycore": true},
 	}
 
 	walkProdGoFiles(t, []string{"internal"}, func(relPath string, f *ast.File) {

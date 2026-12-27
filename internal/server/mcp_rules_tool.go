@@ -54,22 +54,10 @@ type MCPRulesInput struct {
 	KeyRing            map[string]any       `json:"keyRing,omitempty"`
 	Anchor             bool                 `json:"anchor,omitempty"`
 	Async              bool                 `json:"async,omitempty"`
-	HubURL             string               `json:"hubUrl,omitempty"`
-	OfferID            string               `json:"offerId,omitempty"`
-	Title              string               `json:"title,omitempty"`
-	Summary            string               `json:"summary,omitempty"`
 	ILangSource        string               `json:"ilangSource,omitempty"`
 	Spec               json.RawMessage      `json:"spec,omitempty"`
 	Prose              string               `json:"prose,omitempty"`
 	Scope              string               `json:"scope,omitempty"`
-	Tunnel             bool                 `json:"tunnel,omitempty"`
-	VerdictPriceSats   uint64               `json:"verdictPriceSats,omitempty"`
-	Query              string               `json:"query,omitempty"`
-	QueryAtom          string               `json:"queryAtom,omitempty"`
-	QueryFacts         []string             `json:"queryFacts,omitempty"`
-	MaxPriceSats       uint64               `json:"maxPriceSats,omitempty"`
-	AllowPublicMemory  bool                 `json:"allowPublicMemory,omitempty"`
-	MemorySpace        string               `json:"memorySpace,omitempty"`
 }
 
 // isExternalCapabilityOnlyCaller returns true for external BRC-104 capability bearers or
@@ -349,18 +337,6 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 			RuleEntries:        in.RuleEntries,
 			KeyRing:            in.KeyRing,
 			Async:              in.Async,
-			HubURL:             in.HubURL,
-			OfferID:            in.OfferID,
-			Title:              in.Title,
-			Summary:            in.Summary,
-			Tunnel:             in.Tunnel,
-			VerdictPriceSats:   in.VerdictPriceSats,
-			Query:              in.Query,
-			QueryAtom:          in.QueryAtom,
-			QueryFacts:         in.QueryFacts,
-			MaxPriceSats:       in.MaxPriceSats,
-			AllowPublicMemory:  in.AllowPublicMemory,
-			MemorySpace:        in.MemorySpace,
 		})
 	}
 }

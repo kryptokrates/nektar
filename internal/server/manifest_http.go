@@ -37,7 +37,6 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 			ovOrigin := a.resolvedOverlayOrigin(domOrigin)
 			if a.cfg.Hub != nil {
 				doc := a.cfg.Hub.ManifestObject(domOrigin, ovOrigin)
-				a.attachJudgePayPerUseManifest(doc, domOrigin)
 				writeJSON(w, http.StatusOK, doc)
 				return
 			}
@@ -50,7 +49,6 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 					},
 				},
 			}
-			a.attachJudgePayPerUseManifest(doc, domOrigin)
 			writeJSON(w, http.StatusOK, doc)
 		})
 		mux.HandleFunc("GET /.well-known/metanet-handles/resolve", func(w http.ResponseWriter, r *http.Request) {
@@ -97,26 +95,5 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 				"health": "/v1/health",
 			})
 		})
-	}
-}
-
-func (a *App) attachJudgePayPerUseManifest(doc map[string]any, domOrigin string) {
-	if a.verdictStore == nil || a.verdictStore.VerdictPriceSats() == 0 {
-		return
-	}
-	metanet, ok := doc["metanet"].(map[string]any)
-	if !ok {
-		return
-	}
-	nektarSec, ok := metanet["nektar"].(map[string]any)
-	if !ok {
-		nektarSec = map[string]any{}
-		metanet["nektar"] = nektarSec
-	}
-	nektarSec["adjudicate"] = map[string]any{
-		"url":              strings.TrimRight(domOrigin, "/") + "/v1/adjudicate",
-		"paymentProtocol":  "BRC-105",
-		"paymentVersion":   "1.0",
-		"verdictPriceSats": a.verdictStore.VerdictPriceSats(),
 	}
 }

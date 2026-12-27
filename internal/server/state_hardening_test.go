@@ -44,9 +44,8 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 	}
 
 	app, err := NewApp(mem, Config{
-		ToolPrices: map[string]uint64{"adjudicate": 100, "recall": 100},
-		Hub:        hubNode,
-		Discovery:  disc,
+		Hub:       hubNode,
+		Discovery: disc,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -81,33 +80,19 @@ func TestAutomationKillSwitchEndpoint(t *testing.T) {
 }
 
 // TestCrossInterfacePaymentReplayRejected covers F4:
-// A payment txid / UTXO outpoint claimed via HTTP 402 paywall is atomically rejected on replay or conflicting outpoint!
+// A payment txid / UTXO outpoint claimed via shared SQLite ClaimPaymentAtomic is atomically rejected on replay or conflicting outpoint!
 func TestCrossInterfacePaymentReplayRejected(t *testing.T) {
 	app, db := newServerHardeningFixture(t)
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
+	defer app.Close()
 
-	// Pre-claim txid via shared SQLite ClaimPaymentAtomic (simulating /v1/market/purchase).
 	if err := db.ClaimPaymentAtomic("tx-shared-1", []string{"utxo-a:0"}); err != nil {
 		t.Fatal(err)
 	}
-
-	// Replaying the same txid OR a different txid spending utxo-a:0 on 402-gated /v1/recall MUST return 409 Conflict!
-	for _, hdr := range []string{
-		`{"txid":"tx-shared-1","amountSats":100,"inputs":["utxo-a:0"]}`,
-		`{"txid":"tx-double-spend","amountSats":100,"inputs":["utxo-a:0"]}`,
-	} {
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader([]byte(`{"shard":"ops","queryAtom":"ok(\"a\")"}`)))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-BSV-Payment", hdr)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusConflict {
-			t.Fatalf("expected HTTP 409 on cross-interface replay/double-spend (%s), got %d", hdr, resp.StatusCode)
-		}
+	if err := db.ClaimPaymentAtomic("tx-shared-1", []string{"utxo-a:0"}); err == nil {
+		t.Fatal("expected duplicate txid replay to fail closed")
+	}
+	if err := db.ClaimPaymentAtomic("tx-double-spend", []string{"utxo-a:0"}); err == nil {
+		t.Fatal("expected conflicting outpoint double-spend to fail closed")
 	}
 }
 

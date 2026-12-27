@@ -12,7 +12,6 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 func TestLawBookRoutesAndPoolEvaluateEnforceOperatorAuthAndCheckoutToken(t *testing.T) {
@@ -50,13 +49,10 @@ func TestLawBookRoutesAndPoolEvaluateEnforceOperatorAuthAndCheckoutToken(t *test
 
 	const opTok = "op-secret-token-12345"
 	const dockTok = "dock-token-67890"
-	const checkoutSecret = "checkout-hmac-secret-abc"
 
 	app, err := NewApp(mem, Config{
-		OperatorToken:      opTok,
-		DockToken:          dockTok,
-		VerdictPriceSats:   10,
-		CheckoutHMACSecret: checkoutSecret,
+		OperatorToken: opTok,
+		DockToken:     dockTok,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -112,17 +108,16 @@ func TestLawBookRoutesAndPoolEvaluateEnforceOperatorAuthAndCheckoutToken(t *test
 		t.Fatalf("operator /export want 200, got %d", respExp.StatusCode)
 	}
 
-	// 4. Valid X-Nektar-Checkout-Token on an auth-configured node must reach adjudication (not 401).
+	// 4. Unauthenticated /v1/adjudicate on an auth-configured node must fail closed with 401.
 	body, _ := json.Marshal(map[string]any{"shard": "sec", "queryAtom": `public_budget("ops", 100)`})
-	reqChk, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(body))
-	reqChk.Header.Set("Content-Type", "application/json")
-	reqChk.Header.Set("X-Nektar-Checkout-Token", verdictstore.ComputeCheckoutTokenForRequest(checkoutSecret, "adjudicate", body))
-	respChk, err := ts.Client().Do(reqChk)
+	reqUnauth, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(body))
+	reqUnauth.Header.Set("Content-Type", "application/json")
+	respUnauth, err := ts.Client().Do(reqUnauth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = respChk.Body.Close()
-	if respChk.StatusCode == http.StatusUnauthorized {
-		t.Fatalf("valid X-Nektar-Checkout-Token must not return 401 on auth-configured node")
+	_ = respUnauth.Body.Close()
+	if respUnauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /v1/adjudicate on auth-configured node: want 401, got %d", respUnauth.StatusCode)
 	}
 }

@@ -194,66 +194,6 @@ type adjReceiptSpec struct {
 	zeroRetention bool
 }
 
-// PaidMeterAuditRecord is the privacy-preserving hash-only metering record written by Providers
-// under Zero-Retention Paid Mode (ZERO plaintext QueryAtom or QueryFacts persisted in Provider SQLite).
-type PaidMeterAuditRecord struct {
-	Shard            string                       `json:"shard"`
-	TransitionID     string                       `json:"transitionId"`
-	Verdict          protocol.AdjudicationVerdict `json:"verdict"`
-	QueryAtomSHA256  string                       `json:"queryAtomSha256"`
-	QueryFactsSHA256 string                       `json:"queryFactsSha256,omitempty"`
-	ABoxRoot         string                       `json:"aboxRoot"`
-	RulesRoot        string                       `json:"rulesRoot"`
-	PaidTxID         string                       `json:"paidTxid,omitempty"`
-	PaidSats         uint64                       `json:"paidSats,omitempty"`
-	TimestampMS      int64                        `json:"timestampMs"`
-}
-
-const (
-	kindPaidMeterAudit  = "paid-meter-audit"
-	maxPaidMeterRecords = 2048
-)
-
-func (s *Service) recordPaidMeterAudit(shard, normQuery string, queryFacts []string, tr protocol.AdjudicationTransition, paidTxID string, paidSats uint64) {
-	if s == nil || s.db == nil {
-		return
-	}
-	factsHash := ""
-	if len(queryFacts) > 0 {
-		if raw, err := core.CanonicalJSON(queryFacts); err == nil {
-			factsHash = core.ToHex(core.SHA256(raw))
-		}
-	}
-	rec := PaidMeterAuditRecord{
-		Shard:            shard,
-		TransitionID:     tr.ID,
-		Verdict:          tr.Verdict,
-		QueryAtomSHA256:  core.ToHex(core.SHA256([]byte(normQuery))),
-		QueryFactsSHA256: factsHash,
-		ABoxRoot:         tr.ABoxRoot,
-		RulesRoot:        tr.RulesRoot,
-		PaidTxID:         paidTxID,
-		PaidSats:         paidSats,
-		TimestampMS:      tr.TimestampMS,
-	}
-	_ = s.appendKeyedStateFrag(context.Background(), AccessLogShard, kindPaidMeterAudit, tr.ID, rec)
-}
-
-// ListPaidMeterAuditRecords replays hash-only metering records from __access__ fragments.
-func (s *Service) ListPaidMeterAuditRecords() []PaidMeterAuditRecord {
-	var list []PaidMeterAuditRecord
-	s.replayStateFrags(AccessLogShard, kindPaidMeterAudit, func(_ string, payload json.RawMessage) {
-		var rec PaidMeterAuditRecord
-		if json.Unmarshal(payload, &rec) == nil {
-			list = append(list, rec)
-		}
-	})
-	if len(list) > maxPaidMeterRecords {
-		list = list[len(list)-maxPaidMeterRecords:]
-	}
-	return list
-}
-
 func (s *Service) signDetachedAdjudicationReceipt(ctx context.Context, rcp *reasoning.Receipt) (string, error) {
 	if err := reasoning.VerifyDelegations(*rcp); err != nil {
 		return "", err

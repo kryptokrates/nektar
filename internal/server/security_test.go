@@ -68,7 +68,6 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		APIToken:      "agent-api-secret",
 		OperatorToken: "operator-root-secret",
 		ToolProfile:   "operator",
-		ToolPrices:    map[string]uint64{"rules": 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -154,27 +153,6 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatalf("expected 403 on DNS-rebinding Host header against loopback server, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
-
-	// 7. Paywall (402) enforced consistently across /v1/tools/rules AND /mcp!
-	payTests := []struct {
-		name string
-		path string
-		body string
-	}{
-		{"tools", "/v1/tools/rules", `{"action":"add_facts","shard":"ops","atoms":["paywalled(\"yes\")"]}`},
-		{"mcp", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rules","arguments":{"action":"add_facts","shard":"ops","atoms":["paywalled(\"yes\")"]}}}`},
-	}
-	for _, tc := range payTests {
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+tc.path, strings.NewReader(tc.body))
-		req.Header.Set("Authorization", "Bearer operator-root-secret")
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		r, err := http.DefaultClient.Do(req)
-		if err != nil || r.StatusCode != http.StatusPaymentRequired {
-			t.Fatalf("paywall %s (%s): expected 402, got err=%v resp=%+v", tc.name, tc.path, err, r)
-		}
-		r.Body.Close()
-	}
 
 	// 8. Non-operator APIToken CANNOT escalate Principal.Level in POST /v1/recall JSON body!
 	escReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{"shard":"secret-shard","query":"SECRET","principal":{"id":"admin","level":100}}`))

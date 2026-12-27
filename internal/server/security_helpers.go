@@ -1,10 +1,7 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -353,90 +350,6 @@ func (a *App) withBrowserOriginGuard(next http.Handler) http.Handler {
 		}
 		if !a.checkBrowserMutationCSRF(w, r) {
 			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (a *App) mcpPaywallKey(method, name, uri string) string {
-	switch method {
-	case "tools/call":
-		if name != "" && a.cfg.ToolPrices[name] > 0 {
-			return name
-		}
-	case "resources/read":
-		if a.cfg.ToolPrices["resources/read"] > 0 {
-			return "resources/read"
-		}
-		if uri == "nektar://welcome" && a.cfg.ToolPrices["recall"] > 0 {
-			return "recall"
-		}
-		if (uri == "nektar://memories" || strings.HasPrefix(uri, "nektar://memory/") || uri == "nektar://repos" || strings.HasPrefix(uri, "nektar://repo/")) &&
-			(a.cfg.ToolPrices["memory"] > 0 || a.cfg.ToolPrices["repo"] > 0) {
-			if a.cfg.ToolPrices["memory"] > 0 {
-				return "memory"
-			}
-			return "repo"
-		}
-	}
-	return ""
-}
-
-func (a *App) withToolPaywall(toolName string, next http.Handler) http.Handler {
-	price := a.cfg.ToolPrices[toolName]
-	if price == 0 || a.verdictStore == nil {
-		return next
-	}
-	return a.verdictStore.MeteredHandlerWithPrice(func(*http.Request, []byte) uint64 { return price }, nil, next)
-}
-
-// withMCPPaywall inspects Streamable HTTP /mcp JSON-RPC tool and resource calls and enforces configured
-// NEKTAR_TOOL_PRICES via the single verdictStore BRC-105 + Channel paywall used by REST /v1/* routes.
-func (a *App) withMCPPaywall(next http.Handler) http.Handler {
-	if len(a.cfg.ToolPrices) == 0 {
-		return next
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.Body == nil {
-			next.ServeHTTP(w, r)
-			return
-		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(raw))
-		type mcpRPC struct {
-			Method string `json:"method"`
-			Params struct {
-				Name string `json:"name"`
-				URI  string `json:"uri"`
-			} `json:"params"`
-		}
-		trimmed := bytes.TrimSpace(raw)
-		if len(trimmed) > 0 && trimmed[0] == '[' {
-			// Inspect JSON-RPC batch arrays so paid tools/resources cannot bypass the MCP paywall via batching.
-			var batch []mcpRPC
-			if json.Unmarshal(trimmed, &batch) != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "malformed JSON-RPC batch"})
-				return
-			}
-			for _, item := range batch {
-				if a.mcpPaywallKey(item.Method, item.Params.Name, item.Params.URI) != "" {
-					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "batched paid MCP tool or resource calls are not permitted; submit one request per paid call"})
-					return
-				}
-			}
-			next.ServeHTTP(w, r)
-			return
-		}
-		var rpc mcpRPC
-		if json.Unmarshal(trimmed, &rpc) == nil {
-			if pricedKey := a.mcpPaywallKey(rpc.Method, rpc.Params.Name, rpc.Params.URI); pricedKey != "" {
-				a.withToolPaywall(pricedKey, next).ServeHTTP(w, r)
-				return
-			}
 		}
 		next.ServeHTTP(w, r)
 	})

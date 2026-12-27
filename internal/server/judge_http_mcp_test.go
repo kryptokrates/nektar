@@ -16,7 +16,6 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
@@ -37,10 +36,7 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { mem.Close() })
 
-	app, err := NewApp(mem, Config{
-		VerdictPriceSats:   10,
-		CheckoutHMACSecret: "fiat-webhook-secret-test",
-	})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,30 +116,17 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 3. Test REST /v1/adjudicate BRC-105 HTTP 402 paywall -> 200 with checkout token!
+	// 3. Test REST /v1/adjudicate -> 200 OK & GET /v1/lawbook/ops/export -> POST /v1/verify/lawbook offline replay!
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 	body, _ := json.Marshal(map[string]any{"shard": "ops", "queryAtom": `can_approve("alice", 3000)`})
-
-	resp402, err := ts.Client().Post(ts.URL+"/v1/adjudicate", "application/json", bytes.NewReader(body))
+	resp200, err := ts.Client().Post(ts.URL+"/v1/adjudicate", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = resp402.Body.Close()
-	if resp402.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("expected HTTP 402 for unpaid /v1/adjudicate, got %d", resp402.StatusCode)
-	}
-
-	req200, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(body))
-	req200.Header.Set("Content-Type", "application/json")
-	req200.Header.Set("X-Nektar-Checkout-Token", verdictstore.ComputeCheckoutTokenForRequest("fiat-webhook-secret-test", "adjudicate", body))
-	resp200, err := ts.Client().Do(req200)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp200.Body.Close() }()
+	_ = resp200.Body.Close()
 	if resp200.StatusCode != http.StatusOK {
-		t.Fatalf("expected HTTP 200 for paid /v1/adjudicate, got %d", resp200.StatusCode)
+		t.Fatalf("expected HTTP 200 for /v1/adjudicate, got %d", resp200.StatusCode)
 	}
 
 	// 4. Test GET /v1/lawbook/ops/export -> POST /v1/verify/lawbook offline replay!

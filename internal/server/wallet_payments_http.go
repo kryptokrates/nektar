@@ -1,15 +1,11 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 const kvWalletLowAlertSats = "wallet_low_alert_sats_v1"
@@ -17,26 +13,6 @@ const kvWalletLowAlertSats = "wallet_low_alert_sats_v1"
 func (a *App) registerWalletPaymentsRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/wallet/payments", a.withOperatorAuth(http.HandlerFunc(a.handleWalletPayments)))
 	mux.Handle("POST /v1/wallet/low-alert", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSetLowAlert)))
-}
-
-func (a *App) recordAnswerPayment(ctx context.Context, shard, txID string, sats uint64) {
-	if sats == 0 || strings.TrimSpace(txID) == "" || a == nil || a.mem == nil || a.mem.DB() == nil {
-		return
-	}
-	offerID := ""
-	if pol, ok := a.lookupPublishedOfferPolicy(ctx, shard); ok && pol != nil {
-		offerID = pol.OfferID
-	}
-	if err := a.mem.DB().RecordPayment(store.PaymentRecord{ //nolint:contextcheck // store.DB has no ctx
-		Direction: store.PaymentDirIn,
-		Sats:      sats,
-		Space:     strings.TrimSpace(shard),
-		OfferID:   offerID,
-		TxID:      strings.TrimSpace(txID),
-		Kind:      store.PaymentKindAnswer,
-	}); err != nil {
-		log.Printf("wallet payments: record incoming payment %s failed: %v", strings.TrimSpace(txID), err)
-	}
 }
 
 func (a *App) handleWalletPayments(w http.ResponseWriter, r *http.Request) {

@@ -11,7 +11,6 @@ import (
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"net/http"
@@ -22,69 +21,16 @@ import (
 )
 
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
-	checkoutOK := verdictstore.CheckoutAuthorizedFromContext(r.Context())
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
-			return
-		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required", "code": "ERR_AUTH_REQUIRED"})
+		return
 	}
 	var in judge.AdjudicateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	adjCtx := r.Context()
-	var paidOfferSpace string
-	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		// External pay-per-use BRC-105 (or checkout-token) caller: strictly require verified payment + published-shard allowlist
-		// + server-forced MaxTier + ZeroRetention detached mode + 2s CPU budget (never leaking private shards or hoarding PII).
-		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
-		if !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
-			return
-		}
-		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
-		if !allowed || pol == nil {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "access denied",
-				"code":  "ERR_OFFER_SHARD_NOT_PUBLISHED",
-			})
-			return
-		}
-		if strings.TrimSpace(in.PublicQuery) != "" {
-			if !pol.AllowPublicMemory {
-				writeJSON(w, http.StatusForbidden, map[string]string{
-					"error": "public memory recall is not enabled on this offer",
-					"code":  "ERR_OFFER_PUBLIC_MEMORY_DISABLED",
-				})
-				return
-			}
-			paidOfferSpace = strings.TrimSpace(pol.MemorySpace)
-			if paidOfferSpace == "" {
-				paidOfferSpace = in.Shard
-			}
-			if strings.TrimSpace(in.QueryAtom) == "" {
-				in.QueryAtom = fmt.Sprintf("public_oracle_space(%q)", in.Shard)
-			}
-		}
-		maxT := pol.MaxPublicTier
-		exportTrue := true
-		in.Anchor = false
-		in.PolicyPrincipal = nil
-		in.SimulatePassID = ""
-		in.KeyRing = nil
-		in.RequireExplicitKeyRing = false
-		in.AuthenticatedCallerPubHex = ""
-		in.MaxTier = &maxT
-		in.ExportBundle = &exportTrue
-		in.ZeroRetention = true
-		in.PaidTxID = payCtx.TxID
-		in.PaidSats = payCtx.PaidSats
-		var cancel context.CancelFunc
-		adjCtx, cancel = context.WithTimeout(r.Context(), 8*time.Second)
-		defer cancel()
-	} else if hasAuth && !auth.IsOperator {
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.IsOperator {
 		if in.Anchor {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required to trigger L1 anchoring", "code": "ERR_OPERATOR_REQUIRED"})
 			return
@@ -95,81 +41,27 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex
 		in.AuthenticatedDockClient = auth.DockClientID
 	}
-	res, err := a.mem.Adjudicate(adjCtx, in)
+	res, err := a.mem.Adjudicate(r.Context(), in)
 	if err != nil {
-		if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-			writeJSON(w, http.StatusBadRequest, map[string]string{
-				"error": "adjudication failed for published offer",
-				"code":  "ERR_PAID_ADJUDICATION_FAILED",
-			})
-			return
-		}
 		writeCapabilityAuthErr(w, err)
 		return
 	}
-	if strings.TrimSpace(in.PublicQuery) != "" {
-		targetSpace := paidOfferSpace
-		if targetSpace == "" {
-			if auth, hasAuth := CallerAuthFromContext(r.Context()); !hasAuth || auth.IsOperator {
-				targetSpace = in.Shard
-			}
-		}
-		if targetSpace != "" {
-			res.PublicSnippets = a.recallPublicSpaceFromCompanion(adjCtx, targetSpace, in.PublicQuery)
-		}
-	}
-	a.recordAnswerPayment(r.Context(), in.Shard, in.PaidTxID, in.PaidSats)
 	a.publishAdjudicationEvent(in, res)
 	a.maybeIssueLoopbackGateTicket(w, r, in.KeyRing)
 	writeJSON(w, http.StatusOK, res)
 }
 
 func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
-	checkoutOK := verdictstore.CheckoutAuthorizedFromContext(r.Context())
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
-			return
-		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required", "code": "ERR_AUTH_REQUIRED"})
+		return
 	}
 	var in judge.AdjudicateBatchInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	adjCtx := r.Context()
-	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
-		if !paid && !checkoutOK {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication or verified BRC-105 payment required", "code": "ERR_AUTH_OR_PAYMENT_REQUIRED"})
-			return
-		}
-		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
-		if !allowed || pol == nil {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "access denied",
-				"code":  "ERR_OFFER_SHARD_NOT_PUBLISHED",
-			})
-			return
-		}
-		maxT := pol.MaxPublicTier
-		exportTrue := true
-		in.Anchor = false
-		in.PolicyPrincipal = nil
-		in.SimulatePassID = ""
-		in.KeyRing = nil
-		in.RequireExplicitKeyRing = false
-		in.AuthenticatedCallerPubHex = ""
-		in.MaxTier = &maxT
-		in.ExportBundle = &exportTrue
-		in.ZeroRetention = true
-		in.PaidTxID = payCtx.TxID
-		in.PaidSats = payCtx.PaidSats
-		budget := min(time.Duration(max(len(in.Queries), 1))*2*time.Second, 8*time.Second)
-		var cancel context.CancelFunc
-		adjCtx, cancel = context.WithTimeout(r.Context(), budget)
-		defer cancel()
-	} else if hasAuth && !auth.IsOperator {
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.IsOperator {
 		if in.Anchor {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required to trigger L1 anchoring", "code": "ERR_OPERATOR_REQUIRED"})
 			return
@@ -180,19 +72,11 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex
 		in.AuthenticatedDockClient = auth.DockClientID
 	}
-	res, err := a.mem.AdjudicateBatch(adjCtx, in)
+	res, err := a.mem.AdjudicateBatch(r.Context(), in)
 	if err != nil {
-		if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-			writeJSON(w, http.StatusBadRequest, map[string]string{
-				"error": "batch adjudication failed for published offer",
-				"code":  "ERR_PAID_ADJUDICATION_FAILED",
-			})
-			return
-		}
 		writeCapabilityAuthErr(w, err)
 		return
 	}
-	a.recordAnswerPayment(r.Context(), in.Shard, in.PaidTxID, in.PaidSats)
 	writeJSON(w, http.StatusOK, res)
 }
 

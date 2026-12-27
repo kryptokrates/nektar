@@ -185,14 +185,20 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		s.mu.Lock()
 		nowFast := time.Now()
 		s.pruneIdempotentBodiesLocked(nowFast)
-		if prev, seen := s.idempotentBodies[parsedTxID]; seen &&
-			prev.QueryHash == queryHash &&
-			prev.PaidSats >= requiredSats &&
-			len(prev.ResponseBody) > 0 &&
-			nowFast.Before(prev.ExpiresAt) {
-			cp := prev
+		if prev, seen := s.idempotentBodies[parsedTxID]; seen {
+			if prev.QueryHash == queryHash && prev.PaidSats >= requiredSats && len(prev.ResponseBody) > 0 && nowFast.Before(prev.ExpiresAt) {
+				cp := prev
+				s.mu.Unlock()
+				return parsedTxID, prev.PaidSats, &cp, nil
+			}
+			if prev.QueryHash != "" && prev.QueryHash != queryHash {
+				s.mu.Unlock()
+				return "", 0, nil, ErrBRC105PaymentReplayed
+			}
+		}
+		if prevMeta, replay := s.replayBRC105TxMeta()[parsedTxID]; replay && prevMeta.QueryHash != "" && prevMeta.QueryHash != queryHash {
 			s.mu.Unlock()
-			return parsedTxID, prev.PaidSats, &cp, nil
+			return "", 0, nil, ErrBRC105PaymentReplayed
 		}
 		s.mu.Unlock()
 	}

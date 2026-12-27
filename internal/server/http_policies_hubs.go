@@ -156,6 +156,7 @@ func (a *App) handleJoinHost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	a.publishTopicEvent("hubs", "joined", map[string]any{"url": hubURL})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": hubURL, "joinedHub": hubURL, "discovered": discovered})
 }
 
@@ -174,6 +175,7 @@ func (a *App) handleLeaveHost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	a.publishTopicEvent("hubs", "left", map[string]any{"url": u})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": u})
 }
 

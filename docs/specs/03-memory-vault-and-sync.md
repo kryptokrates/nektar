@@ -3,7 +3,7 @@ subsystem: nektar-memory/internal/{service,memindex,extract,ingest,materialize,f
 altitude: L2-behavioral
 status: calibrated
 owner: founder
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Epistemic Memory Decisions, Vault, Contextual Drift, Fragment Licensing & Sync
@@ -24,7 +24,8 @@ Replace passive chat-summary storage with an append-only **`Fragment` (`space#se
   - Inline `> [!LOCK]` / `[LOCK]` spans extract to **Vault** as `{{NEKTAR_LOCK:...}}` stubs **before** indexing. Revisions commit invertible delta patches (`OldSHA256` ↔ `NewSHA256`) and mirror `Public`/`Context` declarations (`::FACT`, `::RULE`, `::BOUNDARY`) to **Rules** — **Vault** never crosses.
 - **Zero-Config `<2 ms` Contextual Drift & Non-Destructive Retirement (`§§8, 12, 15`):**
   - Recall checks file freshness by default (`SkipDriftCheck=false`, `<= 2 MiB`/file within `repoRoot`), reporting `exact_file_hash` vs `symbol_match_file_changed` (`FRESH` if cited symbols survive, `DRIFTED` if symbols vanish, `STALE` if file deleted).
-  - Notes carry `grounded`, `owner_asserted`, or `agent_unverified` (14-day TTL `DefaultUnverifiedAgentNoteTTL`). `Supersede` binds `TargetHDP` + `TargetLeaf`, pruning old nodes from default recall without deleting lineage.
+  - Notes carry deterministic epistemic strata (`primary` for `owner_asserted` / `ingest` / `authority_fragments`, `verified` for `grounded` / `ruled_out` / `work_proof`, and `agent` for 14-day TTL `agent_unverified`). Non-owner AI clients fail closed when attempting to supersede, refute, or forget `primary` fragments (`EnforcePrimarySourceMutationGuard`), linking marginalia via `Refines` (`derived_from`) instead.
+  - `recall(mode="exhaustive")` pins a canonical active-set `setDigest`, enumerates 100% of fragments via byte-budgeted cursors or `"k/K"` subagent partitions without Top-K omission, exposes `unmatchedRefs` on lexical pre-screens, and logs `read_exhaustive` HDP witnesses verified by `groundedAnswer(sweepScope)` into `nektarr1.*` (`SweepCoverageProof`).
 - **One-Way Markdown Ingest & Exit:**
   - `ingest` stores one atomic fragment per file (`SplitHeadings=false`) and rejects URLs. `materialize` writes read-only Markdown/Obsidian folders (`[[wikilinks]]`, `#tags`, redacted stubs) to a separate path; plaintext **Vault** requires CLI `-unseal`.
 - **Dual `arXiv:2506.13246v1` Fragment Monetization, `#5 → #500` Lineage & Sync (`§§6–7, 17, 19`):**
@@ -40,9 +41,9 @@ Replace passive chat-summary storage with an append-only **`Fragment` (`space#se
 - **I2 — Default-On `<2 ms` Bounded Drift Freshness:** Recall checks workspace freshness (`repoRoot`, `<= 2 MiB`/file) and distinguishes symbol forgiveness from exact-hash parity.
   - Chokepoints: `nektar-memory/internal/memindex` (`Index.EvaluateNoteFreshness`, `FormatDriftWarningBanner`).
   - Evidence: `TestMemoryFreshness_ThreeStageAntiFalsePositiveAndTiming`, `TestPerf01_LargeBrainScalingAndLatencyBudgets`.
-- **I3 — Work-Proof Admission, Ruled-Out Dead-Ends & 14-Day Decay:** Post-test unverified edits never auto-promote; unverified agent notes expire at 14 days while grounded/owner notes and Ruled-Out cards persist; supersession binds `TargetHDP` + `TargetLeaf`.
-  - Chokepoints: `nektar-memory/internal/extract` (`ClassifyToolStep`, `ShouldAutoPromoteTrajectory`), `nektar-memory/internal/memindex` (`Index.ClassifyAndRecordNoteBasis`), `nektar-memory/internal/service` (`App.SaveRuledOut`, `App.PromoteSessionDeadEnd`, `App.Supersede`).
-  - Evidence: `TestThreeLayerFlightRecorderAndLibraryRules`, `TestTrajectoryVerify_BlocksPostTestUnverifiedEditAndEmptyTests`, `TestUnverifiedAgentNoteDecaysWhileGroundedAndOwnerNotesPersist`, `TestCryptographicKnowledgeDAGAndSignedSuperseding`.
+- **I3 — Epistemic Stratification, Immutable Primary Sources & 14-Day Decay:** Post-test unverified edits never auto-promote; non-owner agents cannot supersede or delete `primary` fragments; `mode="exhaustive"` + `sweepScope` fail closed on partial reads or cross-stratum citations; unverified agent notes expire at 14 days while grounded/owner notes and Ruled-Out cards persist.
+  - Chokepoints: `nektar-memory/internal/extract` (`ClassifyToolStep`, `ShouldAutoPromoteTrajectory`), `nektar-memory/internal/memindex` (`Index.ClassifyAndRecordNoteBasis`, `ClassifyFragmentStratum`), `nektar-memory/internal/service` (`App.EnforcePrimarySourceMutationGuard`, `App.RecallExhaustive`, `App.VerifySweepCoverage`, `App.SaveRuledOut`, `App.Supersede`).
+  - Evidence: `TestThreeLayerFlightRecorderAndLibraryRules`, `TestTrajectoryVerify_BlocksPostTestUnverifiedEditAndEmptyTests`, `TestUnverifiedAgentNoteDecaysWhileGroundedAndOwnerNotesPersist`, `TestEpistemicStrata_IngestPrimaryVsAgentNotesAndSupersedeGuard`, `TestExhaustiveRecall_100ContractsZeroOmissionCursorAndPartitions`, `TestGroundedAnswer_SweepScopeRejectsPartialReadAndAgentCitation`.
 - **I4 — Atomic Local Ingest & Redacted Materialize:** `ingest` blocks remote URLs and defaults atomic; `materialize` emits read-only redacted outputs unless CLI `-unseal` is passed.
   - Chokepoints: `nektar-memory/internal/ingest` (`Service.Run`), `nektar-memory/internal/materialize` (`ShatterDocumentAtomic`), `nektar-memory/internal/service` (`App.MaterializeSafe`).
   - Evidence: `TestIngest_RemoteURLRejected`, `TestIngest_DryRunAndBlastLimitGuard`.

@@ -40,6 +40,7 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return http.StatusBadRequest, nil, err
 		}
+		a.publishTopicEvent("escalation", "created", map[string]any{"escalationId": rec.ID, "agent": in.Agent, "space": rec.Shard})
 		return http.StatusAccepted, map[string]any{"ok": true, "escalationId": rec.ID, "escalation": rec}, nil
 	})
 	reg("GET /v1/glass-wall/config", true, func(_ http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -51,6 +52,9 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 			return http.StatusBadRequest, nil, err
 		}
 		saved, ag, err := a.mem.ApplyGlassWallAction(r.Context(), req)
+		if err == nil {
+			a.publishTopicEvent("glasswall", "config_updated", map[string]any{"agent": ag, "space": req.Space, "action": req.Action})
+		}
 		return http.StatusOK, map[string]any{"ok": true, "agent": ag, "config": saved}, err
 	})
 	reg("POST /v1/glass-wall/learned", true, func(w http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -61,6 +65,7 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 		if err := a.mem.RecordGlassWallLearned(r.Context(), e); err != nil {
 			return http.StatusInternalServerError, nil, err
 		}
+		a.publishTopicEvent("glasswall", "learned", map[string]any{"agent": e.Agent, "toolClass": e.ToolClass})
 		return http.StatusAccepted, map[string]any{"ok": true}, nil
 	})
 	reg("GET /v1/glass-wall/discipline", true, func(_ http.ResponseWriter, _ *http.Request) (int, any, error) {
@@ -72,6 +77,9 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 			return http.StatusBadRequest, nil, err
 		}
 		saved, err := a.mem.SaveDisciplineConfig(r.Context(), cfg)
+		if err == nil {
+			a.publishTopicEvent("discipline", "updated", map[string]any{"requireVerify": saved.RequireVerify, "tdd": saved.TDD, "freezeCount": len(saved.FreezePaths)})
+		}
 		return http.StatusOK, map[string]any{"ok": true, "discipline": saved}, err
 	})
 	reg("GET /v1/gate/events", true, func(_ http.ResponseWriter, _ *http.Request) (int, any, error) {
@@ -83,6 +91,22 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 			return http.StatusBadRequest, nil, err
 		}
 		saved, err := a.mem.RecordGateDecision(r.Context(), ev)
+		if err == nil {
+			dec, kind := "BLOCKED", "block"
+			if saved.Allow {
+				dec, kind = "ALLOWED", "allow"
+			}
+			a.publishTopicEvent("gate", kind, map[string]any{
+				"agent":     saved.Agent,
+				"decision":  dec,
+				"ruleSpace": saved.Space,
+				"toolClass": saved.ToolClass,
+				"prefix":    saved.Prefix,
+				"why":       saved.Reason,
+				"receipt":   saved.Receipt,
+				"atUnix":    saved.AtUnix,
+			})
+		}
 		return http.StatusCreated, map[string]any{"ok": true, "event": saved}, err
 	})
 	reg("GET /v1/glass-wall/allows", false, func(_ http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -98,7 +122,11 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 			return http.StatusBadRequest, nil, err
 		}
 		if r.PathValue("action") == "revoke" {
-			return http.StatusOK, map[string]any{"ok": true, "ruleId": req.RuleID, "revoked": true}, a.mem.RevokeGlassWallAllowRule(r.Context(), req.RuleID, req.Space, req.AllProjects)
+			err := a.mem.RevokeGlassWallAllowRule(r.Context(), req.RuleID, req.Space, req.AllProjects)
+			if err == nil {
+				a.publishTopicEvent("rules", "revoked", map[string]any{"ruleId": req.RuleID, "space": req.Space})
+			}
+			return http.StatusOK, map[string]any{"ok": true, "ruleId": req.RuleID, "revoked": true}, err
 		}
 		if r.PathValue("action") != "allow" {
 			return http.StatusNotFound, map[string]any{"error": "unknown Glass Wall action"}, nil
@@ -107,10 +135,13 @@ func (a *App) registerGlassWallRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return http.StatusBadRequest, nil, err
 		}
+		a.publishTopicEvent("rules", "allow_committed", map[string]any{"ruleId": c.RuleID, "space": req.Space})
 		out := map[string]any{"ok": true, "rule": c}
 		if escID := strings.TrimSpace(req.EscalationID); escID != "" {
 			if _, dErr := a.mem.DecideBRC181Escalation(r.Context(), escID, true, "promoted to Rules "+c.RuleID); dErr != nil {
 				out["escalationError"] = dErr.Error()
+			} else {
+				a.publishTopicEvent("escalation", "decided", map[string]any{"escalationId": escID, "approve": true})
 			}
 		}
 		return http.StatusOK, out, nil

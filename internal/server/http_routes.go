@@ -382,6 +382,7 @@ func (a *App) handleAutomationKill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setKillSwitchState(a.mem, in.Enabled)
+	a.publishTopicEvent("wallet", "kill_switch", map[string]any{"enabled": killSwitchActive(a.mem)})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "killSwitch": killSwitchActive(a.mem)})
 }
 

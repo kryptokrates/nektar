@@ -360,5 +360,6 @@ func (a *App) handleUpdateSpendGuard(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
+	a.publishTopicEvent("wallet", "spendguard_updated", nil)
 	writeJSON(w, http.StatusOK, res)
 }

@@ -20,7 +20,7 @@ type MCPInput struct {
 	Seq         int64    `json:"seq,omitempty" jsonschema:"Exact fragment sequence number (space#seq)"`
 	Seqs        []int64  `json:"seqs,omitempty" jsonschema:"Additional fragment sequence numbers"`
 	ProductKind string   `json:"productKind,omitempty" jsonschema:"memory_packet|keyring_pass"`
-	AccessLevel int      `json:"accessLevel,omitempty" jsonschema:"0=Public, 25=Context, 80=Vault"`
+	AccessLevel int      `json:"accessLevel,omitempty" jsonschema:"Access Level: 0 (Public), 25 (Context), 80 (Vault)"`
 	Preset      string   `json:"preset,omitempty" jsonschema:"guardrail|open_creator|strict_buyer|free_zero_spend"`
 	RawPolicy   string   `json:"rawPolicy,omitempty" jsonschema:"Portable .policy.json payload for import"`
 	Title       string   `json:"title,omitempty" jsonschema:"Listing title"`
@@ -32,10 +32,10 @@ type MCPInput struct {
 	OfferID     string   `json:"offerId,omitempty" jsonschema:"Listing OfferID"`
 	WantID      string   `json:"wantId,omitempty" jsonschema:"Bounty WantID"`
 	ID          string   `json:"id,omitempty" jsonschema:"Target ID for reclaim"`
-	Op          string   `json:"op,omitempty" jsonschema:"post|fulfill for action=bounty"`
+	Op          string   `json:"op,omitempty" jsonschema:"Sub-operation (post or fulfill) for bounty"`
 	Query       string   `json:"query,omitempty" jsonschema:"Search query or Wanted bounty prompt"`
 	TargetSpace string   `json:"targetSpace,omitempty" jsonschema:"Destination Space when buying/adopting"`
-	Direction   string   `json:"direction,omitempty" jsonschema:"all|in|out|self for action=history"`
+	Direction   string   `json:"direction,omitempty" jsonschema:"Filter direction (all, in, out, self) for history"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"Row limit"`
 	DryRun      bool     `json:"dryRun,omitempty" jsonschema:"Preview Shared vs KeptPrivate without publishing"`
 }

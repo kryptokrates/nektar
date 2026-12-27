@@ -660,28 +660,16 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 	e.mu.Unlock()
 
 	e.emitEvent("published", map[string]any{
-		"offerId":       rec.OfferID,
-		"productKind":   rec.ProductKind,
-		"title":         rec.Title,
-		"space":         rec.Space,
-		"fragments":     collectRefStrings(rec.Fragments),
-		"priceSats":     rec.PriceSats,
-		"confirmedHubs": rec.ConfirmedHubs,
+		"offerId": rec.OfferID, "productKind": rec.ProductKind, "title": rec.Title,
+		"space": rec.Space, "fragments": collectRefStrings(rec.Fragments),
+		"priceSats": rec.PriceSats, "confirmedHubs": rec.ConfirmedHubs,
 	})
 	cp := *rec
-	cp.PacketBase64 = ""
-	cp.KeyRingJSON = ""
+	cp.PacketBase64, cp.KeyRingJSON = "", ""
 	return &cp, nil
 }
 
-func (e *Engine) storeAndBroadcastListing(
-	ctx context.Context,
-	rec *MarketListingRecord,
-	meta bstack.FragmentListingMeta,
-	saleOfferJSON json.RawMessage,
-	netName string,
-	exp time.Time,
-) error {
+func (e *Engine) storeAndBroadcastListing(ctx context.Context, rec *MarketListingRecord, meta bstack.FragmentListingMeta, saleOfferJSON json.RawMessage, netName string, exp time.Time) error {
 	// Privacy invariant: Context E2E and Vault E2E listings NEVER store plaintext packets in public CHIRP!
 	e.maybeStorePublicListingInChirp(rec)
 	pricingMode, payloadFmt := "spot", "nektar-memory-packet"
@@ -693,25 +681,12 @@ func (e *Engine) storeAndBroadcastListing(
 		desc = desc[:260]
 	}
 	offer := bstack.OfferAd{
-		OfferID:        rec.OfferID,
-		WantID:         "open",
-		Pub:            rec.SellerPubHex,
-		Net:            protocol.NormalizeNetworkDefault(netName),
-		Domains:        rec.Domains,
-		PriceSats:      rec.PriceSats,
-		UnitCount:      uint32(max(1, min(len(rec.Fragments), 1000))), // #nosec G115 -- clamped 1..1000
-		PricingMode:    pricingMode,
-		Shard:          rec.Space,
-		Leaf:           bstack.DeriveListingLeafHex(meta, saleOfferJSON),
-		ChirpURL:       rec.ChirpURL,
-		PayIdentityKey: rec.SellerPubHex,
-		BboxOffice:     rec.BboxOffice,
-		SaleOffer:      saleOfferJSON,
-		Description:    desc,
-		Tags:           truncateTags(rec.Tags),
-		PayloadFormat:  payloadFmt,
-		Revision:       1,
-		Exp:            exp.UnixMilli(),
+		OfferID: rec.OfferID, WantID: "open", Pub: rec.SellerPubHex,
+		Net: protocol.NormalizeNetworkDefault(netName), Domains: rec.Domains, PriceSats: rec.PriceSats,
+		UnitCount: uint32(max(1, min(len(rec.Fragments), 1000))), PricingMode: pricingMode, Shard: rec.Space, // #nosec G115 -- clamped 1..1000
+		Leaf: bstack.DeriveListingLeafHex(meta, saleOfferJSON), ChirpURL: rec.ChirpURL,
+		PayIdentityKey: rec.SellerPubHex, BboxOffice: rec.BboxOffice, SaleOffer: saleOfferJSON,
+		Description: desc, Tags: truncateTags(rec.Tags), PayloadFormat: payloadFmt, Revision: 1, Exp: exp.UnixMilli(),
 	}
 	sig, err := e.signMarketArtifact(ctx, offer)
 	if err != nil {

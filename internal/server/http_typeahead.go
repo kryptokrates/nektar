@@ -216,6 +216,7 @@ func (a *App) handleImportRulesBundle(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnprocessableEntity, impErr)
 			return
 		}
+		a.publishTopicEvent("rules", "imported", map[string]any{"space": imp.Shard})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": imp.Shard, "importedCount": imp.ImportedRules + imp.ImportedFacts, "items": a.buildRulesOverview(ctx, imp.Shard)})
 		return
 	}
@@ -246,5 +247,6 @@ func (a *App) handleImportRulesBundle(w http.ResponseWriter, r *http.Request) {
 			count += imp.ImportedRules + imp.ImportedFacts
 		}
 	}
+	a.publishTopicEvent("rules", "imported", map[string]any{"space": plan.TargetSpace, "count": count})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": plan.TargetSpace, "importedCount": count, "items": a.buildRulesOverview(ctx, plan.TargetSpace)})
 }

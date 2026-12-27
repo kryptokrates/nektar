@@ -74,7 +74,7 @@ func newFakeCompanionSpaceServer(t *testing.T, token string) (*fakeCompanionSpac
 		case "/v1/sync/import":
 			var req struct {
 				Space              string `json:"space"`
-				PacketB64         string `json:"capsuleB64"`
+				PacketB64          string `json:"packetB64"`
 				IncludeLockedVault bool   `json:"includeLockedVault"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)

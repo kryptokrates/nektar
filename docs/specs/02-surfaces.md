@@ -3,7 +3,7 @@ subsystem: nektar/internal/{server,cli} + nektar/cmd/nektar + nektar-memory/inte
 altitude: L2-behavioral
 status: calibrated
 owner: founder
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Client Surfaces: MCP, CLI, Control Panel, Hooks & UX Gates
@@ -27,8 +27,8 @@ Expose one wallet-free **Memory & Rules** surface across IDEs, 24/7 assistants, 
 | Tool | Role | Defaults & Safety Caps |
 |---|---|---|
 | `remember` | Save note / `::EXCLUDE` | `space="personal"`, `zone="context"`, `branch="main"`; binds `cwd`; siphons `> [!LOCK]` to **Vault**. |
-| `recall` | Search Spaces | Empty `space` searches allowed Spaces; `<2 ms` **Contextual Drift** check on (`SkipDriftCheck=false`); `anchoredOnly=false` reads drafts. |
-| `groundedAnswer` | Verify cited claims | Requires `claims[].citations[]` (`space`, `seq`); emits offline receipt. |
+| `recall` | Search or sweep Spaces | `mode="focused"` (default Top-K RRF + `<2 ms` Drift) or `mode="exhaustive"` (snapshot-pinned `setDigest`, byte-budgeted `cursor`, `"k/K"` `partition`, lexical `unmatchedRefs`); filters by `stratum` (`primary`\|`verified`\|`agent`\|`all`) + `includeAnnotations`. |
+| `groundedAnswer` | Verify cited claims | Requires `claims[].citations[]` (`space`, `seq`); optional `sweepScope` fails closed (`incomplete_sweep` / `epistemic_stratum_mismatch`) unless 100% of active set was swept, binding `SweepCoverageProof` into `nektarr1.*`. |
 | `spaces` | Manage Spaces, UI & projections | `list`, `fragments`, `lineage`, `explore`, `read`, `log`, `branches`, `branch`, `diff`, `merge`, `tag`, `tags`, `graph`, `backlinks`, `sessions`, `promote_session`, `pin_authority`, `ingest`, `materialize` (`Unseal=false`), `rpc` (A2UI v1.0 + MCP Apps UI). |
 | `hygiene` | Health, `undo`, dead-ends & sync | Default `summary`; `ruled_out_candidates`, `verify_workspace`, 5m `undo`/`list_undo`, `confirm`/`refute`/`forget`, `consolidate`, `doors`, `clients`, `audit` (`<=100`), `sync`. |
 | `handoff` | `MemoryPacket`s & `KeyRing`s | `share`/`share_preview`/`adopt` (`recipientPubHex`, `paymentCommitment`), `boot_packet`/`paste_packet`/`handoff_review`, `promote_to_judge`, `issue_keyring`/`list_keyrings`/`revoke_keyring`/`simulate_view`/`rotate_epoch`. |

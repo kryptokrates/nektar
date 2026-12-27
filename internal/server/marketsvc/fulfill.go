@@ -101,7 +101,12 @@ func (e *Engine) resolveAuthoritativePublishMeta(ctx context.Context, sp string,
 	if in == nil {
 		return nil
 	}
-	if (in.IsAgentCaller || (in.callerAuthKnown && !in.CallerIsOperator)) &&
+	if in.IsAgentCaller {
+		// Autonomous agents can never assert human owner Vault release or policy override flags;
+		// Step-0 MarketPolicy will emit canonical VAULT_AGENT_FORBIDDEN / CAPABILITY_DENIED.
+		in.OwnerVaultConfirmed = false
+		in.HumanOverrideConfirmed = false
+	} else if in.callerAuthKnown && !in.CallerIsOperator &&
 		(in.OwnerVaultConfirmed || in.HumanOverrideConfirmed || in.AccessLevel >= 80) {
 		return errors.New("market_operator_required: Vault release and human policy overrides require operator authentication")
 	}
@@ -139,7 +144,7 @@ func (e *Engine) resolveAuthoritativePublishMeta(ctx context.Context, sp string,
 	if in.AccessLevel >= 80 && in.VaultKind == "" {
 		in.VaultKind = "lock"
 	}
-	if (in.IsAgentCaller || (in.callerAuthKnown && !in.CallerIsOperator)) && in.AccessLevel >= 80 {
+	if !in.IsAgentCaller && in.callerAuthKnown && !in.CallerIsOperator && in.AccessLevel >= 80 {
 		return errors.New("market_operator_required: Vault release requires operator authentication")
 	}
 	return nil

@@ -63,6 +63,7 @@ func (a *App) handleSyncPair(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.publishTopicEvent("sync", "paired", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"token":   tok,
@@ -97,6 +98,7 @@ func (a *App) handleSyncJoin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "result": res, "status": a.syncWorker.Status()})
 		return
 	}
+	a.publishTopicEvent("sync", "joined", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": res,
@@ -114,6 +116,7 @@ func (a *App) handleSyncNow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "result": res, "status": a.syncWorker.Status()})
 		return
 	}
+	a.publishTopicEvent("sync", "synced", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": res,
@@ -138,6 +141,7 @@ func (a *App) handleSyncRevoke(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	a.publishTopicEvent("sync", "revoked", map[string]any{"target": req.Target})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"rotation": rot,
@@ -184,6 +188,7 @@ func (a *App) handleSyncConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.publishTopicEvent("sync", "config_updated", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"status": a.syncWorker.Status(),

@@ -42,6 +42,7 @@ func buildLocalAppConfig(opts cli.RootOptions, autoStart bool) localapp.Config {
 		DetectArmedClients: func() []string { return detectArmedGateClients("") },
 		LoadTriggers:       loadLocalAppTriggers,
 		LoadGateDecisions:  loadLocalAppGateDecisions,
+		LoadGateSnapshot:   loadLocalAppGateSnapshot,
 		LoadDiscipline:     loadLocalAppDiscipline,
 		IsOffline:          func() bool { return isOfflineMode(resolvedDir) },
 		GlassWall: &localapp.GlassWallHost{
@@ -111,6 +112,7 @@ func wireLocalAppActions(cfg *localapp.Config, opts cli.RootOptions, effNet stri
 		if _, err := runSelfCLICaptured(ctx, cli.ProtectArgsForPack(packID, effNet, opts.DataDir)...); err != nil {
 			return "", err
 		}
+		connprobe.InvalidateCache()
 		return "Armed " + packID + " & synced IDE hooks", nil
 	}
 	cfg.CopyHandoffSpace = func(ctx context.Context, space string) (string, error) {
@@ -168,6 +170,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		}
 		selfExe, _ := os.Executable()
 		connprobe.PinInstalledClientExecutables("", selfExe, findLocalMemoryCompanionBinary(selfExe), clean)
+		connprobe.InvalidateCache()
 		if clean != "" {
 			return "Connected " + clean, nil
 		}
@@ -187,6 +190,7 @@ func wireLocalAppEngineCallbacks(cfg *localapp.Config, opts cli.RootOptions, eff
 		}
 		_, credPath := resolveLocalGateIdentityAndCredPaths()
 		syncGateHooksAcrossClients("", "guardrail", defaultProtectShard, credPath, []string{clean}, true)
+		connprobe.InvalidateCache()
 		return "Disconnected " + clean, nil
 	}
 	runRuleCheck := func(ctx context.Context, space, tool, input string) (localapp.RuleTestResult, error) {
@@ -264,6 +268,44 @@ func runSelfCLICaptured(ctx context.Context, args ...string) ([]byte, error) {
 		return out, runErr
 	}
 	return out, nil
+}
+
+// loadLocalAppGateSnapshot fetches GET /v1/gate/events ONCE and derives both aggregate
+// trigger counters and recent decisions (eliminating duplicate Judge HTTP round-trips).
+func loadLocalAppGateSnapshot() ([]localapp.TriggerStat, []localapp.GateDecision) {
+	if info, ok := detectDaemon("", ""); ok && info != nil {
+		if evs, fetched := cli.FetchDaemonGateEvents(info.URL, resolveLiveOperatorToken(info)); fetched {
+			var agg cli.GateTriggerFile
+			agg.Counters = make(map[string]cli.GateTriggerCounter)
+			decisions := make([]localapp.GateDecision, 0, len(evs))
+			for _, e := range evs {
+				cli.AppendGateDecision(&agg, e.AtUnix, e.Agent, e.Allow, e.Reason, e.Receipt)
+				dec := "BLOCKED"
+				if e.Allow {
+					dec = "ALLOWED"
+				}
+				decisions = append(decisions, localapp.GateDecision{
+					AtUnix:    e.AtUnix,
+					Agent:     e.Agent,
+					Decision:  dec,
+					RuleSpace: e.Space,
+					ToolClass: e.ToolClass,
+					Prefix:    e.Prefix,
+					Seq:       e.Seq,
+					HDP:       e.HDP,
+					Why:       e.Reason,
+					Receipt:   e.Receipt,
+				})
+			}
+			sorted := cli.SortedGateCounters(agg.Counters)
+			triggers := make([]localapp.TriggerStat, 0, len(sorted))
+			for _, c := range sorted {
+				triggers = append(triggers, localapp.TriggerStat{Category: c.Category, Allowed: c.Allowed, Blocked: c.Blocked, LastAtUnix: c.LastAtUnix})
+			}
+			return triggers, decisions
+		}
+	}
+	return loadLocalAppTriggers(), loadLocalAppGateDecisions()
 }
 
 func loadLocalAppTriggers() []localapp.TriggerStat {

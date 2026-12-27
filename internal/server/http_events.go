@@ -15,6 +15,17 @@ func (a *App) registerJudgeEventsRoute(mux *http.ServeMux) {
 	mux.Handle("GET /events", a.withOperatorAuth(http.HandlerFunc(a.handleJudgeEventsSSE)))
 }
 
+// publishTopicEvent emits a secret-free invalidation/activity event onto the Judge EventBus
+// so connected localapp panels update reactively without polling loops.
+func (a *App) publishTopicEvent(topic, kind string, payload any) {
+	if a == nil || a.mem == nil {
+		return
+	}
+	if bus := a.mem.EventBus(); bus != nil {
+		bus.Publish(topic, kind, payload)
+	}
+}
+
 // publishAdjudicationEvent broadcasts a secret-free adjudication summary onto the local Judge EventBus
 // so the native localapp Control Panel sees every live rule check and verdict in real time.
 // Zero raw command strings, file paths, or secret payloads are included.

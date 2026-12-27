@@ -12,6 +12,7 @@ func (a *App) rulesStudioHandler() *rulesstudio.Handler {
 		WithAuth:      a.withAuth,
 		WithOperator:  a.withOperatorAuth,
 		BuildOverview: a.buildRulesOverview,
+		PublishEvent:  a.publishTopicEvent,
 	})
 }
 

@@ -8,14 +8,34 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	activeTurnWindowMs  = 15 * 1000
-	idleSessionWindowMs = 15 * 60 * 1000
-	recentCallWindowMs  = 24 * 60 * 60 * 1000
+	activeTurnWindowMs     = 15 * 1000
+	idleSessionWindowMs    = 15 * 60 * 1000
+	recentCallWindowMs     = 24 * 60 * 60 * 1000
+	connectionsCacheTTL    = 10 * time.Second
 )
+
+type cachedConnectionsEntry struct {
+	at      time.Time
+	records []ConnectionRecord
+}
+
+var (
+	connCacheMu sync.Mutex
+	connCache   = map[string]cachedConnectionsEntry{}
+)
+
+// InvalidateCache clears the short-lived unprobed /v1/connections snapshot cache
+// after client connection, disconnect, dock, or hook mutations.
+func InvalidateCache() {
+	connCacheMu.Lock()
+	clear(connCache)
+	connCacheMu.Unlock()
+}
 
 func parseHTTPProbeOptions(r *http.Request) (cid string, probe bool) {
 	probe = r.Method == http.MethodPost || r.URL.Query().Get("probe") == "1"
@@ -50,7 +70,30 @@ func NewHTTPConnectionsHandler(baseOptsFn func(*http.Request) Options) http.Hand
 		cid, probe := parseHTTPProbeOptions(r)
 		opts.ClientID = cid
 		opts.Probe = probe
-		records := Run(r.Context(), opts)
+		cacheKey := opts.Home + "|" + opts.DataDir + "|" + opts.Network + "|" + strings.ToLower(cid)
+		var records []ConnectionRecord
+		var checkedMs int64
+		if !probe {
+			connCacheMu.Lock()
+			if hit, ok := connCache[cacheKey]; ok && time.Since(hit.at) < connectionsCacheTTL {
+				records = make([]ConnectionRecord, len(hit.records))
+				copy(records, hit.records)
+				checkedMs = hit.at.UnixMilli()
+			}
+			connCacheMu.Unlock()
+		}
+		if records == nil {
+			records = Run(r.Context(), opts)
+			now := time.Now()
+			checkedMs = now.UnixMilli()
+			if !probe {
+				cp := make([]ConnectionRecord, len(records))
+				copy(cp, records)
+				connCacheMu.Lock()
+				connCache[cacheKey] = cachedConnectionsEntry{at: now, records: cp}
+				connCacheMu.Unlock()
+			}
+		}
 		verifiedCnt, repairCnt, availCnt := 0, 0, 0
 		for _, rec := range records {
 			switch rec.Status {
@@ -72,7 +115,7 @@ func NewHTTPConnectionsHandler(baseOptsFn func(*http.Request) Options) http.Hand
 			"connectedCount": verifiedCnt,
 			"repairCount":    repairCnt,
 			"availableCount": availCnt,
-			"checkedUnixMs":  time.Now().UnixMilli(),
+			"checkedUnixMs":  checkedMs,
 			"connections":    records,
 		})
 	}

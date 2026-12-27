@@ -181,6 +181,7 @@ func (h *Handler) handleToggleCustomRuleOrGrant(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	h.publishEvent("rules", "toggled", map[string]any{"ruleId": rec.RuleID, "enabled": !rec.Paused})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rule": rec, "enabled": !rec.Paused})
 }
 
@@ -294,6 +295,7 @@ func (h *Handler) handleUpsertRuleSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	h.publishEvent("rules", "set_upserted", map[string]any{"setId": rec.ID, "space": sp})
 	items := h.buildOverview(ctx, sp)
 	views := ilangpack.BuildRuleSetViews(h.ListOwnerRuleSets(), items, sp)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ruleSet": rec, "ruleSets": views, "items": items})
@@ -465,6 +467,7 @@ func (h *Handler) handleToggleRuleSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	h.publishEvent("rules", "set_toggled", map[string]any{"setId": target.ID, "enabled": target.Enabled})
 	sp := firstNonEmpty(strings.TrimSpace(req.Space), target.Space, "personal")
 	items := h.buildOverview(ctx, sp)
 	views := ilangpack.BuildRuleSetViews(h.ListOwnerRuleSets(), items, sp)
@@ -518,6 +521,7 @@ func (h *Handler) handleDeleteRuleSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	h.publishEvent("rules", "set_deleted", map[string]any{"setId": setID})
 	sp := firstNonEmpty(r.URL.Query().Get("space"), target.Space, "personal")
 	items := h.buildOverview(ctx, sp)
 	views := ilangpack.BuildRuleSetViews(h.ListOwnerRuleSets(), items, sp)

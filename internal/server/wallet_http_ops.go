@@ -31,48 +31,77 @@ func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
+	a.publishTopicEvent("wallet", "sync", nil)
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleWalletConnect(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 8192, true, func(ctx context.Context, in WalletBridgeInput) (any, error) {
-		return a.toolbox.ExecWalletConnect(ctx, in.URL, in.Disconnect)
+		out, err := a.toolbox.ExecWalletConnect(ctx, in.URL, in.Disconnect)
+		if err == nil {
+			a.publishTopicEvent("wallet", "connect", nil)
+		}
+		return out, err
 	})
 }
 
 func (a *App) handleWalletTopUp(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 8192, true, func(ctx context.Context, in WalletBridgeInput) (any, error) {
-		return a.toolbox.ExecWalletTopUp(ctx, in.URL, in.Sats, in.Description)
+		out, err := a.toolbox.ExecWalletTopUp(ctx, in.URL, in.Sats, in.Description)
+		if err == nil {
+			a.publishTopicEvent("wallet", "topup", map[string]any{"sats": in.Sats})
+		}
+		return out, err
 	})
 }
 
 func (a *App) handleWalletWithdraw(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 8192, true, func(ctx context.Context, in WalletBridgeInput) (any, error) {
-		return a.toolbox.ExecWalletWithdraw(ctx, in.URL, in.Sats, in.Description)
+		out, err := a.toolbox.ExecWalletWithdraw(ctx, in.URL, in.Sats, in.Description)
+		if err == nil {
+			a.publishTopicEvent("wallet", "withdraw", map[string]any{"sats": in.Sats})
+		}
+		return out, err
 	})
 }
 
 func (a *App) handleWalletImport(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 8<<20, true, func(ctx context.Context, in WalletImportInput) (any, error) {
-		return a.toolbox.ExecWalletImport(ctx, in)
+		out, err := a.toolbox.ExecWalletImport(ctx, in)
+		if err == nil {
+			a.publishTopicEvent("wallet", "import", nil)
+		}
+		return out, err
 	})
 }
 
 func (a *App) handleWalletSend(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 16384, true, func(ctx context.Context, in WalletSendInput) (any, error) {
-		return a.toolbox.ExecWalletSend(ctx, in)
+		out, err := a.toolbox.ExecWalletSend(ctx, in)
+		if err == nil {
+			a.publishTopicEvent("wallet", "send", nil)
+		}
+		return out, err
 	})
 }
 
 func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 16384, true, func(ctx context.Context, in WalletSweepInput) (any, error) {
-		return a.toolbox.ExecWalletSweep(ctx, in)
+		out, err := a.toolbox.ExecWalletSweep(ctx, in)
+		if err == nil {
+			a.publishTopicEvent("wallet", "sweep", nil)
+		}
+		return out, err
 	})
 }
 
 func (a *App) handleWalletConsolidate(w http.ResponseWriter, r *http.Request) {
 	decodeAndWriteWallet(w, r, 8192, false, func(ctx context.Context, in nwallet.ConsolidateArgs) (any, error) {
-		return a.toolbox.ExecWalletConsolidate(ctx, in)
+		out, err := a.toolbox.ExecWalletConsolidate(ctx, in)
+		if err == nil {
+			a.publishTopicEvent("wallet", "consolidate", nil)
+		}
+		return out, err
 	})
 }
 
@@ -82,7 +111,11 @@ func (a *App) handleWalletFuel(w http.ResponseWriter, r *http.Request) {
 		Sats   uint64 `json:"sats"`
 	}
 	decodeAndWriteWallet(w, r, 8192, false, func(ctx context.Context, in fuelIn) (any, error) {
-		return a.toolbox.ExecWalletFuel(ctx, in.Target, in.Sats)
+		out, err := a.toolbox.ExecWalletFuel(ctx, in.Target, in.Sats)
+		if err == nil {
+			a.publishTopicEvent("wallet", "fuel", nil)
+		}
+		return out, err
 	})
 }
 

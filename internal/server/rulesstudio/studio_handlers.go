@@ -27,6 +27,13 @@ type Deps struct {
 	WithAuth      func(http.Handler) http.Handler
 	WithOperator  func(http.Handler) http.Handler
 	BuildOverview func(ctx context.Context, space string) []ilangpack.UnifiedRuleItem
+	PublishEvent  func(topic, kind string, payload any)
+}
+
+func (h *Handler) publishEvent(topic, kind string, payload any) {
+	if h != nil && h.d.PublishEvent != nil {
+		h.d.PublishEvent(topic, kind, payload)
+	}
 }
 
 // Handler serves /v1/rules/* Studio, Watch, and Rule Set routes outside the main server package.
@@ -459,6 +466,7 @@ func (h *Handler) handleCreateRuleWatch(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	h.publishEvent("rules", "watch_created", map[string]any{"watchId": saved.ID, "space": saved.Event.Space})
 	out := h.evaluateRuleWatchesPayload(r.Context(), saved.Event.Space)
 	out["watch"] = saved
 	writeJSON(w, http.StatusCreated, out)
@@ -478,6 +486,7 @@ func (h *Handler) handleDeleteRuleWatch(w http.ResponseWriter, r *http.Request) 
 				writeErr(w, http.StatusInternalServerError, err)
 				return
 			}
+			h.publishEvent("rules", "watch_deleted", map[string]any{"watchId": rw.ID, "space": rw.Event.Space})
 			writeJSON(w, http.StatusOK, h.evaluateRuleWatchesPayload(r.Context(), rw.Event.Space))
 			return
 		}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/marketpolicy"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
@@ -158,6 +157,20 @@ func newCrossNodeTestPeer(t *testing.T, funded bool, seqLevels map[int64]int) *t
 	return node
 }
 
+func allowSellerOnBuyer(t *testing.T, buyer *testMarketNode, sellerPubHex string) {
+	t.Helper()
+	ctx := context.Background()
+	env, err := buyer.eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol := env.Policy
+	pol.Spend.DestAllowlist = append(pol.Spend.DestAllowlist, sellerPubHex)
+	if _, err := buyer.eng.SavePolicy(ctx, pol); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGap1AuthoritativeAccessLevelAndOperatorAuthHardening(t *testing.T) {
 	ctx := context.Background()
 	seller := newCrossNodeTestPeer(t, false, map[int64]int{42: 25, 99: 80})
@@ -168,7 +181,7 @@ func TestGap1AuthoritativeAccessLevelAndOperatorAuthHardening(t *testing.T) {
 		t.Fatal(err)
 	}
 	pol := env.Policy
-	pol.Publish.PublishContext = false
+	pol.Capabilities.Human.PublishContext = false
 	if _, err := seller.eng.SavePolicy(ctx, pol); err != nil {
 		t.Fatal(err)
 	}
@@ -177,12 +190,12 @@ func TestGap1AuthoritativeAccessLevelAndOperatorAuthHardening(t *testing.T) {
 		Seq:         42,
 		AccessLevel: 0, // LIE: actual DB level is 25 (Context)!
 		PriceSats:   0,
-	}); err == nil || !strings.Contains(err.Error(), marketpolicy.CodeContextDisabled) {
+	}); err == nil || !strings.Contains(err.Error(), marketpolicy.CodeCapabilityDenied) {
 		t.Fatalf("SECURITY FAILURE: lying accessLevel=0 bypassed PublishContext policy toggle, got err=%v", err)
 	}
 
 	// 2. When PublishContext IS enabled, lying accessLevel=0 on seq 42 MUST still upgrade to context_e2e with empty ChirpURL!
-	pol.Publish.PublishContext = true
+	pol.Capabilities.Human.PublishContext = true
 	if _, err := seller.eng.SavePolicy(ctx, pol); err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +250,7 @@ func TestGap4NoPrematureBboxDeliveryAndFailClosedBuyAbort(t *testing.T) {
 	if _, err := seller.eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buyer.eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator); err != nil {
-		t.Fatal(err)
-	}
+	allowSellerOnBuyer(t, buyer, seller.pubHex)
 
 	// 1. Publishing a PAID context_e2e listing MUST NOT deliver bbox before payment!
 	listing, err := seller.eng.Publish(ctx, PublishInput{
@@ -307,9 +318,7 @@ func TestGap5And6CrossNodePaidPublicContextAndVaultSalesWithReplayDefense(t *tes
 	if _, err := seller.eng.SavePolicy(ctx, pol); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buyer.eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator); err != nil {
-		t.Fatal(err)
-	}
+	allowSellerOnBuyer(t, buyer, seller.pubHex)
 
 	// Publish 3 paid listings on Seller: Public (120 sats), Context E2E (180 sats), Vault E2E restricted to Buyer (240 sats).
 	pubListing, err := seller.eng.Publish(ctx, PublishInput{Space: "nektar", Seq: 10, AccessLevel: 0, PriceSats: 120, Title: "Paid Public Runbook"})
@@ -490,9 +499,7 @@ func TestGap8CrossNodePaidKeyRingPassDeliveryAndVaultLeakRejection(t *testing.T)
 	if _, err := seller.eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buyer.eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator); err != nil {
-		t.Fatal(err)
-	}
+	allowSellerOnBuyer(t, buyer, seller.pubHex)
 
 	// 1. Seller publishes a paid epoch-bounded Public KeyRing pass [1..5] for 150 sats.
 	krListing, err := seller.eng.Publish(ctx, PublishInput{

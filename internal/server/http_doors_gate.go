@@ -114,5 +114,6 @@ func (a *App) handleEscalationDecide(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	a.publishTopicEvent("escalation", "decided", map[string]any{"escalationId": id, "approve": req.Approve})
 	writeJSON(w, http.StatusOK, res)
 }

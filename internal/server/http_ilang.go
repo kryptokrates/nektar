@@ -232,6 +232,7 @@ func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnprocessableEntity, err)
 			return
 		}
+		a.publishTopicEvent("rules", "pack_applied", map[string]any{"packId": packID, "shard": res.Shard})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":              true,
 			"compilerVersion": ilangcore.CompilerVersion,
@@ -253,6 +254,7 @@ func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	a.publishTopicEvent("rules", "pack_applied", map[string]any{"packId": packID, "shard": req.Shard})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
 		"compilerVersion": ilangcore.CompilerVersion,
@@ -442,6 +444,7 @@ func (a *App) handleCreateRuleDraft(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	a.publishTopicEvent("rules", "draft_created", map[string]any{"draftId": draft.ID, "space": draft.Shard})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "draft": draft})
 }
 
@@ -458,6 +461,7 @@ func (a *App) handleDecideRuleDraft(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	a.publishTopicEvent("rules", "draft_decided", map[string]any{"draftId": r.PathValue("id"), "approve": req.Approve})
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -472,6 +476,7 @@ func (a *App) handleILangApplySource(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	a.publishTopicEvent("rules", "updated", map[string]any{"shard": in.Shard})
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -497,6 +502,7 @@ func (a *App) handleRevokeOwnerCustomRule(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if sg, ok := a.rulesStudioHandler().DeleteSavedAllowGrant(r.Context(), req.RuleID); ok {
+		a.publishTopicEvent("rules", "revoked", map[string]any{"ruleId": req.RuleID})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "grant": sg})
 		return
 	}
@@ -505,6 +511,7 @@ func (a *App) handleRevokeOwnerCustomRule(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	a.publishTopicEvent("rules", "revoked", map[string]any{"ruleId": req.RuleID})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
 		"rule": rec,

@@ -46,36 +46,3 @@ func TestNektarAnchorMethods(t *testing.T) {
 	})
 	c.Rotate(sig, pub, runar.Hash160(runar.Bob.PubKey))
 }
-
-func TestNektarRelayBountyMethods(t *testing.T) {
-	hopSig := runar.SignTestMessage(runar.Bob.PrivKey)
-	hopPub := runar.Bob.PubKey
-	hopPKH := runar.Hash160(hopPub)
-	depositorPKH := runar.Hash160(runar.Alice.PubKey)
-
-	envCommit := runar.Sha256("envelope-commit-v1")
-	deliverySecret := runar.ByteString(runar.Sha256("delivery-secret-32-bytes"))
-	tag := runar.HexToBytes("6e656b7461723a72656c61792d626f756e74793a7631")
-	deliveryCommit := runar.Sha256(runar.Cat(tag, runar.Cat(envCommit, deliverySecret)))
-
-	c := &NektarRelayBounty{
-		HopPkh:         hopPKH,
-		DepositorPkh:   depositorPKH,
-		EnvelopeCommit: envCommit,
-		DeliveryCommit: deliveryCommit,
-		RefundAfter:    850000,
-	}
-
-	// Wrong delivery secret must fail Claim.
-	assertPanics(t, "wrong delivery secret", func() {
-		c.Claim(hopSig, hopPub, runar.ByteString(runar.Sha256("wrong-secret")))
-	})
-
-	// Wrong hop pubkey must fail Claim.
-	assertPanics(t, "wrong hop pubkey", func() {
-		c.Claim(runar.SignTestMessage(runar.Alice.PrivKey), runar.Alice.PubKey, deliverySecret)
-	})
-
-	// Valid Claim succeeds.
-	c.Claim(hopSig, hopPub, deliverySecret)
-}

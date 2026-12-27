@@ -16,14 +16,15 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/marketpolicy"
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/sysutil"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
-// Buy executes an atomic 1bsv purchase (or 0-sat claim), enforcing SpendGuard for AI agents,
-// auto-adopting the verified MemoryPacket / KeyRing, and recording exact money-flow provenance.
+// Buy executes an atomic 1bsv purchase (or 0-sat claim), enforcing Step-0 MarketPolicy,
+// auto-adopting into `market/<seller>` quarantine by default, and recording exact money-flow provenance.
 func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 	id := strings.TrimSpace(in.OfferID)
 	if id == "" {
@@ -36,11 +37,29 @@ func (e *Engine) Buy(ctx context.Context, in BuyInput) (map[string]any, error) {
 	if in.MaxPriceSats > 0 && target.PriceSats > in.MaxPriceSats {
 		return nil, fmt.Errorf("market buy: listing price %d sats exceeds maxPriceSats %d", target.PriceSats, in.MaxPriceSats)
 	}
-	if err := e.enforceSpendGuard(target.PriceSats, in.IsAgentCaller, "buy "+id); err != nil {
+	actor := "human"
+	if in.IsAgentCaller {
+		actor = "agent"
+	}
+	polOut, err := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
+		Actor:                  actor,
+		Action:                 "buy",
+		Space:                  strings.TrimSpace(in.TargetSpace),
+		TargetSpace:            strings.TrimSpace(in.TargetSpace),
+		Domains:                target.Domains,
+		PriceSats:              target.PriceSats,
+		OriginVerified:         true,
+		FreshnessStatus:        "CURRENT_AT_TIP",
+		CounterpartyHandle:     target.SellerHandle,
+		CounterpartyPubHex:     target.SellerPubHex,
+		HubURLs:                target.ConfirmedHubs,
+		HumanOverrideConfirmed: in.HumanOverrideConfirmed,
+	}, "buy "+id)
+	if err != nil {
 		return nil, err
 	}
 
-	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), target.Space, "adopted")
+	targetSpace := firstNonEmpty(strings.TrimSpace(in.TargetSpace), polOut.ResolvedTargetSpace, target.Space, "adopted")
 	var payRes *nwallet.SendResult
 	if target.PriceSats > 0 {
 		if e.mem == nil || e.mem.Chain() == nil {
@@ -167,38 +186,56 @@ func (e *Engine) recordCompletedBuy(
 		"txid":         txid,
 		"adopted":      adopted,
 	})
-	return map[string]any{"ok": true, "listing": purchasedCopy, "ledgerEntry": entry, "adopted": adopted}
+	return map[string]any{"ok": true, "listing": purchasedCopy, "ledgerEntry": entry, "adopted": adopted, "adoptedSpace": targetSpace}
 }
 
 type preparedArtifact struct {
-	title       string
-	summary     string
-	fragments   []bstack.ListedFragmentRef
-	shared      []MarketPreviewItem
-	keptPrivate []MarketPreviewItem
-	packetB64   string
-	keyRingJSON string
+	title        string
+	summary      string
+	fragments    []bstack.ListedFragmentRef
+	shared       []MarketPreviewItem
+	keptPrivate  []MarketPreviewItem
+	packetB64    string
+	keyRingJSON  string
+	recipientPub string
 }
 
-func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind string, in PublishInput) (*preparedArtifact, error) {
+func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind, accessTier, selfHandle string, in PublishInput) (*preparedArtifact, error) {
 	if kind == bstack.MarketProductKeyRingPass {
 		return e.prepareKeyRingArtifact(ctx, space, in)
 	}
+	incLineage := true
+	if in.IncludeLineage != nil {
+		incLineage = *in.IncludeLineage
+	}
+	isPrivateE2E := accessTier == "context_e2e" || accessTier == "vault_e2e"
 	shareReq := map[string]any{
-		"space":      space,
-		"seq":        in.Seq,
-		"title":      strings.TrimSpace(in.Title),
-		"dryRun":     in.DryRun,
-		"wholeSpace": in.Seq == 0 && len(in.Seqs) == 0,
+		"space":             space,
+		"seq":               in.Seq,
+		"seqs":              in.Seqs,
+		"includeLineage":    incLineage,
+		"deliveryMode":      accessTier,
+		"ownerVaultRelease": accessTier == "vault_e2e" && in.OwnerVaultConfirmed,
+		"fromHandle":        selfHandle,
+		"recipientPubHex":   strings.TrimSpace(in.RecipientHandle),
+		"viaHub":            firstSliceItem(e.activeHubs(in.Hubs)),
+		"title":             strings.TrimSpace(in.Title),
+		"dryRun":            in.DryRun,
+		"wholeSpace":        in.Seq == 0 && len(in.Seqs) == 0,
+		"deliverBbox":       !in.DryRun && isPrivateE2E && strings.TrimSpace(in.RecipientHandle) != "",
+		"bboxHubUrl":        firstSliceItem(e.activeHubs(in.Hubs)),
+		"priceSats":         in.PriceSats,
 	}
 	var shareOut struct {
-		SourceSeq    int64               `json:"sourceSeq"`
-		Title        string              `json:"title"`
-		QualityTier  string              `json:"qualityTier"`
-		Shared       []MarketPreviewItem `json:"shared"`
-		KeptPrivate  []MarketPreviewItem `json:"keptPrivate"`
-		SanitizedMD  string              `json:"sanitizedMarkdown"`
-		PacketBase64 string              `json:"packetBase64"`
+		SourceSeq            int64               `json:"sourceSeq"`
+		SelectedSeqs         []int64             `json:"selectedSeqs"`
+		Title                string              `json:"title"`
+		QualityTier          string              `json:"qualityTier"`
+		ResolvedRecipientPub string              `json:"resolvedRecipientPub"`
+		Shared               []MarketPreviewItem `json:"shared"`
+		KeptPrivate          []MarketPreviewItem `json:"keptPrivate"`
+		SanitizedMD          string              `json:"sanitizedMarkdown"`
+		PacketBase64         string              `json:"packetBase64"`
 	}
 	if err := e.callCompanionJSON(ctx, http.MethodPost, "/v1/share", shareReq, &shareOut); err != nil {
 		return nil, fmt.Errorf("market publish preview via memory companion: %w", err)
@@ -207,6 +244,13 @@ func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind string,
 	title := firstNonEmpty(strings.TrimSpace(in.Title), strings.TrimSpace(shareOut.Title), fmt.Sprintf("%s#%d", space, seq))
 	badge := firstNonEmpty(strings.TrimSpace(shareOut.QualityTier), "verify_pass")
 	previewLine := extractCleanTeaser(shareOut.SanitizedMD)
+	switch accessTier {
+	case "vault_e2e":
+		// Never place raw Vault secret snippets in public Hub OfferAd previews!
+		previewLine = ""
+	case "context_e2e":
+		previewLine = "Sealed E2E private Context memory (Hub shows redacted teaser only)"
+	}
 	frags := []bstack.ListedFragmentRef{{
 		Ref:         fmt.Sprintf("%s#%d", space, seq),
 		Space:       space,
@@ -215,7 +259,7 @@ func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind string,
 		Kind:        "fix",
 		ProofBadge:  badge,
 		Preview:     previewLine,
-		AccessLevel: 0,
+		AccessLevel: in.AccessLevel,
 	}}
 	for _, extraSeq := range in.Seqs {
 		if extraSeq <= 0 || uint64(extraSeq) == seq {
@@ -224,12 +268,13 @@ func (e *Engine) prepareListingArtifact(ctx context.Context, space, kind string,
 		uSeq := uint64(extraSeq)
 		frags = append(frags, bstack.ListedFragmentRef{
 			Ref: fmt.Sprintf("%s#%d", space, uSeq), Space: space, Seq: uSeq,
-			Title: fmt.Sprintf("%s#%d", space, uSeq), Kind: "note", ProofBadge: badge, AccessLevel: 0,
+			Title: fmt.Sprintf("%s#%d", space, uSeq), Kind: "note", ProofBadge: badge, AccessLevel: in.AccessLevel,
 		})
 	}
 	return &preparedArtifact{
 		title: title, summary: previewLine, fragments: frags,
-		shared: shareOut.Shared, keptPrivate: shareOut.KeptPrivate, packetB64: shareOut.PacketBase64,
+		shared: shareOut.Shared, keptPrivate: shareOut.KeptPrivate,
+		packetB64: shareOut.PacketBase64, recipientPub: shareOut.ResolvedRecipientPub,
 	}, nil
 }
 

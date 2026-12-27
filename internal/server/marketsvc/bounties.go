@@ -20,6 +20,7 @@ import (
 	"github.com/lightwebinc/bcommon/boxrec"
 
 	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/marketpolicy"
 	"github.com/kryptokrates/nektar-core/protocol"
 )
 
@@ -45,7 +46,19 @@ func (e *Engine) postBounty(ctx context.Context, in BountyInput) (*MarketBountyR
 	if q == "" {
 		return nil, errors.New("market bounty: query description is required")
 	}
-	if err := e.enforceSpendGuard(in.Sats, in.IsAgentCaller, "bounty "+q); err != nil {
+	actor := "human"
+	if in.IsAgentCaller {
+		actor = "agent"
+	}
+	if _, err := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
+		Actor:                  actor,
+		Action:                 "bounty_post",
+		Space:                  in.Space,
+		Domains:                in.Domains,
+		PriceSats:              in.Sats,
+		HubURLs:                e.activeHubs(nil),
+		HumanOverrideConfirmed: in.HumanOverrideConfirmed,
+	}, "bounty "+q); err != nil {
 		return nil, err
 	}
 	selfPub, selfHandle, netName := e.selfIdentity()
@@ -140,6 +153,19 @@ func (e *Engine) fulfillBounty(ctx context.Context, in BountyInput) (*MarketBoun
 		return nil, errors.New("market bounty fulfill: wantId and fragment seq > 0 are required")
 	}
 	sp := firstNonEmpty(strings.TrimSpace(in.Space), "personal")
+	actor := "human"
+	if in.IsAgentCaller {
+		actor = "agent"
+	}
+	if _, err := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
+		Actor:                  actor,
+		Action:                 "bounty_fulfill",
+		Space:                  sp,
+		Domains:                in.Domains,
+		HumanOverrideConfirmed: in.HumanOverrideConfirmed,
+	}, "fulfill "+wantID); err != nil {
+		return nil, err
+	}
 
 	bounty, err := e.findBounty(ctx, wantID)
 	if err != nil {
@@ -417,38 +443,79 @@ func (e *Engine) matchLocalFragmentsForQuery(ctx context.Context, query, space s
 	return matched
 }
 
-func (e *Engine) fetchPublishableFragments(ctx context.Context, spaceFilter string) []bstack.ListedFragmentRef {
+func (e *Engine) fetchPublishableFragments(spaceFilter string) []bstack.ListedFragmentRef {
 	sp := firstNonEmpty(strings.TrimSpace(spaceFilter), "personal")
-	var notesOut struct {
-		Notes []struct {
-			Space string `json:"space"`
-			Seq   int64  `json:"seq"`
-			Title string `json:"title"`
-			Class string `json:"class"`
-			Level int    `json:"level"`
-			Zone  string `json:"zone"`
-		} `json:"notes"`
+	e.cacheMu.Lock()
+	var cached []bstack.ListedFragmentRef
+	hasCached := false
+	fresh := false
+	if e.fragsCachedAt != nil {
+		if ts, ok := e.fragsCachedAt[sp]; ok {
+			hasCached = true
+			fresh = time.Since(ts) < 20*time.Second
+			cached = append([]bstack.ListedFragmentRef(nil), e.cachedFrags[sp]...)
+		}
 	}
-	if err := e.callCompanionJSON(ctx, http.MethodGet, "/v1/spaces/"+url.PathEscape(sp)+"/notes?limit=25", nil, &notesOut); err != nil {
+	refreshing := e.fragsRefreshing != nil && e.fragsRefreshing[sp]
+	if fresh || refreshing {
+		e.cacheMu.Unlock()
+		return cached
+	}
+	if e.fragsRefreshing == nil {
+		e.fragsRefreshing = make(map[string]bool, 4)
+	}
+	e.fragsRefreshing[sp] = true
+	e.cacheMu.Unlock()
+
+	done := make(chan []bstack.ListedFragmentRef, 1)
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		defer cancel()
+		var notesOut struct {
+			Notes []struct {
+				Space string `json:"space"`
+				Seq   int64  `json:"seq"`
+				Title string `json:"title"`
+				Class string `json:"class"`
+				Level int    `json:"level"`
+				Zone  string `json:"zone"`
+			} `json:"notes"`
+		}
+		var out []bstack.ListedFragmentRef
+		if err := e.callCompanionJSON(bgCtx, http.MethodGet, "/v1/spaces/"+url.PathEscape(sp)+"/notes?limit=25", nil, &notesOut); err == nil {
+			for _, n := range notesOut.Notes {
+				if n.Seq <= 0 || n.Level >= 80 || strings.EqualFold(n.Zone, "vault") {
+					continue
+				}
+				spName := firstNonEmpty(n.Space, sp)
+				uSeq := uint64(n.Seq)
+				out = append(out, bstack.ListedFragmentRef{
+					Ref: fmt.Sprintf("%s#%d", spName, uSeq), Space: spName, Seq: uSeq,
+					Title: firstNonEmpty(n.Title, fmt.Sprintf("%s#%d", spName, uSeq)), Kind: n.Class, AccessLevel: n.Level,
+				})
+			}
+		}
+		e.cacheMu.Lock()
+		if e.cachedFrags == nil {
+			e.cachedFrags = make(map[string][]bstack.ListedFragmentRef, 4)
+			e.fragsCachedAt = make(map[string]time.Time, 4)
+		}
+		e.cachedFrags[sp] = out
+		e.fragsCachedAt[sp] = time.Now()
+		e.fragsRefreshing[sp] = false
+		e.cacheMu.Unlock()
+		done <- out
+	}()
+
+	if hasCached {
+		return cached
+	}
+	select {
+	case out := <-done:
+		return out
+	case <-time.After(150 * time.Millisecond):
 		return nil
 	}
-	var out []bstack.ListedFragmentRef
-	for _, n := range notesOut.Notes {
-		if n.Seq <= 0 || n.Level >= 80 || strings.EqualFold(n.Zone, "vault") {
-			continue
-		}
-		spName := firstNonEmpty(n.Space, sp)
-		uSeq := uint64(n.Seq)
-		out = append(out, bstack.ListedFragmentRef{
-			Ref:         fmt.Sprintf("%s#%d", spName, uSeq),
-			Space:       spName,
-			Seq:         uSeq,
-			Title:       firstNonEmpty(n.Title, fmt.Sprintf("%s#%d", spName, uSeq)),
-			Kind:        n.Class,
-			AccessLevel: n.Level,
-		})
-	}
-	return out
 }
 
 func (e *Engine) deliverAndAdoptListing(ctx context.Context, target *MarketListingRecord, targetSpace string) (bool, bool) {

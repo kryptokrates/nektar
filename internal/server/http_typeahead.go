@@ -75,28 +75,80 @@ func (a *App) handleILangTypeahead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+type cachedShardLawAtoms struct {
+	cachedSeq int64
+	aboxRoot  string
+	rulesRoot string
+	epoch     uint64
+	clauses   []string
+	facts     []string
+}
+
+func (a *App) getCachedShardClausesAndFacts(ctx context.Context, shard string) ([]string, []string) {
+	if a == nil || a.mem == nil {
+		return nil, nil
+	}
+	st, err := a.mem.GetLawBookState(shard)
+	if err != nil || st == nil {
+		return nil, nil
+	}
+	a.lawCacheMu.Lock()
+	if hit, ok := a.lawContentsCache[shard]; ok &&
+		hit.cachedSeq == st.CachedSeq &&
+		hit.aboxRoot == st.ABoxRoot &&
+		hit.rulesRoot == st.RulesRoot &&
+		hit.epoch == st.CurrentEpoch {
+		a.lawCacheMu.Unlock()
+		return hit.clauses, hit.facts
+	}
+	a.lawCacheMu.Unlock()
+
+	val, sErr, _ := a.lawCacheSF.Do(shard, func() (any, error) {
+		contents, cErr := a.mem.GetLawBookContents(ctx, shard)
+		if cErr != nil || contents == nil {
+			return cachedShardLawAtoms{}, cErr
+		}
+		var clauses, facts []string
+		for _, r := range contents.Rules {
+			clauses = append(clauses, r.Clauses...)
+		}
+		for _, f := range contents.Facts {
+			facts = append(facts, f.Atoms...)
+		}
+		built := cachedShardLawAtoms{
+			cachedSeq: contents.Summary.CachedSeq,
+			aboxRoot:  contents.Summary.ABoxRoot,
+			rulesRoot: contents.Summary.RulesRoot,
+			epoch:     contents.Summary.CurrentEpoch,
+			clauses:   clauses,
+			facts:     facts,
+		}
+		a.lawCacheMu.Lock()
+		if a.lawContentsCache == nil {
+			a.lawContentsCache = make(map[string]cachedShardLawAtoms, 4)
+		}
+		a.lawContentsCache[shard] = built
+		a.lawCacheMu.Unlock()
+		return built, nil
+	})
+	if sErr != nil {
+		return nil, nil
+	}
+	res, _ := val.(cachedShardLawAtoms)
+	return res.clauses, res.facts
+}
+
 func (a *App) buildRulesOverview(ctx context.Context, space string) []ilangpack.UnifiedRuleItem {
 	sp := firstNonEmpty(strings.TrimSpace(space), "personal")
-	var pol, rawClauses, rawFacts []string
+	var pol []string
 	if dag := a.mem.PolicyDAG(); dag != nil {
 		pol = dag.Rules()
 	}
 	packs, installed, _ := ilangpack.ComputeInstalledPacks(pol)
-	if contents, err := a.mem.GetLawBookContents(ctx, sp); err == nil && contents != nil {
-		for _, r := range contents.Rules {
-			rawClauses = append(rawClauses, r.Clauses...)
-		}
-		for _, f := range contents.Facts {
-			rawFacts = append(rawFacts, f.Atoms...)
-		}
-	}
+	rawClauses, rawFacts := a.getCachedShardClausesAndFacts(ctx, sp)
 	var globalGrantItems []ilangpack.UnifiedRuleItem
 	if sp != "safety" {
-		if sysContents, err := a.mem.GetLawBookContents(ctx, "safety"); err == nil && sysContents != nil {
-			var sysFacts []string
-			for _, f := range sysContents.Facts {
-				sysFacts = append(sysFacts, f.Atoms...)
-			}
+		if _, sysFacts := a.getCachedShardClausesAndFacts(ctx, "safety"); len(sysFacts) > 0 {
 			_, globalGrantItems = ilangpack.ParseGlassWallAllowFacts("", sysFacts)
 		}
 	}

@@ -86,6 +86,10 @@ type App struct {
 	metricsCache *ttlCache[string, []byte]
 	tel          *telemetry.Collector
 
+	lawCacheMu       sync.Mutex
+	lawCacheSF       singleflight.Group
+	lawContentsCache map[string]cachedShardLawAtoms
+
 	verifyRateMu        sync.Mutex
 	verifyRateIPs       map[string][]int64
 	verifyRateLastPrune int64

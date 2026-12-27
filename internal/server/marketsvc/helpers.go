@@ -2,8 +2,6 @@ package marketsvc
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,47 +11,11 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/protocol"
 )
 
-// ErrSpendGuardApprovalRequired indicates an AI agent's paid market action exceeds the autonomous SpendGuard cap.
-var ErrSpendGuardApprovalRequired = errors.New("spendguard: agent spend exceeds autonomous daily budget (queued for 1-click approval)")
-
-func (e *Engine) enforceSpendGuard(sats uint64, isAgent bool, reason string) error {
-	if sats == 0 || e.mem == nil || e.mem.Chain() == nil || e.mem.Chain().SpendGuard() == nil {
-		return nil
-	}
-	sg := e.mem.Chain().SpendGuard()
-	if sg.KillSwitchActive() {
-		return errors.New("spendguard: outbound broadcasts are paused (kill switch active)")
-	}
-	spentToday, maxDay, _, _ := sg.Stats()
-	if maxDay > 0 && spentToday+sats > maxDay {
-		if isAgent && e.mem.DB() != nil {
-			now := time.Now().Unix()
-			sum := sha256.Sum256(fmt.Appendf(nil, "%s|%d|%d", reason, sats, now))
-			sumHex := hex.EncodeToString(sum[:])
-			_ = e.mem.DB().CreateBRC181Escalation(store.BRC181EscalationRecord{
-				ID:               "mkt-esc-" + sumHex[:12],
-				Kind:             "ilang_judge",
-				Status:           "pending",
-				OriginToken:      "mcp-agent",
-				Shard:            "market",
-				EscalationKind:   "spendguard_daily_cap",
-				EscalationReason: fmt.Sprintf("Market %s (%d sats) exceeds daily SpendGuard cap (%d/%d sats)", reason, sats, spentToday, maxDay),
-				AmountSats:       int64(min(sats, 1<<62)), // #nosec G115 -- clamped
-				DestSummary:      reason,
-				PolicyDigestHex:  sumHex,
-				RequestSHA256:    sumHex,
-				CreatedAt:        now,
-				ExpiresAt:        now + 3600,
-			})
-			return fmt.Errorf("%w: %d sats requested (%d/%d spent today)", ErrSpendGuardApprovalRequired, sats, spentToday, maxDay)
-		}
-		return fmt.Errorf("spendguard: %d sats exceeds daily limit (%d/%d sats spent today)", sats, spentToday, maxDay)
-	}
-	return nil
-}
+// ErrSpendGuardApprovalRequired aliases ErrPolicyEscalationRequired for HTTP 202 escalation responses.
+var ErrSpendGuardApprovalRequired = ErrPolicyEscalationRequired
 
 func (e *Engine) resolveOfferForBuy(ctx context.Context, offerID, hubHint string) (*MarketListingRecord, error) {
 	e.mu.Lock()
@@ -144,38 +106,6 @@ func (e *Engine) findBounty(ctx context.Context, wantID string) (*MarketBountyRe
 		}
 	}
 	return nil, fmt.Errorf("market bounty: wantId %q not found", wantID)
-}
-
-func (e *Engine) collectUnprovableGaps(spaceFilter string) []string {
-	if e.mem == nil || e.mem.DB() == nil {
-		return nil
-	}
-	shards, err := e.mem.DB().ListShards()
-	if err != nil {
-		return nil
-	}
-	seen := make(map[string]bool)
-	var out []string
-	for _, sh := range shards {
-		if strings.HasPrefix(sh, "__") || (spaceFilter != "" && !strings.EqualFold(sh, spaceFilter)) {
-			continue
-		}
-		trs, _ := e.mem.ListAdjudicationTransitions(sh)
-		for _, tr := range trs {
-			if !strings.EqualFold(string(tr.Verdict), "UNPROVABLE") || strings.TrimSpace(tr.QueryAtom) == "" {
-				continue
-			}
-			item := sh + ": " + strings.TrimSpace(tr.QueryAtom)
-			if !seen[item] {
-				seen[item] = true
-				out = append(out, item)
-				if len(out) >= 5 {
-					return out
-				}
-			}
-		}
-	}
-	return out
 }
 
 func computeMarketMetrics(
@@ -621,4 +551,115 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// Retract executes the 1BSV Pattern 7 L1 Kill-Switch (`RetractCarrier` spending the carrier's funding-tree slot)
+// and publishes a signed `RetirementAd` so every conforming Hub drops the listing immediately.
+func (e *Engine) Retract(ctx context.Context, offerID string) (*MarketListingRecord, error) {
+	id := strings.TrimSpace(offerID)
+	if id == "" {
+		return nil, errors.New("market retract: offerId is required")
+	}
+	e.mu.Lock()
+	st := e.loadStateLocked()
+	idx := slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == id })
+	if idx < 0 {
+		e.mu.Unlock()
+		return nil, fmt.Errorf("market retract: listing %q not found", id)
+	}
+	rec := st.Listings[idx]
+	e.mu.Unlock()
+	if rec.Status == "retracted" {
+		return &rec, nil
+	}
+
+	var sweepTxID string
+	if rec.FundingTreeTxID != "" && e.disc != nil {
+		if txid, _, err := e.disc.CarrierTree(nil).RetractCarrier(ctx, rec.FundingTreeTxID, rec.FundingVout); err == nil {
+			sweepTxID = txid
+		}
+	}
+	selfPub, _, netName := e.selfIdentity()
+	if selfPub != "" && e.disc != nil {
+		ret := bstack.RetirementAd{
+			TargetID: rec.OfferID,
+			Target:   "offer",
+			Pub:      selfPub,
+			Net:      protocol.NormalizeNetworkDefault(netName),
+			Domains:  rec.Domains,
+			Exp:      time.Now().Add(24 * time.Hour).UnixMilli(),
+		}
+		if sig, sErr := e.signMarketArtifact(ctx, ret); sErr == nil {
+			if p, pErr := bstack.NewRetirementPayload(bstack.SignedRetirement{Retirement: ret, Sig: sig}); pErr == nil {
+				_, _ = e.disc.BuildAndSubmitMarketAd(ctx, nil, p, e.activeHubs(rec.TargetHubs), bstack.TopicsForMarketAd(ret.Net, ret.Domains, ""))
+			}
+		}
+	}
+
+	now := time.Now().Unix()
+	e.mu.Lock()
+	st = e.loadStateLocked()
+	if idx = slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == id }); idx >= 0 {
+		st.Listings[idx].Status = "retracted"
+		st.Listings[idx].RetractedAt = now
+		st.Listings[idx].ConfirmedHubs = nil
+		rec = st.Listings[idx]
+	}
+	st.History = prependHistory(st.History, MarketLedgerEntry{
+		ID:           fmt.Sprintf("led-retract-%s-%d", id, now),
+		AtUnix:       now,
+		Direction:    "self",
+		EventKind:    "retract_sweep",
+		Headline:     fmt.Sprintf("Retracted %s via L1 carrier kill-switch", summarizeFragmentRefs(&rec)),
+		Space:        rec.Space,
+		FragmentRefs: collectRefStrings(rec.Fragments),
+		OfferID:      rec.OfferID,
+		Status:       "settled",
+		TxID:         sweepTxID,
+	})
+	_ = e.saveStateLocked(st)
+	e.mu.Unlock()
+
+	e.emitEvent("retracted", map[string]any{"offerId": rec.OfferID, "fragments": collectRefStrings(rec.Fragments), "sweepTxid": sweepTxID})
+	cp := rec
+	cp.PacketBase64, cp.KeyRingJSON = "", ""
+	return &cp, nil
+}
+
+func reconcileLocalListings(st *persistedMarketState, rep *bstack.MarketReplicaReport, hosts []string, now int64) bool {
+	changed := false
+	for i := range st.Listings {
+		rec := &st.Listings[i]
+		if rec.Status == "active" && rec.ExpiresAt > 0 && rec.ExpiresAt < now {
+			rec.Status = "expired"
+			changed = true
+		}
+		if rec.Status != "active" {
+			continue
+		}
+		if confirmed, ok := rep.OfferHubs[rec.OfferID]; ok && len(confirmed) > 0 {
+			rec.ConfirmedHubs = confirmed
+			rec.MissingHubs = rep.OfferMissing[rec.OfferID]
+		} else if len(hosts) > 0 && len(rec.ConfirmedHubs) == 0 {
+			rec.MissingHubs = hosts
+		}
+	}
+	return changed
+}
+
+func filterLocalListings(listings, purchased []MarketListingRecord, spaceFilter string) (pubOut, purchOut []MarketListingRecord) {
+	sp := strings.TrimSpace(spaceFilter)
+	pubOut = make([]MarketListingRecord, 0, len(listings))
+	for _, r := range listings {
+		if sp == "" || strings.EqualFold(r.Space, sp) {
+			pubOut = append(pubOut, r)
+		}
+	}
+	purchOut = make([]MarketListingRecord, 0, len(purchased))
+	for _, r := range purchased {
+		if sp == "" || strings.EqualFold(r.Space, sp) || strings.EqualFold(r.AdoptedSpace, sp) {
+			purchOut = append(purchOut, r)
+		}
+	}
+	return pubOut, purchOut
 }

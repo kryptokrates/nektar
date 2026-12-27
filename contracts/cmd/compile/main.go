@@ -18,7 +18,6 @@ import (
 // for //go:embed in nektar-core/contracts (single canonical artifact directory).
 var productionContracts = []string{
 	"NektarAnchor",
-	"NektarRelayBounty",
 }
 
 const gzipArtifactThreshold = 64 * 1024

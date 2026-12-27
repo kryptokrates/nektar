@@ -164,7 +164,7 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 		CurrentEpoch: s.lattice.CurrentEpoch(sh),
 		CachedSeq:    rebuiltSeq,
 	}
-	if factCount > 0 || ruleCount > 0 {
+	if factCount > 0 || ruleCount > 0 || rebuiltSeq > 0 {
 		_ = s.db.SetJSON("lawbook_state:"+sh, rebuilt)
 	}
 	return rebuilt, nil

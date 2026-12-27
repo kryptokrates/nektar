@@ -9,15 +9,20 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/kryptokrates/nektar-core/marketpolicy"
 )
 
 // MCPInput drives the unified `market` MCP & CLI contract.
 type MCPInput struct {
-	Action      string   `json:"action" jsonschema:"overview|publish|retract|discover|buy|bounty|reclaim|history"`
+	Action      string   `json:"action" jsonschema:"overview|policy|publish|retract|discover|buy|bounty|reclaim|history"`
 	Space       string   `json:"space,omitempty" jsonschema:"Space name (e.g. personal or nektar)"`
 	Seq         int64    `json:"seq,omitempty" jsonschema:"Exact fragment sequence number (space#seq)"`
 	Seqs        []int64  `json:"seqs,omitempty" jsonschema:"Additional fragment sequence numbers"`
 	ProductKind string   `json:"productKind,omitempty" jsonschema:"memory_packet|keyring_pass"`
+	AccessLevel int      `json:"accessLevel,omitempty" jsonschema:"0=Public, 25=Context, 80=Vault"`
+	Preset      string   `json:"preset,omitempty" jsonschema:"guardrail|open_creator|strict_buyer|free_zero_spend"`
+	RawPolicy   string   `json:"rawPolicy,omitempty" jsonschema:"Portable .policy.json payload for import"`
 	Title       string   `json:"title,omitempty" jsonschema:"Listing title"`
 	Domains     []string `json:"domains,omitempty" jsonschema:"1..3 domain tags"`
 	PriceSats   uint64   `json:"priceSats,omitempty" jsonschema:"Price in satoshis (0 for free public drop)"`
@@ -44,6 +49,8 @@ func (e *Engine) ExecMCP(ctx context.Context, in MCPInput, isAgent bool) (any, e
 	switch act {
 	case "", "overview", "list":
 		return e.Overview(ctx, in.Space)
+	case "policy":
+		return e.execPolicyMCP(ctx, in, isAgent)
 	case "discover":
 		return e.execDiscover(ctx, in)
 	case "publish":
@@ -72,7 +79,56 @@ func (e *Engine) ExecMCP(ctx context.Context, in MCPInput, isAgent bool) (any, e
 		entries := e.History(HistoryFilter{Direction: in.Direction, Space: in.Space, Limit: in.Limit})
 		return map[string]any{"ok": true, "count": len(entries), "history": entries}, nil
 	default:
-		return nil, fmt.Errorf("market: unknown action %q (want overview|publish|retract|discover|buy|bounty|reclaim|history)", in.Action)
+		return nil, fmt.Errorf("market: unknown action %q (want overview|policy|publish|retract|discover|buy|bounty|reclaim|history)", in.Action)
+	}
+}
+
+func (e *Engine) execPolicyMCP(ctx context.Context, in MCPInput, isAgent bool) (any, error) {
+	op := strings.ToLower(strings.TrimSpace(in.Op))
+	actor := "human"
+	if isAgent {
+		actor = "agent"
+	}
+	switch op {
+	case "", "show", "get", "export":
+		env, err := e.GetPolicyEnvelope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "envelope": env, "presets": marketpolicy.ListPresets()}, nil
+	case "preset":
+		if isAgent {
+			return nil, errors.New("policy_admin_forbidden: autonomous AI agents cannot modify Market Policy")
+		}
+		env, err := e.ApplyPreset(ctx, firstNonEmpty(in.Preset, in.Query))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "envelope": env}, nil
+	case "import":
+		if isAgent {
+			return nil, errors.New("policy_admin_forbidden: autonomous AI agents cannot import Market Policy")
+		}
+		env, err := e.ImportPolicyJSON(ctx, []byte(in.RawPolicy))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "envelope": env}, nil
+	case "evaluate", "check":
+		out := e.EvaluateAction(ctx, marketpolicy.ActionRequest{
+			Actor:          actor,
+			Action:         firstNonEmpty(in.Query, "buy"),
+			Space:          in.Space,
+			Domains:        in.Domains,
+			AccessLevel:    in.AccessLevel,
+			TeaserTitle:    in.Title,
+			PriceSats:      in.PriceSats,
+			OriginVerified: true,
+			HubURLs:        in.Hubs,
+		})
+		return map[string]any{"ok": true, "outcome": out}, nil
+	default:
+		return nil, fmt.Errorf("market policy: unknown op %q (want show|preset|export|import|check)", in.Op)
 	}
 }
 
@@ -112,6 +168,100 @@ func RegisterRoutes(
 		w.Header().Set("Cache-Control", "no-store")
 		ov, err := getEngine().Overview(r.Context(), strings.TrimSpace(r.URL.Query().Get("space")))
 		writeMarketResp(w, ov, err)
+	})))
+	mux.Handle("GET /v1/market/policy", withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		env, err := getEngine().GetPolicyEnvelope(r.Context())
+		if err != nil {
+			writeMarketErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeMarketJSON(w, http.StatusOK, map[string]any{"ok": true, "envelope": env, "presets": marketpolicy.ListPresets()})
+	})))
+	mux.Handle("POST /v1/market/policy", withOpAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(r.Header.Get("X-Nektar-MCP-Client")) != "" || isAgent(r.Context()) {
+			writeMarketErr(w, http.StatusForbidden, errors.New("policy_admin_forbidden: autonomous AI agents cannot modify Market Policy"))
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 256<<10))
+		if err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		var req struct {
+			Preset string                     `json:"preset"`
+			Policy *marketpolicy.MarketPolicy `json:"policy"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		var env *marketpolicy.SignedMarketPolicyEnvelope
+		switch {
+		case req.Policy != nil:
+			env, err = getEngine().SavePolicy(r.Context(), *req.Policy)
+		case strings.TrimSpace(req.Preset) != "":
+			env, err = getEngine().ApplyPreset(r.Context(), req.Preset)
+		default:
+			var direct marketpolicy.MarketPolicy
+			if jErr := json.Unmarshal(raw, &direct); jErr != nil {
+				writeMarketErr(w, http.StatusBadRequest, jErr)
+				return
+			}
+			env, err = getEngine().SavePolicy(r.Context(), direct)
+		}
+		if err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeMarketJSON(w, http.StatusOK, map[string]any{"ok": true, "envelope": env, "presets": marketpolicy.ListPresets()})
+	})))
+	mux.Handle("POST /v1/market/policy/evaluate", withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req marketpolicy.ActionRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		if isAgent(r.Context()) || strings.TrimSpace(r.Header.Get("X-Nektar-MCP-Client")) != "" {
+			req.Actor = "agent"
+		} else if strings.TrimSpace(req.Actor) == "" {
+			req.Actor = "human"
+		}
+		out := getEngine().EvaluateAction(r.Context(), req)
+		writeMarketJSON(w, http.StatusOK, map[string]any{"ok": true, "outcome": out})
+	})))
+	mux.Handle("GET /v1/market/policy/export", withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		raw, env, err := getEngine().ExportPolicyJSON(r.Context())
+		if err != nil {
+			writeMarketErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeMarketJSON(w, http.StatusOK, map[string]any{"ok": true, "filename": "nektar-market.policy.json", "raw": string(raw), "envelope": env})
+	})))
+	mux.Handle("POST /v1/market/policy/import", withOpAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(r.Header.Get("X-Nektar-MCP-Client")) != "" || isAgent(r.Context()) {
+			writeMarketErr(w, http.StatusForbidden, errors.New("policy_admin_forbidden: autonomous AI agents cannot import Market Policy"))
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 256<<10))
+		if err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		var wrapped struct {
+			Raw string `json:"raw"`
+		}
+		payload := raw
+		if json.Unmarshal(raw, &wrapped) == nil && strings.TrimSpace(wrapped.Raw) != "" {
+			payload = []byte(wrapped.Raw)
+		}
+		env, err := getEngine().ImportPolicyJSON(r.Context(), payload)
+		if err != nil {
+			writeMarketErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeMarketJSON(w, http.StatusOK, map[string]any{"ok": true, "envelope": env, "presets": marketpolicy.ListPresets()})
 	})))
 	mux.Handle("GET /v1/market/discover", withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

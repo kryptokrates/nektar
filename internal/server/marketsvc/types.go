@@ -2,6 +2,7 @@ package marketsvc
 
 import (
 	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/marketpolicy"
 )
 
 const (
@@ -19,7 +20,8 @@ type MarketPreviewItem struct {
 // published from this node or discovered across connected 1bsv Overlay Hubs.
 type MarketListingRecord struct {
 	OfferID          string                     `json:"offerId"`
-	ProductKind      string                     `json:"productKind"` // memory_packet | keyring_pass
+	ProductKind      string                     `json:"productKind"`          // memory_packet | keyring_pass
+	AccessTier       string                     `json:"accessTier,omitempty"` // public | context_e2e | vault_e2e
 	Title            string                     `json:"title"`
 	Summary          string                     `json:"summary,omitempty"`
 	Space            string                     `json:"space"`
@@ -39,6 +41,8 @@ type MarketListingRecord struct {
 	BboxOffice       string                     `json:"bboxOffice,omitempty"`
 	SellerPubHex     string                     `json:"sellerPubHex"`
 	SellerHandle     string                     `json:"sellerHandle,omitempty"`
+	RecipientHandle  string                     `json:"recipientHandle,omitempty"`
+	RecipientPubHex  string                     `json:"recipientPubHex,omitempty"`
 	IsMine           bool                       `json:"isMine"`
 	Purchased        bool                       `json:"purchased"`
 	AdoptedSpace     string                     `json:"adoptedSpace,omitempty"`
@@ -176,17 +180,19 @@ type MarketMetrics struct {
 
 // OverviewResponse is the single lightweight payload powering the Market tab and `nektar market`.
 type OverviewResponse struct {
-	OK                 bool                       `json:"ok"`
-	Metrics            MarketMetrics              `json:"metrics"`
-	Loom               HoneyLoomGraph             `json:"loom"`
-	Published          []MarketListingRecord      `json:"published"`
-	Discover           []MarketListingRecord      `json:"discover"`
-	Purchased          []MarketListingRecord      `json:"purchased"`
-	Bounties           []MarketBountyRecord       `json:"bounties"`
-	SuggestedGaps      []string                   `json:"suggestedGaps,omitempty"`
-	HubHealth          []bstack.HubReplicaHealth  `json:"hubHealth"`
-	History            []MarketLedgerEntry        `json:"history"`
-	LocalPublishable   []bstack.ListedFragmentRef `json:"localPublishable,omitempty"`
+	OK               bool                                     `json:"ok"`
+	Policy           *marketpolicy.SignedMarketPolicyEnvelope `json:"policy,omitempty"`
+	Presets          []marketpolicy.PresetDescriptor          `json:"presets,omitempty"`
+	Metrics          MarketMetrics                            `json:"metrics"`
+	Loom             HoneyLoomGraph                           `json:"loom"`
+	Published        []MarketListingRecord                    `json:"published"`
+	Discover         []MarketListingRecord                    `json:"discover"`
+	Purchased        []MarketListingRecord                    `json:"purchased"`
+	Bounties         []MarketBountyRecord                     `json:"bounties"`
+	SuggestedGaps    []string                                 `json:"suggestedGaps,omitempty"`
+	HubHealth        []bstack.HubReplicaHealth                `json:"hubHealth"`
+	History          []MarketLedgerEntry                      `json:"history"`
+	LocalPublishable []bstack.ListedFragmentRef               `json:"localPublishable,omitempty"`
 }
 
 type persistedMarketState struct {
@@ -198,45 +204,55 @@ type persistedMarketState struct {
 
 // PublishInput requests a dry-run Shared-vs-Private preview or live Hub publication of exact fragments or an epoch KeyRing.
 type PublishInput struct {
-	Space         string   `json:"space"`
-	Seq           int64    `json:"seq,omitempty"`
-	Seqs          []int64  `json:"seqs,omitempty"`
-	ProductKind   string   `json:"productKind,omitempty"` // memory_packet (default) | keyring_pass
-	Title         string   `json:"title,omitempty"`
-	Domains       []string `json:"domains,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-	PriceSats     uint64   `json:"priceSats"`
-	MinEpoch      uint64   `json:"minEpoch,omitempty"`
-	MaxEpoch      uint64   `json:"maxEpoch,omitempty"`
-	Hubs          []string `json:"hubs,omitempty"`
-	TTLHours      int      `json:"ttlHours,omitempty"`
-	DryRun        bool     `json:"dryRun,omitempty"`
-	IsAgentCaller bool     `json:"-"`
+	Space                  string   `json:"space"`
+	Seq                    int64    `json:"seq,omitempty"`
+	Seqs                   []int64  `json:"seqs,omitempty"`
+	ProductKind            string   `json:"productKind,omitempty"` // memory_packet (default) | keyring_pass
+	AccessLevel            int      `json:"accessLevel,omitempty"` // 0=Public, 25=Context (E2E), 80=Vault (Owner E2E)
+	VaultKind              string   `json:"vaultKind,omitempty"`   // lock | door
+	EpistemicBasis         string   `json:"epistemicBasis,omitempty"`
+	IncludeLineage         *bool    `json:"includeLineage,omitempty"`
+	Title                  string   `json:"title,omitempty"`
+	Domains                []string `json:"domains,omitempty"`
+	Tags                   []string `json:"tags,omitempty"`
+	PriceSats              uint64   `json:"priceSats"`
+	UseDefaultPrice        bool     `json:"useDefaultPrice,omitempty"`
+	MinEpoch               uint64   `json:"minEpoch,omitempty"`
+	MaxEpoch               uint64   `json:"maxEpoch,omitempty"`
+	Hubs                   []string `json:"hubs,omitempty"`
+	TTLHours               int      `json:"ttlHours,omitempty"`
+	RecipientHandle        string   `json:"recipientHandle,omitempty"`
+	OwnerVaultConfirmed    bool     `json:"ownerVaultConfirmed,omitempty"`
+	HumanOverrideConfirmed bool     `json:"humanOverrideConfirmed,omitempty"`
+	DryRun                 bool     `json:"dryRun,omitempty"`
+	IsAgentCaller          bool     `json:"-"`
 }
 
 // BuyInput purchases (or claims at 0 sats) a Market listing and auto-adopts its verified MemoryPacket or KeyRing.
 type BuyInput struct {
-	OfferID       string `json:"offerId"`
-	HubURL        string `json:"hubUrl,omitempty"`
-	TargetSpace   string `json:"targetSpace,omitempty"`
-	MaxPriceSats  uint64 `json:"maxPriceSats,omitempty"`
-	IsAgentCaller bool   `json:"-"`
-	CallerLabel   string `json:"-"`
+	OfferID                string `json:"offerId"`
+	HubURL                 string `json:"hubUrl,omitempty"`
+	TargetSpace            string `json:"targetSpace,omitempty"`
+	MaxPriceSats           uint64 `json:"maxPriceSats,omitempty"`
+	HumanOverrideConfirmed bool   `json:"humanOverrideConfirmed,omitempty"`
+	IsAgentCaller          bool   `json:"-"`
+	CallerLabel            string `json:"-"`
 }
 
 // BountyInput posts or fulfills a demand-side Wanted Memory Bounty (`WantAd` + `bcommon/race`).
 type BountyInput struct {
-	Op            string   `json:"op"` // post | fulfill
-	WantID        string   `json:"wantId,omitempty"`
-	Query         string   `json:"query,omitempty"`
-	Domains       []string `json:"domains,omitempty"`
-	Sats          uint64   `json:"sats,omitempty"`
-	MaxRanks      int      `json:"maxRanks,omitempty"`
-	Space         string   `json:"space,omitempty"`
-	Seq           int64    `json:"seq,omitempty"`
-	TTLHours      int      `json:"ttlHours,omitempty"`
-	IsAgentCaller bool     `json:"-"`
-	CallerLabel   string   `json:"-"`
+	Op                     string   `json:"op"` // post | fulfill
+	WantID                 string   `json:"wantId,omitempty"`
+	Query                  string   `json:"query,omitempty"`
+	Domains                []string `json:"domains,omitempty"`
+	Sats                   uint64   `json:"sats,omitempty"`
+	MaxRanks               int      `json:"maxRanks,omitempty"`
+	Space                  string   `json:"space,omitempty"`
+	Seq                    int64    `json:"seq,omitempty"`
+	TTLHours               int      `json:"ttlHours,omitempty"`
+	HumanOverrideConfirmed bool     `json:"humanOverrideConfirmed,omitempty"`
+	IsAgentCaller          bool     `json:"-"`
+	CallerLabel            string   `json:"-"`
 }
 
 // ReclaimInput reclaims an expired unfulfilled order or bounty back to the local wallet pool.

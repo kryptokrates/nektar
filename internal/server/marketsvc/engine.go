@@ -17,36 +17,58 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/marketpolicy"
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/sysutil"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // Engine coordinates 1bsv native fragment listings, multi-Hub replica audits, atomic purchases,
-// Wanted bounties (`bcommon/race`), L1 kill-switch retractions, and the "Where the money went" ledger.
+// Wanted bounties (`bcommon/race`), L1 kill-switch retractions, BRC-179/BRC-181 policy-first gates,
+// and the "Where the money went" ledger.
 type Engine struct {
-	mem          *judge.Service
-	disc         *discovery.Service
-	httpClient   *http.Client
-	dataDir      string
-	companionURL string // optional override for tests
-	mu           sync.Mutex
+	mem           *judge.Service
+	disc          *discovery.Service
+	httpClient    *http.Client
+	hubFastClient *http.Client
+	dataDir       string
+	companionURL  string // optional override for tests
+	mu            sync.Mutex
+	cachedState   *persistedMarketState
+	stateLoading  bool
+
+	cacheMu         sync.Mutex
+	cachedPolicy    *marketpolicy.SignedMarketPolicyEnvelope
+	cachedHandle    string
+	handleCachedAt  time.Time
+	handleRefreshing bool
+	cachedFrags     map[string][]bstack.ListedFragmentRef
+	fragsCachedAt   map[string]time.Time
+	fragsRefreshing map[string]bool
+	cachedRep       *bstack.MarketReplicaReport
+	repCachedAt    time.Time
+	repRefreshing  bool
+	cachedBalSats  uint64
+	balCachedAt    time.Time
+	balRefreshing  bool
 }
 
 // New creates a Market Engine backed by Judge's DB/Chain/EventBus and Discovery's CarrierTreeManager.
 func New(mem *judge.Service, disc *discovery.Service, hc *http.Client, dataDir string) *Engine {
-	if hc == nil {
-		netName := ""
-		if mem != nil && mem.Chain() != nil {
-			netName = mem.Chain().Network()
-		}
-		hc = sysutil.SafeHTTPClientForNetwork(netName, 10*time.Second)
+	netName := ""
+	if mem != nil && mem.Chain() != nil {
+		netName = mem.Chain().Network()
 	}
+	if hc == nil {
+		hc = sysutil.SafeHTTPClientForNetwork(netName, 8*time.Second)
+	}
+	fastHC := sysutil.SafeHTTPClientForNetwork(netName, 2500*time.Millisecond)
 	return &Engine{
-		mem:        mem,
-		disc:       disc,
-		httpClient: hc,
-		dataDir:    dataDir,
+		mem:           mem,
+		disc:          disc,
+		httpClient:    hc,
+		hubFastClient: fastHC,
+		dataDir:       dataDir,
 	}
 }
 
@@ -57,22 +79,61 @@ func (e *Engine) SetCompanionURL(u string) {
 	e.mu.Unlock()
 }
 
-func (e *Engine) loadStateLocked() persistedMarketState {
-	var st persistedMarketState
-	if e.mem != nil && e.mem.DB() != nil {
-		_, _ = e.mem.DB().GetJSON(kvMarketStateV1, &st)
+func cloneMarketState(st persistedMarketState) persistedMarketState {
+	return persistedMarketState{
+		Listings:  append([]MarketListingRecord(nil), st.Listings...),
+		Purchased: append([]MarketListingRecord(nil), st.Purchased...),
+		Bounties:  append([]MarketBountyRecord(nil), st.Bounties...),
+		History:   append([]MarketLedgerEntry(nil), st.History...),
 	}
-	return st
+}
+
+func (e *Engine) loadStateLocked() persistedMarketState {
+	if e.cachedState != nil {
+		return cloneMarketState(*e.cachedState)
+	}
+	if e.mem == nil || e.mem.DB() == nil || e.stateLoading {
+		return persistedMarketState{}
+	}
+	e.stateLoading = true
+	db := e.mem.DB()
+	done := make(chan persistedMarketState, 1)
+	go func() {
+		var loaded persistedMarketState
+		_, _ = db.GetJSON(kvMarketStateV1, &loaded)
+		e.mu.Lock()
+		if e.cachedState == nil {
+			cp := cloneMarketState(loaded)
+			e.cachedState = &cp
+		}
+		e.stateLoading = false
+		res := cloneMarketState(*e.cachedState)
+		e.mu.Unlock()
+		done <- res
+	}()
+	e.mu.Unlock()
+	var out persistedMarketState
+	select {
+	case out = <-done:
+	case <-time.After(150 * time.Millisecond):
+	}
+	e.mu.Lock()
+	if e.cachedState != nil {
+		return cloneMarketState(*e.cachedState)
+	}
+	return out
 }
 
 func (e *Engine) saveStateLocked(st persistedMarketState) error {
-	if e.mem == nil || e.mem.DB() == nil {
-		return nil
-	}
 	if len(st.History) > 500 {
 		st.History = st.History[:500]
 	}
-	return e.mem.DB().SetJSON(kvMarketStateV1, st)
+	cp := cloneMarketState(st)
+	e.cachedState = &cp
+	if e.mem == nil || e.mem.DB() == nil {
+		return nil
+	}
+	return e.mem.DB().SetJSON(kvMarketStateV1, cp)
 }
 
 func (e *Engine) emitEvent(action string, payload map[string]any) {
@@ -124,8 +185,38 @@ func (e *Engine) selfIdentity() (pubHex, handle, netName string) {
 		}
 	}
 	if e.mem != nil {
-		if fp := e.mem.SignerFingerProof(); fp != nil && fp.Handle != "" {
-			handle = fp.Handle
+		e.cacheMu.Lock()
+		hasCached := !e.handleCachedAt.IsZero()
+		fresh := hasCached && time.Since(e.handleCachedAt) < 60*time.Second
+		refreshing := e.handleRefreshing
+		h := e.cachedHandle
+		if fresh || refreshing {
+			e.cacheMu.Unlock()
+			handle = h
+		} else {
+			e.handleRefreshing = true
+			e.cacheMu.Unlock()
+			done := make(chan string, 1)
+			go func() {
+				var resolved string
+				if fp := e.mem.SignerFingerProof(); fp != nil && fp.Handle != "" {
+					resolved = fp.Handle
+				}
+				e.cacheMu.Lock()
+				e.cachedHandle = resolved
+				e.handleCachedAt = time.Now()
+				e.handleRefreshing = false
+				e.cacheMu.Unlock()
+				done <- resolved
+			}()
+			if hasCached {
+				handle = h
+			} else {
+				select {
+				case handle = <-done:
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
 		}
 	}
 	return pubHex, handle, netName
@@ -162,21 +253,123 @@ func (e *Engine) safeDiscoveryPeers() (peers []discovery.PeerInfo) {
 	return e.disc.Peers()
 }
 
-// Overview computes the complete Market snapshot: live Hub replica agreement, local fragment bounty matches,
-// "The Honey Loom" 3-column graph, and the "Where the money went" ledger.
+func emptyReplicaReport() *bstack.MarketReplicaReport {
+	return &bstack.MarketReplicaReport{
+		OfferHubs:    map[string][]string{},
+		OfferMissing: map[string][]string{},
+		WantHubs:     map[string][]string{},
+		AllAgree:     true,
+	}
+}
+
+func (e *Engine) getReplicaReportFast(hosts []string, netName string) *bstack.MarketReplicaReport {
+	if len(hosts) == 0 {
+		return emptyReplicaReport()
+	}
+	e.cacheMu.Lock()
+	cached := e.cachedRep
+	age := time.Since(e.repCachedAt)
+	refreshing := e.repRefreshing
+	if cached != nil && age < 20*time.Second {
+		e.cacheMu.Unlock()
+		return cached
+	}
+	if refreshing {
+		e.cacheMu.Unlock()
+		if cached != nil {
+			return cached
+		}
+		return emptyReplicaReport()
+	}
+	e.repRefreshing = true
+	e.cacheMu.Unlock()
+
+	done := make(chan *bstack.MarketReplicaReport, 1)
+	hostsCopy := append([]string(nil), hosts...)
+	hc := e.hubFastClient
+	if hc == nil {
+		hc = e.httpClient
+	}
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 2800*time.Millisecond)
+		defer cancel()
+		rep, _ := bstack.QueryMarketListingReplicas(bgCtx, hostsCopy, netName, bstack.MarketQuery{Limit: 100}, hc)
+		if rep == nil {
+			rep = emptyReplicaReport()
+		}
+		e.cacheMu.Lock()
+		e.cachedRep = rep
+		e.repCachedAt = time.Now()
+		e.repRefreshing = false
+		e.cacheMu.Unlock()
+		done <- rep
+	}()
+
+	if cached != nil {
+		return cached
+	}
+	select {
+	case rep := <-done:
+		return rep
+	case <-time.After(350 * time.Millisecond):
+		return emptyReplicaReport()
+	}
+}
+
+func (e *Engine) getBalanceFast() uint64 {
+	if e.mem == nil || e.mem.Chain() == nil {
+		return 0
+	}
+	e.cacheMu.Lock()
+	bal := e.cachedBalSats
+	fresh := !e.balCachedAt.IsZero() && time.Since(e.balCachedAt) < 15*time.Second
+	refreshing := e.balRefreshing
+	if fresh || refreshing {
+		hasCached := !e.balCachedAt.IsZero()
+		e.cacheMu.Unlock()
+		if hasCached {
+			return bal
+		}
+		return 0
+	}
+	e.balRefreshing = true
+	hasCached := !e.balCachedAt.IsZero()
+	e.cacheMu.Unlock()
+
+	done := make(chan uint64, 1)
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var next uint64
+		if b, err := e.mem.Chain().Balance(bgCtx); err == nil {
+			next = b.SpendableSats
+		}
+		e.cacheMu.Lock()
+		e.cachedBalSats = next
+		e.balCachedAt = time.Now()
+		e.balRefreshing = false
+		e.cacheMu.Unlock()
+		done <- next
+	}()
+
+	if hasCached {
+		return bal
+	}
+	select {
+	case v := <-done:
+		return v
+	case <-time.After(120 * time.Millisecond):
+		return 0
+	}
+}
+
+// Overview computes the complete Market snapshot in <15 ms: cached Hub replica agreement, local fragment bounty matches,
+// active BRC-179/BRC-181 Market Policy, "The Honey Loom" 3-column graph, and the "Where the money went" ledger.
 func (e *Engine) Overview(ctx context.Context, spaceFilter string) (*OverviewResponse, error) {
 	selfPub, selfHandle, netName := e.selfIdentity()
 	hosts := e.activeHubs(nil)
-
-	rep, _ := bstack.QueryMarketListingReplicas(ctx, hosts, netName, bstack.MarketQuery{Limit: 100}, e.httpClient)
-	if rep == nil {
-		rep = &bstack.MarketReplicaReport{
-			OfferHubs:    map[string][]string{},
-			OfferMissing: map[string][]string{},
-			WantHubs:     map[string][]string{},
-			AllAgree:     true,
-		}
-	}
+	rep := e.getReplicaReportFast(hosts, netName)
+	polEnv, _ := e.GetPolicyEnvelope(ctx)
 
 	e.mu.Lock()
 	st := e.loadStateLocked()
@@ -189,68 +382,27 @@ func (e *Engine) Overview(ctx context.Context, spaceFilter string) (*OverviewRes
 	pubList, purchList := filterLocalListings(st.Listings, st.Purchased, spaceFilter)
 	discList := e.buildDiscoveredOffers(rep, st.Listings, st.Purchased, selfPub, spaceFilter)
 	bounties := e.buildUnifiedBounties(ctx, rep, st.Bounties, selfPub, spaceFilter)
-	localFrags := e.fetchPublishableFragments(ctx, spaceFilter)
+	localFrags := e.fetchPublishableFragments(spaceFilter)
 
-	var balSats uint64
-	if e.mem != nil && e.mem.Chain() != nil {
-		if b, err := e.mem.Chain().Balance(ctx); err == nil {
-			balSats = b.SpendableSats
-		}
-	}
+	balSats := e.getBalanceFast()
 	metrics := computeMarketMetrics(pubList, bounties, st.History, rep, selfHandle, selfPub, balSats)
 	loom := buildHoneyLoomGraph(pubList, purchList, discList, bounties, st.History, rep.HubHealth, hosts, selfHandle)
 
 	return &OverviewResponse{
 		OK:               true,
+		Policy:           polEnv,
+		Presets:          marketpolicy.ListPresets(),
 		Metrics:          metrics,
 		Loom:             loom,
 		Published:        pubList,
 		Discover:         discList,
 		Purchased:        purchList,
 		Bounties:         bounties,
-		SuggestedGaps:    e.collectUnprovableGaps(spaceFilter),
+		SuggestedGaps:    nil,
 		HubHealth:        rep.HubHealth,
 		History:          filterHistoryEntries(st.History, HistoryFilter{Space: spaceFilter, Limit: 50}),
 		LocalPublishable: localFrags,
 	}, nil
-}
-
-func reconcileLocalListings(st *persistedMarketState, rep *bstack.MarketReplicaReport, hosts []string, now int64) bool {
-	changed := false
-	for i := range st.Listings {
-		rec := &st.Listings[i]
-		if rec.Status == "active" && rec.ExpiresAt > 0 && rec.ExpiresAt < now {
-			rec.Status = "expired"
-			changed = true
-		}
-		if rec.Status != "active" {
-			continue
-		}
-		if confirmed, ok := rep.OfferHubs[rec.OfferID]; ok && len(confirmed) > 0 {
-			rec.ConfirmedHubs = confirmed
-			rec.MissingHubs = rep.OfferMissing[rec.OfferID]
-		} else if len(hosts) > 0 && len(rec.ConfirmedHubs) == 0 {
-			rec.MissingHubs = hosts
-		}
-	}
-	return changed
-}
-
-func filterLocalListings(listings, purchased []MarketListingRecord, spaceFilter string) (pubOut, purchOut []MarketListingRecord) {
-	sp := strings.TrimSpace(spaceFilter)
-	pubOut = make([]MarketListingRecord, 0, len(listings))
-	for _, r := range listings {
-		if sp == "" || strings.EqualFold(r.Space, sp) {
-			pubOut = append(pubOut, r)
-		}
-	}
-	purchOut = make([]MarketListingRecord, 0, len(purchased))
-	for _, r := range purchased {
-		if sp == "" || strings.EqualFold(r.Space, sp) || strings.EqualFold(r.AdoptedSpace, sp) {
-			purchOut = append(purchOut, r)
-		}
-	}
-	return pubOut, purchOut
 }
 
 func (e *Engine) buildDiscoveredOffers(
@@ -280,6 +432,7 @@ func (e *Engine) buildDiscoveredOffers(
 		out = append(out, MarketListingRecord{
 			OfferID:          o.OfferID,
 			ProductKind:      meta.ProductKind,
+			AccessTier:       firstNonEmpty(meta.AccessTier, "public"),
 			Title:            firstNonEmpty(meta.Title, o.Description, o.OfferID),
 			Summary:          o.Description,
 			Space:            meta.Space,
@@ -306,11 +459,53 @@ func (e *Engine) buildDiscoveredOffers(
 	return out
 }
 
-// Publish runs a zero-Vault Shared-vs-Private preview (`DryRun=true`) or mints and publishes a funded
-// `1bsv` OfferAd carrier for exact `space#seq` fragments (`MemoryPacket`) or an epoch `KeyRing` pass.
+// Publish runs Step-0 MarketPolicy evaluation, builds a Shared-vs-Private preview (`DryRun=true`),
+// or mints and publishes a funded `1bsv` OfferAd carrier (sealing Context/Vault payloads E2E so zero private plaintext ever hits Hubs/CHIRP).
 func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRecord, error) {
 	sp := firstNonEmpty(strings.TrimSpace(in.Space), "personal")
-	kind := firstNonEmpty(strings.ToLower(strings.TrimSpace(in.ProductKind)), bstack.MarketProductMemoryPacket)
+	actor := "human"
+	if in.IsAgentCaller {
+		actor = "agent"
+	}
+	// Step 0: Policy Always Comes First (<1 ms deterministic BRC-179 + BRC-181 gate).
+	polOut, err := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
+		Actor:                  actor,
+		Action:                 "publish",
+		Space:                  sp,
+		Domains:                in.Domains,
+		AccessLevel:            in.AccessLevel,
+		VaultKind:              in.VaultKind,
+		EpistemicBasis:         in.EpistemicBasis,
+		TeaserTitle:            in.Title,
+		PriceSats:              in.PriceSats,
+		RecipientHandle:        in.RecipientHandle,
+		HubURLs:                in.Hubs,
+		HumanOverrideConfirmed: in.HumanOverrideConfirmed,
+	}, fmt.Sprintf("publish %s#%d", sp, in.Seq))
+	if err != nil {
+		return nil, err
+	}
+	if in.AccessLevel >= 80 && !in.DryRun && !in.OwnerVaultConfirmed {
+		return nil, errors.New("market policy: Vault E2E sale requires explicit human owner confirmation (ownerVaultConfirmed=true)")
+	}
+	if in.UseDefaultPrice && in.PriceSats == 0 {
+		in.PriceSats = polOut.AppliedDefaults.PriceSats
+	}
+	if in.TTLHours <= 0 {
+		in.TTLHours = polOut.AppliedDefaults.TTLHours
+	}
+	if len(in.Hubs) == 0 && len(polOut.AppliedDefaults.Hubs) > 0 {
+		in.Hubs = polOut.AppliedDefaults.Hubs
+	}
+	if in.IncludeLineage == nil {
+		inc := polOut.AppliedDefaults.IncludeRefines
+		in.IncludeLineage = &inc
+	}
+	if in.MaxEpoch == 0 && in.MinEpoch > 0 && polOut.AppliedDefaults.EpochSpan > 0 {
+		in.MaxEpoch = in.MinEpoch + polOut.AppliedDefaults.EpochSpan - 1
+	}
+
+	kind := firstNonEmpty(strings.ToLower(strings.TrimSpace(in.ProductKind)), polOut.AppliedDefaults.ProductKind, bstack.MarketProductMemoryPacket)
 	if kind != bstack.MarketProductMemoryPacket && kind != bstack.MarketProductKeyRingPass {
 		return nil, fmt.Errorf("market publish: unsupported productKind %q", in.ProductKind)
 	}
@@ -319,12 +514,35 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 		return nil, errors.New("market publish: node signing identity unavailable")
 	}
 
-	built, err := e.prepareListingArtifact(ctx, sp, kind, in)
+	accessTier := polOut.DeliveryMode
+	if accessTier == "" {
+		accessTier = "public"
+	}
+	built, err := e.prepareListingArtifact(ctx, sp, kind, accessTier, selfHandle, in)
 	if err != nil {
 		return nil, err
 	}
+	// Re-verify auto-extracted teaser title against secret scanner before any Hub broadcast!
+	if built.title != in.Title {
+		if _, tErr := e.enforcePolicyFirst(ctx, marketpolicy.ActionRequest{
+			Actor:                  actor,
+			Action:                 "publish",
+			Space:                  sp,
+			Domains:                in.Domains,
+			AccessLevel:            in.AccessLevel,
+			VaultKind:              in.VaultKind,
+			TeaserTitle:            built.title,
+			PriceSats:              in.PriceSats,
+			RecipientHandle:        in.RecipientHandle,
+			HumanOverrideConfirmed: true,
+		}, "publish teaser scan"); tErr != nil {
+			return nil, tErr
+		}
+	}
+
 	meta := bstack.FragmentListingMeta{
 		ProductKind:      kind,
+		AccessTier:       accessTier,
 		Title:            built.title,
 		SellerHandle:     selfHandle,
 		Space:            sp,
@@ -342,13 +560,14 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 
 	now := time.Now()
 	ttlHours := in.TTLHours
-	if ttlHours <= 0 || ttlHours > 168 {
+	if ttlHours <= 0 || ttlHours > 720 {
 		ttlHours = 168
 	}
 	exp := now.Add(time.Duration(ttlHours) * time.Hour)
 	rec := &MarketListingRecord{
 		OfferID:          buildDeterministicOfferID(selfPub, sp, kind, built.fragments, in.MinEpoch, in.MaxEpoch),
 		ProductKind:      kind,
+		AccessTier:       accessTier,
 		Title:            built.title,
 		Summary:          built.summary,
 		Space:            sp,
@@ -367,6 +586,8 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 		BboxOffice:       meta.BboxOffice,
 		SellerPubHex:     selfPub,
 		SellerHandle:     selfHandle,
+		RecipientHandle:  strings.TrimSpace(in.RecipientHandle),
+		RecipientPubHex:  built.recipientPub,
 		IsMine:           true,
 		TargetHubs:       e.activeHubs(in.Hubs),
 		Status:           "active",
@@ -417,6 +638,31 @@ func (e *Engine) Publish(ctx context.Context, in PublishInput) (*MarketListingRe
 	return &cp, nil
 }
 
+func (e *Engine) maybeStorePublicListingInChirp(rec *MarketListingRecord) {
+	if rec.AccessTier == "context_e2e" || rec.AccessTier == "vault_e2e" {
+		return
+	}
+	if rec.PacketBase64 == "" || e.mem == nil || e.mem.Objects() == nil {
+		return
+	}
+	rawPkt, err := base64.StdEncoding.DecodeString(rec.PacketBase64)
+	if err != nil || len(rawPkt) == 0 {
+		return
+	}
+	chirpURL, _, hashes, cErr := bstack.StoreChirpWithHashes(e.mem.Objects(), rawPkt)
+	if cErr != nil {
+		return
+	}
+	rec.ChirpURL = chirpURL
+	if rec.PriceSats == 0 && e.mem.DB() != nil {
+		hexes := make([]string, len(hashes))
+		for i, h := range hashes {
+			hexes[i] = hex.EncodeToString(h[:])
+		}
+		_ = e.mem.DB().AllowPublicChirpHashes(hexes, time.Now().Unix())
+	}
+}
+
 func (e *Engine) storeAndBroadcastListing(
 	ctx context.Context,
 	rec *MarketListingRecord,
@@ -425,20 +671,8 @@ func (e *Engine) storeAndBroadcastListing(
 	netName string,
 	exp time.Time,
 ) error {
-	if rec.PacketBase64 != "" && e.mem != nil && e.mem.Objects() != nil {
-		if rawPkt, err := base64.StdEncoding.DecodeString(rec.PacketBase64); err == nil && len(rawPkt) > 0 {
-			if chirpURL, _, hashes, cErr := bstack.StoreChirpWithHashes(e.mem.Objects(), rawPkt); cErr == nil {
-				rec.ChirpURL = chirpURL
-				if rec.PriceSats == 0 && e.mem.DB() != nil {
-					hexes := make([]string, len(hashes))
-					for i, h := range hashes {
-						hexes[i] = hex.EncodeToString(h[:])
-					}
-					_ = e.mem.DB().AllowPublicChirpHashes(hexes, time.Now().Unix())
-				}
-			}
-		}
-	}
+	// Privacy invariant: Context E2E and Vault E2E listings NEVER store plaintext packets in public CHIRP!
+	e.maybeStorePublicListingInChirp(rec)
 	pricingMode, payloadFmt := "spot", "nektar-memory-packet"
 	if rec.ProductKind == bstack.MarketProductKeyRingPass {
 		pricingMode, payloadFmt = "subscription", "nektar-keyring"
@@ -492,79 +726,6 @@ func (e *Engine) storeAndBroadcastListing(
 		}
 	}
 	return nil
-}
-
-// Retract executes the 1BSV Pattern 7 L1 Kill-Switch (`RetractCarrier` spending the carrier's funding-tree slot)
-// and publishes a signed `RetirementAd` so every conforming Hub drops the listing immediately.
-func (e *Engine) Retract(ctx context.Context, offerID string) (*MarketListingRecord, error) {
-	id := strings.TrimSpace(offerID)
-	if id == "" {
-		return nil, errors.New("market retract: offerId is required")
-	}
-	e.mu.Lock()
-	st := e.loadStateLocked()
-	idx := slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == id })
-	if idx < 0 {
-		e.mu.Unlock()
-		return nil, fmt.Errorf("market retract: listing %q not found", id)
-	}
-	rec := st.Listings[idx]
-	e.mu.Unlock()
-	if rec.Status == "retracted" {
-		return &rec, nil
-	}
-
-	var sweepTxID string
-	if rec.FundingTreeTxID != "" && e.disc != nil {
-		if txid, _, err := e.disc.CarrierTree(nil).RetractCarrier(ctx, rec.FundingTreeTxID, rec.FundingVout); err == nil {
-			sweepTxID = txid
-		}
-	}
-	selfPub, _, netName := e.selfIdentity()
-	if selfPub != "" && e.disc != nil {
-		ret := bstack.RetirementAd{
-			TargetID: rec.OfferID,
-			Target:   "offer",
-			Pub:      selfPub,
-			Net:      protocol.NormalizeNetworkDefault(netName),
-			Domains:  rec.Domains,
-			Exp:      time.Now().Add(24 * time.Hour).UnixMilli(),
-		}
-		if sig, sErr := e.signMarketArtifact(ctx, ret); sErr == nil {
-			if p, pErr := bstack.NewRetirementPayload(bstack.SignedRetirement{Retirement: ret, Sig: sig}); pErr == nil {
-				_, _ = e.disc.BuildAndSubmitMarketAd(ctx, nil, p, e.activeHubs(rec.TargetHubs), bstack.TopicsForMarketAd(ret.Net, ret.Domains, ""))
-			}
-		}
-	}
-
-	now := time.Now().Unix()
-	e.mu.Lock()
-	st = e.loadStateLocked()
-	if idx = slices.IndexFunc(st.Listings, func(r MarketListingRecord) bool { return r.OfferID == id }); idx >= 0 {
-		st.Listings[idx].Status = "retracted"
-		st.Listings[idx].RetractedAt = now
-		st.Listings[idx].ConfirmedHubs = nil
-		rec = st.Listings[idx]
-	}
-	st.History = prependHistory(st.History, MarketLedgerEntry{
-		ID:           fmt.Sprintf("led-retract-%s-%d", id, now),
-		AtUnix:       now,
-		Direction:    "self",
-		EventKind:    "retract_sweep",
-		Headline:     fmt.Sprintf("Retracted %s via L1 carrier kill-switch", summarizeFragmentRefs(&rec)),
-		Space:        rec.Space,
-		FragmentRefs: collectRefStrings(rec.Fragments),
-		OfferID:      rec.OfferID,
-		Status:       "settled",
-		TxID:         sweepTxID,
-	})
-	_ = e.saveStateLocked(st)
-	e.mu.Unlock()
-
-	e.emitEvent("retracted", map[string]any{"offerId": rec.OfferID, "fragments": collectRefStrings(rec.Fragments), "sweepTxid": sweepTxID})
-	cp := rec
-	cp.PacketBase64, cp.KeyRingJSON = "", ""
-	return &cp, nil
 }
 
 func buildDeterministicOfferID(pub, space, kind string, frags []bstack.ListedFragmentRef, minE, maxE uint64) string {

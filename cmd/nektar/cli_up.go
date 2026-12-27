@@ -7,6 +7,7 @@ import (
 	"github.com/kryptokrates/nektar-frontend/localapp"
 	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/server/marketsvc"
 	"net/http"
 	"os"
 	"os/exec"
@@ -205,6 +206,11 @@ func stopDaemonInDir(dataDir, netName string, waitMax time.Duration) (*server.Da
 		if held, isHeld := readHeldInstanceLock(resolvedDir); isHeld {
 			info = &server.DaemonInfo{PID: held.PID, DataDir: resolvedDir, URL: held.Listen}
 			ok = true
+		}
+	}
+	if !ok || info == nil || info.PID <= 0 {
+		if hPID, hURL, hNet := marketsvc.ProbeLoopbackHealthPID(netName); hPID > 0 {
+			info, ok = &server.DaemonInfo{PID: hPID, DataDir: resolvedDir, URL: hURL, Network: hNet}, true
 		}
 	}
 	if !ok || info == nil || info.PID <= 0 {

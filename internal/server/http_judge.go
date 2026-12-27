@@ -75,10 +75,6 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("OPTIONS /v1/verify/lawbook", a.handleVerifyLawBookJSON)
 	mux.HandleFunc("POST /v1/verify/instance", a.handleVerifyInstanceDAG)
 	mux.HandleFunc("OPTIONS /v1/verify/instance", a.handleVerifyInstanceDAG)
-
-	// Live Pay-Per-Answer BRC-105 Oracle Config (zero .zip selling)
-	mux.HandleFunc("GET /v1/store/config", a.handleVerdictStoreConfig)
-	mux.Handle("GET /v1/store/status", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreStatus)))
 }
 
 func (a *App) handleListLawBooks(w http.ResponseWriter, _ *http.Request) {

@@ -9,6 +9,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -137,9 +138,9 @@ func TestShardPackRejectsEmptyProvenanceForgery(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Remember+AutoAnchor: %v", err)
 	}
-	res, _, _, err := src.ExportPublicMemoryPacket(ctx, "legit")
+	res, _, _, err := src.ExportMemoryPacket(ctx, memengine.ForwardMemoryPacketOpts{Repo: "legit", StoreInChirp: true})
 	if err != nil {
-		t.Fatalf("ExportPublicMemoryPacket: %v", err)
+		t.Fatalf("ExportMemoryPacket: %v", err)
 	}
 	raw, err := bstack.ResolveChirp(src.Objects(), res.ChirpURL)
 	if err != nil {

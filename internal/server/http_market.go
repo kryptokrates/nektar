@@ -16,6 +16,12 @@ func (tb *Toolbox) marketEngine() *marketsvc.Engine {
 	if tb == nil {
 		return nil
 	}
+	tb.mu.RLock()
+	eng := tb.market
+	tb.mu.RUnlock()
+	if eng != nil {
+		return eng
+	}
 	tb.mu.Lock()
 	defer tb.mu.Unlock()
 	if tb.market == nil {

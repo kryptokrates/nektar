@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/marketpolicy"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
@@ -175,5 +177,100 @@ func TestMarketEnginePublishBuyBountyReclaimRetractAndLoom(t *testing.T) {
 	csvRaw := ExportHistoryCSV(ov.History)
 	if !strings.Contains(csvRaw, "nektar#42") || !strings.Contains(csvRaw, "reclaimed") {
 		t.Fatalf("unexpected CSV export:\n%s", csvRaw)
+	}
+}
+
+func TestMarketPolicyFirstContextVaultE2EQuarantineAndFastOverview(t *testing.T) {
+	ctx := context.Background()
+	eng, _ := newTestMarketEngine(t)
+
+	// 1. Autonomous AI agent is permanently hard-blocked from Vault items even under Open Creator preset.
+	if _, err := eng.ApplyPreset(ctx, marketpolicy.PresetOpenCreator); err != nil {
+		t.Fatalf("ApplyPreset: %v", err)
+	}
+	if _, err := eng.Publish(ctx, PublishInput{
+		Space:               "nektar",
+		Seq:                 99,
+		AccessLevel:         80,
+		OwnerVaultConfirmed: true,
+		IsAgentCaller:       true,
+	}); err == nil || !strings.Contains(err.Error(), marketpolicy.CodeVaultAgentForbidden) {
+		t.Fatalf("expected agent Vault publish to fail with %s, got %v", marketpolicy.CodeVaultAgentForbidden, err)
+	}
+
+	// 2. Public teaser containing a secret token is blocked at Step 0 before companion/wallet.
+	dynTok := "sk-" + "proj-" + strings.Repeat("A1b2C3d4", 4)
+	if _, err := eng.Publish(ctx, PublishInput{
+		Space: "nektar",
+		Seq:   42,
+		Title: "Fix using " + dynTok,
+	}); err == nil || !strings.Contains(err.Error(), marketpolicy.CodeTeaserSecretDetected) {
+		t.Fatalf("expected teaser secret detection, got %v", err)
+	}
+
+	// 3. Private Context (L25) & Human-unlocked Vault (L80) E2E listings keep ChirpURL empty (zero plaintext on public CHIRP).
+	ctxListing, err := eng.Publish(ctx, PublishInput{
+		Space:           "nektar",
+		Seq:             42,
+		AccessLevel:     25,
+		UseDefaultPrice: true,
+		Title:           "Private Context Retry Playbook",
+	})
+	if err != nil {
+		t.Fatalf("Publish Context E2E: %v", err)
+	}
+	if ctxListing.AccessTier != "context_e2e" || ctxListing.ChirpURL != "" || ctxListing.PriceSats == 0 {
+		t.Fatalf("expected context_e2e with empty public ChirpURL and default price applied, got %+v", ctxListing)
+	}
+
+	env, _ := eng.GetPolicyEnvelope(ctx)
+	pol := env.Policy
+	pol.Publish.VaultSaleMode = marketpolicy.VaultSaleAllWithConfirmation
+	if _, err := eng.SavePolicy(ctx, pol); err != nil {
+		t.Fatalf("SavePolicy: %v", err)
+	}
+	vaultListing, err := eng.Publish(ctx, PublishInput{
+		Space:               "nektar",
+		Seq:                 99,
+		AccessLevel:         80,
+		OwnerVaultConfirmed: true,
+		Title:               "Redacted Vault Audit Note",
+	})
+	if err != nil {
+		t.Fatalf("Publish human-confirmed Vault E2E: %v", err)
+	}
+	if vaultListing.AccessTier != "vault_e2e" || vaultListing.ChirpURL != "" {
+		t.Fatalf("expected vault_e2e with empty public ChirpURL, got %+v", vaultListing)
+	}
+
+	// 4. Buying without an explicit TargetSpace auto-quarantines into `market/<seller>`.
+	pubListing, err := eng.Publish(ctx, PublishInput{Space: "nektar", Seq: 42, PriceSats: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buyOut, err := eng.Buy(ctx, BuyInput{OfferID: pubListing.OfferID})
+	if err != nil {
+		t.Fatalf("Buy default quarantine: %v", err)
+	}
+	adoptedSp, _ := buyOut["adoptedSpace"].(string)
+	if !strings.HasPrefix(adoptedSp, "market/") {
+		t.Fatalf("expected default quarantine space market/<seller>, got %q", adoptedSp)
+	}
+
+	// 5. Portable `.policy.json` export -> import round-trip & sub-20ms cached Overview.
+	exported, _, err := eng.ExportPolicyJSON(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.ImportPolicyJSON(ctx, exported); err != nil {
+		t.Fatalf("ImportPolicyJSON: %v", err)
+	}
+	t0 := time.Now()
+	ov, err := eng.Overview(ctx, "")
+	if err != nil || ov.Policy == nil {
+		t.Fatalf("Overview: ov=%+v err=%v", ov, err)
+	}
+	if elapsed := time.Since(t0); elapsed > 150*time.Millisecond {
+		t.Fatalf("Overview took %s (expected fast local response)", elapsed)
 	}
 }

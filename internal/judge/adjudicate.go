@@ -16,7 +16,6 @@ import (
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/judge/gatectx"
-	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -110,7 +109,6 @@ type AdjudicateResult struct {
 	EscalationID         string                          `json:"escalationId,omitempty"`
 	Failure              *protocol.FailurePresentation   `json:"failure,omitempty"`
 	Receipt              reasoning.Receipt               `json:"receipt"`
-	PublicSnippets       []offers.PublicMemorySnippet    `json:"publicSnippets,omitempty"`
 	Bundle               *verifycore.AuditBundle         `json:"bundle,omitempty"`
 }
 

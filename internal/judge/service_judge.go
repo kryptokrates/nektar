@@ -15,7 +15,6 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge/auditring"
-	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -45,7 +44,6 @@ type Service struct {
 	rules             []string
 	committedRules    []reasoning.CommittedRule
 	ontologyHead      string
-	offers            *offers.Store
 	unattendedMode    bool
 	ownerKRMu         sync.Mutex
 	ownerKRCache      map[string]cachedOwnerKeyRing
@@ -196,7 +194,6 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		policyCommit:   pc,
 		policyDAG:      polDAG,
 		rules:          rules,
-		offers:         offers.NewStore(base.DB()),
 		shardCache:     newCompiledShardCache(compiledShardCacheMaxEntries),
 		chainRuntime:   ilangpack.NewChainRuntimeTracker(),
 		unattendedMode: base.UnattendedMode(),
@@ -208,7 +205,6 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		bus:            base.EventBus(),
 	}
 	base.SetHooks(svc.buildEngineHooks())
-	svc.offers.SetFragHooks(svc.AppendKeyedStateFrag, svc.ReplayStateFrags)
 	_ = db.RecoverStaleBRC181Escalations(time.Now().Unix())
 	if err := svc.hydrateLawShards(context.Background(), pc, rules); err != nil {
 		_ = base.Close()

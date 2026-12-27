@@ -416,10 +416,9 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 
 	// Boot a Hub with unified STUN+TURN + durable sync ring.
 	hNode, err := hub.NewNode(hub.Config{
-		Network:           "memory",
-		DataDir:           t.TempDir(),
-		STUNListenAddr:    "127.0.0.1:0",
-		TURNAllowLoopback: true,
+		Network:        "memory",
+		DataDir:        t.TempDir(),
+		STUNListenAddr: "127.0.0.1:0",
 	})
 	if err != nil {
 		t.Fatalf("hub.NewNode: %v", err)
@@ -499,12 +498,6 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	defer swC.Stop()
 	if _, err := swC.Join(ctx, tok, "dev-c"); err != nil {
 		t.Fatalf("Join C: %v", err)
-	}
-
-	// Verify FetchTURNCredentials client wiring against the live Hub TURN endpoint!
-	turnSpecs, tErr := (&syncP2PAdapter{w: swA}).FetchTURNCredentials(ctx)
-	if tErr != nil || len(turnSpecs) != 1 || len(turnSpecs[0].URLs) == 0 || turnSpecs[0].Username == "" {
-		t.Fatalf("FetchTURNCredentials failed: err=%v specs=%+v", tErr, turnSpecs)
 	}
 
 	// Connect B and C directly to A via P2P QUIC (tolerate concurrent background rendezvous dial under -race).

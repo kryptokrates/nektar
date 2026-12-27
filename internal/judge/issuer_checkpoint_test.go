@@ -2,19 +2,17 @@ package judge
 
 import (
 	"context"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/protocol"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
-func TestIssuerCheckpointEquivocationAndOfferPolicyRootBinding(t *testing.T) {
+func TestIssuerCheckpointEquivocation(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "cp.sqlite"))
@@ -53,29 +51,5 @@ func TestIssuerCheckpointEquivocationAndOfferPolicyRootBinding(t *testing.T) {
 		IssuerLogRoot: strings.Repeat("f", 64),
 	}); err == nil {
 		t.Fatal("SECURITY FAILURE: conflicting IssuerLogRoot at same seq was not flagged as equivocation")
-	}
-
-	// BuildAndPublishServiceOffer binds PolicyRoot when PolicyDAG exists.
-	if _, err := svc.AssertFact(ctx, AssertFactInput{Shard: "pub-policy-test", Tier: 0, Atoms: []string{`ok("x")`}}); err != nil {
-		t.Fatal(err)
-	}
-	hNode, err := hub.NewNode(hub.Config{Network: "memory", DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatalf("hub.NewNode: %v", err)
-	}
-	t.Cleanup(func() { _ = hNode.Close() })
-	hubSrv := httptest.NewServer(hNode.Handler())
-	defer hubSrv.Close()
-	offer, err := svc.BuildAndPublishServiceOffer(ctx, PublishServiceOfferInput{
-		HubURL:           hubSrv.URL,
-		AdjudicateURL:    "https://oracle.example.com/v1/adjudicate",
-		Shard:            "pub-policy-test",
-		VerdictPriceSats: 10,
-	})
-	if err != nil {
-		t.Fatalf("BuildAndPublishServiceOffer: %v", err)
-	}
-	if svc.PolicyDAG() != nil && offer.PolicyRoot != svc.PolicyDAG().RootHex() {
-		t.Fatalf("expected offer.PolicyRoot=%s to match PolicyDAG().RootHex(), got %q", svc.PolicyDAG().RootHex(), offer.PolicyRoot)
 	}
 }
